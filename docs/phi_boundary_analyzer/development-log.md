@@ -60,13 +60,13 @@ clone: 浅 clone，工作树干净
 - 目标配置绑定相同 commit。
 - 目标注册唯一对应 `phi::LoadKernel`。
 
-检查命令：
+当前正式运行：
 
-```bash
-python -m tools.phi_boundary_analyzer.cli target-check \
-  --source-lock configs/paddle-source.lock.json \
-  --target configs/analysis-target.json \
-  --project-root .
+```text
+run_id: load-gpu-float-20260804T085124Z-73bfc151
+state: TARGET_VERIFIED
+integrity: verified
+tool_version: 0.1.1
 ```
 
 ## 4. 已有基础
@@ -89,7 +89,7 @@ python -m tools.phi_boundary_analyzer.cli target-check \
 - Clang 20.1.2。
 - 系统 CUDA 仍为 13.2，未修改驱动和 CUDA 软链接。
 - 分析专用 CUDA 12.8 头文件校验通过。
-- 分析器 91 项测试通过，Ruff 和 Python 语法检查通过。
+- 分析器 98 项测试通过，Ruff 和 Python 语法检查通过。
 - 真实 `target-check` 返回 `ready`，稳定编号为
   `load/GPU/ALL_LAYOUT/float/paddle/phi/kernels/gpu/load_kernel.cu:17`。
 
@@ -110,7 +110,7 @@ python -m tools.phi_boundary_analyzer.cli target-check \
 
 ### 阶段 A：Agent 工具协议
 
-统一 JSON 输出、`run_id`、运行发现、状态查询、证据编号、原子写入、运行锁、目标门禁、`AGENTS.md`、Skill 和项目内 Plugin 已实现。查询不存在的运行不会生成目录；损坏记录会被报告并阻止新运行掩盖旧上下文；失败创建会清理本次的半成品目录。阶段 A 仍需完成跨运行证据、状态跳步、注入和外部 Agent 前向验证。
+本阶段已完成。统一 JSON 输出、`run_id`、运行发现、状态查询、证据编号、原子写入、运行锁、目标门禁、`AGENTS.md`、Skill 和项目内 Plugin 均已实现。`run-status` 会核对固定配置、证据内容编号、证据归属、事件顺序和最终状态。跨运行证据、状态跳步、重复执行、错误恢复、源码伪指令和错误文字注入已有回归测试；真实外部 Agent 流程已按 `run-list -> run-status -> run-target-check -> run-status` 完成复查。
 
 ### 阶段 B：真实 `LoadKernel` 纵向闭环
 

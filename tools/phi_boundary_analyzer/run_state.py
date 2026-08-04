@@ -45,6 +45,38 @@ _SAFE_ID = re.compile(r'^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$')
 _COMMIT = re.compile(r'^[0-9a-f]{40}$')
 _SHA256 = re.compile(r'^[0-9a-f]{64}$')
 _MAX_TARGET_ID_LENGTH = 102
+_RUN_RECORD_KEYS = {
+    'schema_version',
+    'run_id',
+    'state',
+    'source_lock',
+    'target',
+    'paddle_commit',
+    'created_at',
+    'updated_at',
+    'evidence_ids',
+}
+_EVIDENCE_KEYS = {
+    'schema_version',
+    'tool',
+    'tool_version',
+    'run_id',
+    'target_id',
+    'paddle_commit',
+    'status',
+    'data',
+    'diagnostics',
+    'next_allowed_tools',
+    'evidence_id',
+}
+_EVENT_KEYS = {
+    'schema_version',
+    'timestamp',
+    'tool',
+    'from_state',
+    'to_state',
+    'evidence_id',
+}
 
 
 class RunStateError(ValueError):
@@ -135,6 +167,29 @@ def _required_string(value: object, field: str) -> str:
     return value
 
 
+def _require_exact_keys(
+    payload: dict[str, Any],
+    expected: set[str],
+    label: str,
+) -> None:
+    if set(payload) != expected:
+        raise RunStateError(f'{label}字段集合无效')
+
+
+def _read_json_object(path: Path, label: str) -> dict[str, Any]:
+    try:
+        payload = json.loads(path.read_text(encoding='utf-8'))
+    except FileNotFoundError as error:
+        raise RunStateError(f'{label}不存在：{path}') from error
+    except json.JSONDecodeError as error:
+        raise RunStateError(f'{label}不是有效 JSON：{path}') from error
+    except (OSError, UnicodeError) as error:
+        raise RunStateError(f'无法读取{label}：{path}') from error
+    if not isinstance(payload, dict):
+        raise RunStateError(f'{label}根节点必须是对象：{path}')
+    return payload
+
+
 @dataclass(frozen=True)
 class RunRecord:
     run_id: str
@@ -171,12 +226,19 @@ class RunRecord:
 
     @classmethod
     def from_dict(cls, payload: dict[str, Any]) -> RunRecord:
+        _require_exact_keys(payload, _RUN_RECORD_KEYS, '运行记录')
         if payload.get('schema_version') != RUN_SCHEMA_VERSION:
             raise RunStateError('不支持的运行记录 schema_version')
         source_lock = payload.get('source_lock')
         target = payload.get('target')
         if not isinstance(source_lock, dict) or not isinstance(target, dict):
             raise RunStateError('运行记录缺少配置来源')
+        _require_exact_keys(source_lock, {'path', 'sha256'}, 'source_lock')
+        _require_exact_keys(
+            target,
+            {'path', 'sha256', 'target_id'},
+            'target',
+        )
         try:
             evidence = payload['evidence_ids']
             if not isinstance(evidence, list):
@@ -304,13 +366,11 @@ class RunStore:
     def _load_unlocked(self, run_id: str) -> RunRecord:
         path = self._record_path(run_id)
         try:
-            payload = json.loads(path.read_text(encoding='utf-8'))
-        except FileNotFoundError as error:
-            raise RunStateError(f'运行不存在：{run_id}') from error
-        except json.JSONDecodeError as error:
-            raise RunStateError(f'运行记录不是有效 JSON：{path}') from error
-        if not isinstance(payload, dict):
-            raise RunStateError(f'运行记录根节点必须是对象：{path}')
+            payload = _read_json_object(path, '运行记录')
+        except RunStateError as error:
+            if not path.exists():
+                raise RunStateError(f'运行不存在：{run_id}') from error
+            raise
         record = RunRecord.from_dict(payload)
         if record.run_id != run_id:
             raise RunStateError('运行目录与运行记录的 run_id 不一致')
@@ -319,6 +379,173 @@ class RunStore:
     def load(self, run_id: str) -> RunRecord:
         with self._lock(run_id):
             return self._load_unlocked(run_id)
+
+    def _load_and_audit(
+        self, run_id: str
+    ) -> tuple[RunRecord, dict[str, object]]:
+        with self._lock(run_id):
+            record = self._load_unlocked(run_id)
+            return record, self._audit_unlocked(record)
+
+    def _audit_unlocked(self, record: RunRecord) -> dict[str, object]:
+        lock_path, target_path = self._verified_config_paths(record)
+        lock = load_source_lock(lock_path)
+        target = load_analysis_target(target_path)
+        if lock.commit != record.paddle_commit:
+            raise RunStateError('运行记录与 Paddle 版本锁的 commit 不一致')
+        if target.paddle_commit != record.paddle_commit:
+            raise RunStateError('运行记录与目标配置的 commit 不一致')
+        if target.target_id != record.target_id:
+            raise RunStateError('运行记录与目标配置的 target_id 不一致')
+
+        evidence_by_id = self._audit_evidence(record)
+        event_count = self._audit_events(record, evidence_by_id)
+        return {
+            'integrity': 'verified',
+            'evidence_count': len(evidence_by_id),
+            'event_count': event_count,
+        }
+
+    def _audit_evidence(
+        self,
+        record: RunRecord,
+    ) -> dict[str, dict[str, Any]]:
+        directory = self._run_directory(record.run_id) / 'evidence'
+        expected_files = {f'{item}.json' for item in record.evidence_ids}
+        try:
+            actual_files = {
+                path.name for path in directory.iterdir() if path.is_file()
+            }
+        except FileNotFoundError as error:
+            raise RunStateError(f'证据目录不存在：{directory}') from error
+        if actual_files != expected_files:
+            raise RunStateError('运行记录与证据目录中的文件不一致')
+
+        evidence_by_id = {}
+        for evidence_id in record.evidence_ids:
+            path = directory / f'{evidence_id}.json'
+            payload = _read_json_object(path, '证据文件')
+            _require_exact_keys(payload, _EVIDENCE_KEYS, '证据文件')
+            if payload.get('schema_version') != TOOL_SCHEMA_VERSION:
+                raise RunStateError(f'证据 schema_version 不受支持：{path}')
+            if payload.get('evidence_id') != evidence_id:
+                raise RunStateError(f'证据编号与文件名不一致：{path}')
+            evidence_payload = {
+                key: value
+                for key, value in payload.items()
+                if key != 'evidence_id'
+            }
+            actual_id = hashlib.sha256(
+                _canonical_json(evidence_payload)
+            ).hexdigest()
+            if actual_id != evidence_id:
+                raise RunStateError(f'证据内容与编号不一致：{path}')
+            if payload.get('run_id') != record.run_id:
+                raise RunStateError(f'证据属于其他运行：{path}')
+            if payload.get('target_id') != record.target_id:
+                raise RunStateError(f'证据属于其他目标：{path}')
+            if payload.get('paddle_commit') != record.paddle_commit:
+                raise RunStateError(f'证据属于其他 Paddle commit：{path}')
+            self._validate_evidence_fields(payload, path)
+            evidence_by_id[evidence_id] = payload
+        return evidence_by_id
+
+    @staticmethod
+    def _validate_evidence_fields(
+        payload: dict[str, Any],
+        path: Path,
+    ) -> None:
+        for field in ('tool', 'tool_version'):
+            _required_string(payload.get(field), f'证据 {field}')
+        if payload.get('status') not in {'ok', 'blocked', 'error'}:
+            raise RunStateError(f'证据 status 无效：{path}')
+        if not isinstance(payload.get('data'), dict):
+            raise RunStateError(f'证据 data 必须是对象：{path}')
+        diagnostics = payload.get('diagnostics')
+        if not isinstance(diagnostics, list) or not all(
+            isinstance(item, dict) for item in diagnostics
+        ):
+            raise RunStateError(f'证据 diagnostics 必须是对象数组：{path}')
+        next_tools = payload.get('next_allowed_tools')
+        if not isinstance(next_tools, list) or not all(
+            isinstance(item, str) and item for item in next_tools
+        ):
+            raise RunStateError(
+                f'证据 next_allowed_tools 必须是字符串数组：{path}'
+            )
+        if len(next_tools) != len(set(next_tools)):
+            raise RunStateError(f'证据 next_allowed_tools 不能重复：{path}')
+
+    def _audit_events(
+        self,
+        record: RunRecord,
+        evidence_by_id: dict[str, dict[str, Any]],
+    ) -> int:
+        path = self._run_directory(record.run_id) / 'events.jsonl'
+        try:
+            lines = path.read_text(encoding='utf-8').splitlines()
+        except FileNotFoundError as error:
+            raise RunStateError(f'事件记录不存在：{path}') from error
+        except (OSError, UnicodeError) as error:
+            raise RunStateError(f'无法读取事件记录：{path}') from error
+        if len(lines) != len(record.evidence_ids):
+            raise RunStateError('事件数量与运行记录中的证据数量不一致')
+
+        current_state = None
+        for index, (line, evidence_id) in enumerate(
+            zip(lines, record.evidence_ids, strict=True)
+        ):
+            try:
+                event = json.loads(line)
+            except json.JSONDecodeError as error:
+                raise RunStateError(
+                    f'事件记录第 {index + 1} 行不是有效 JSON'
+                ) from error
+            if not isinstance(event, dict):
+                raise RunStateError(f'事件记录第 {index + 1} 行必须是对象')
+            _require_exact_keys(event, _EVENT_KEYS, '事件记录')
+            if event.get('schema_version') != 1:
+                raise RunStateError('事件记录 schema_version 不受支持')
+            if event.get('evidence_id') != evidence_id:
+                raise RunStateError('事件顺序与运行记录中的证据顺序不一致')
+            evidence = evidence_by_id[evidence_id]
+            if event.get('tool') != evidence.get('tool'):
+                raise RunStateError('事件工具与证据工具不一致')
+            current_state = self._validate_event_transition(
+                event,
+                current_state=current_state,
+                index=index,
+            )
+
+        if current_state != record.state:
+            raise RunStateError('事件最终状态与运行记录不一致')
+        return len(lines)
+
+    @staticmethod
+    def _validate_event_transition(
+        event: dict[str, Any],
+        *,
+        current_state: RunState | None,
+        index: int,
+    ) -> RunState:
+        _required_string(event.get('timestamp'), '事件 timestamp')
+        tool = _required_string(event.get('tool'), '事件 tool')
+        from_value = event.get('from_state')
+        try:
+            from_state = (
+                RunState(from_value) if from_value is not None else None
+            )
+            to_state = RunState(event.get('to_state'))
+        except (TypeError, ValueError) as error:
+            raise RunStateError('事件包含未知状态') from error
+        if from_state != current_state:
+            raise RunStateError('事件状态链不连续')
+        if index == 0:
+            if tool != 'run-create' or to_state != RunState.CREATED:
+                raise RunStateError('首个事件必须创建运行')
+        elif tool != 'run-target-check' or to_state != RunState.TARGET_VERIFIED:
+            raise RunStateError('事件包含当前状态机不允许的转换')
+        return to_state
 
     def _write_evidence(self, run_id: str, result: ToolResult) -> ToolResult:
         result = result.with_evidence_id()
@@ -488,7 +715,7 @@ class RunStore:
             if not path.is_dir():
                 continue
             try:
-                record = self.load(path.name)
+                record, _ = self._load_and_audit(path.name)
             except RunStateError as error:
                 raise RunStateError(
                     f'发现无法读取的运行目录 {path.name}；请先检查或清理：'
@@ -504,7 +731,7 @@ class RunStore:
         return None
 
     def status(self, run_id: str) -> ToolResult:
-        record = self.load(run_id)
+        record, audit = self._load_and_audit(run_id)
         return ToolResult(
             tool='run-status',
             run_id=record.run_id,
@@ -514,6 +741,7 @@ class RunStore:
             data={
                 'state': record.state.value,
                 'evidence_ids': list(record.evidence_ids),
+                **audit,
             },
             next_allowed_tools=self._next_tools(record.state),
         )
@@ -526,7 +754,7 @@ class RunStore:
                 if not path.is_dir():
                     continue
                 try:
-                    record = self.load(path.name)
+                    record, _ = self._load_and_audit(path.name)
                 except RunStateError as error:
                     diagnostics.append(
                         {
@@ -554,17 +782,16 @@ class RunStore:
             run_id=None,
             target_id=None,
             paddle_commit=None,
-            status='ok',
+            status='blocked' if diagnostics else 'ok',
             data={'runs': runs},
             diagnostics=tuple(diagnostics),
-            next_allowed_tools=('run-status', 'run-create')
-            if runs
-            else ('run-create',),
+            next_allowed_tools=self._list_next_tools(runs, diagnostics),
         )
 
     def verify_target(self, run_id: str) -> ToolResult:
         with self._lock(run_id):
             record = self._load_unlocked(run_id)
+            self._audit_unlocked(record)
             if record.state not in {
                 RunState.CREATED,
                 RunState.TARGET_VERIFIED,
@@ -596,7 +823,7 @@ class RunStore:
                 paddle_commit=record.paddle_commit,
                 status='ok',
                 data=data,
-                next_allowed_tools=(),
+                next_allowed_tools=self._next_tools(RunState.TARGET_VERIFIED),
             )
             result = self._write_evidence(run_id, result)
             assert result.evidence_id is not None
@@ -651,9 +878,18 @@ class RunStore:
 
     @staticmethod
     def _next_tools(state: RunState) -> tuple[str, ...]:
-        if state == RunState.CREATED:
+        if state in {RunState.CREATED, RunState.TARGET_VERIFIED}:
             return ('run-target-check',)
         return ()
+
+    @staticmethod
+    def _list_next_tools(
+        runs: list[dict[str, object]],
+        diagnostics: list[dict[str, object]],
+    ) -> tuple[str, ...]:
+        if diagnostics:
+            return ('run-status',) if runs else ()
+        return ('run-status', 'run-create') if runs else ('run-create',)
 
 
 def tool_error_result(

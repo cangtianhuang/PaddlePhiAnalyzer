@@ -25,7 +25,9 @@ plugins/paddle-phi-analyzer/scripts/phi-tool run-list --project-root .
 4. 只调用 `next_allowed_tools` 列出的工具。
 5. 在分析记录中保留 `run_id` 和 `evidence_id`。
 
-当前实现中，新运行只允许执行 `run-target-check`。到达 `TARGET_VERIFIED` 后必须停止：build、AST、输入、路径、分类和报告对应的运行工具尚未实现。不能使用旧 `parse` 命令冒充正式分析结果。
+`run-status` 返回 `integrity=verified` 才表示配置、证据和事件链一致。出现完整性错误时不能创建新运行绕过，也不能自行修补运行目录。
+
+当前实现中，新运行只允许执行 `run-target-check`。到达 `TARGET_VERIFIED` 后，该命令仍可用于重新检查，但不会进入新阶段；此时必须停止后续分析，因为 build、AST、输入、路径、分类和报告对应的运行工具尚未实现。不能使用旧 `parse` 命令冒充正式分析结果。
 
 ## 硬性边界
 

@@ -20,7 +20,7 @@ plugins/paddle-phi-analyzer/scripts/phi-tool <command> [arguments]
 {
   "schema_version": 1,
   "tool": "run-status",
-  "tool_version": "0.1.0",
+  "tool_version": "0.1.1",
   "run_id": "...",
   "target_id": "load-gpu-float",
   "paddle_commit": "...",
@@ -51,7 +51,7 @@ plugins/paddle-phi-analyzer/scripts/phi-tool run-list --project-root .
 
 返回按创建时间排列的 `data.runs`。必须先执行该命令，以便恢复已有运行。
 
-损坏或未完成的运行目录会出现在 `diagnostics` 中。此时 `run-create` 会拒绝继续，避免新运行掩盖旧上下文；应先检查该目录，而不是由 Agent 自动删除。
+损坏或未完成的运行目录会出现在 `diagnostics` 中，外层 `status` 为 `blocked`。此时 `run-create` 会拒绝继续，避免新运行掩盖旧上下文；应先检查该目录，而不是由 Agent 自动删除。
 
 ### 创建运行
 
@@ -85,6 +85,8 @@ plugins/paddle-phi-analyzer/scripts/phi-tool run-status \
 
 该命令不修改状态。只能根据 `next_allowed_tools` 选择下一步，不能仅根据文档推测尚未开放的工具。
 
+`data.integrity=verified` 表示当前配置哈希、目标和 commit、证据内容编号、证据归属、事件顺序及最终状态一致。`evidence_count` 和 `event_count` 应相同。任何一项不一致都会返回错误，不得绕过或自动修补。
+
 运行工具返回错误时，`next_allowed_tools` 只引导回 `run-list`，由外部 Agent 重新发现真实状态。
 
 ### 检查目标
@@ -103,7 +105,7 @@ plugins/paddle-phi-analyzer/scripts/phi-tool run-target-check \
 CREATED -> TARGET_VERIFIED
 ```
 
-创建运行后目前只允许 `run-target-check`。后续阶段只有满足同一运行和证据协议后才会开放。
+创建运行后目前只允许 `run-target-check`。到达 `TARGET_VERIFIED` 后，`next_allowed_tools` 仍会列出该命令，表示可以重新检查当前工作树；这不代表已经开放后续分析阶段。后续工具只有满足同一运行和证据协议后才会加入。
 
 ## 旧命令
 

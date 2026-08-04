@@ -80,9 +80,9 @@ plugins/paddle-phi-analyzer/scripts/phi-tool run-create \
 - 已在项目内 clone 官方 Paddle，并固定 `develop` 的具体 commit。
 - 已把命令入口收紧为必须指定一个 Kernel。
 - 已固定首个目标 `phi::LoadKernel`，并确认注册唯一匹配。
-- 已建立 `AGENTS.md`、项目内 Skill/Plugin、运行发现、创建、状态查询和目标门禁接口。
+- 已建立 `AGENTS.md`、项目内 Skill/Plugin、运行发现、创建、完整性审计、状态查询和目标门禁接口。
 - 真实 Paddle 目前只贯通目标门禁；分析组件的闭环仍只在 fixture 中成立。
-- 下一步补齐阶段 A 的跨运行证据与外部 Agent 验证，再接通真实 `LoadKernel` 的 build 和 parse 状态。
+- 阶段 A 的运行协议和破坏性测试已完成；下一步接通真实 `LoadKernel` 的 build 和 parse 状态。
 
 当前状态和后续步骤见[开发状态](docs/phi_boundary_analyzer/development-log.md)与[Agent 工具集和 `LoadKernel` 计划](docs/superpowers/plans/2026-08-04-agent-toolkit-load-kernel.md)。
 
