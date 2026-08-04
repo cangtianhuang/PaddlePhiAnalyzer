@@ -1,0 +1,312 @@
+# Copyright (c) 2026 PaddlePaddle Authors. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+import hashlib
+import json
+import os
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from .compile_db import NormalizedCommand
+from .recipe import ParseRecipe, command_fingerprint
+
+_CACHE_SCHEMA_VERSION = '2'
+_ALLOWED_ENVIRONMENT = (
+    'LANG',
+    'LC_ALL',
+    'LC_CTYPE',
+    'TEMP',
+    'TMP',
+    'TMPDIR',
+)
+
+
+def clang_subprocess_environment() -> dict[str, str]:
+    return {
+        name: os.environ[name]
+        for name in _ALLOWED_ENVIRONMENT
+        if name in os.environ
+    }
+
+
+@dataclass(frozen=True)
+class SourceLocation:
+    file: str | None
+    line: int | None
+    column: int | None
+
+
+@dataclass(frozen=True)
+class AstNode:
+    kind: str
+    node_id: str | None
+    name: str | None
+    type_name: str | None
+    value: str | None
+    opcode: str | None
+    cast_kind: str | None
+    value_category: str | None
+    referenced_name: str | None
+    referenced_kind: str | None
+    has_else: bool
+    location: SourceLocation | None
+    children: tuple['AstNode', ...]
+
+    def walk(self) -> tuple['AstNode', ...]:
+        nodes = []
+        stack = [self]
+        while stack:
+            node = stack.pop()
+            nodes.append(node)
+            stack.extend(reversed(node.children))
+        return tuple(nodes)
+
+    def find_all(self, kind: str) -> tuple['AstNode', ...]:
+        return tuple(node for node in self.walk() if node.kind == kind)
+
+
+@dataclass(frozen=True)
+class AstUnit:
+    root: AstNode
+    source: Path
+    command: tuple[str, ...]
+    from_cache: bool
+
+    def require_function(self, name: str) -> AstNode:
+        for node in self.root.walk():
+            if node.kind == 'FunctionDecl' and node.name == name:
+                return node
+        raise KeyError(f'AST 中不存在函数：{name}')
+
+
+class AstParseError(RuntimeError):
+    def __init__(
+        self,
+        command: tuple[str, ...],
+        stderr: str,
+        returncode: int | None,
+    ) -> None:
+        self.command = command
+        self.stderr = stderr
+        self.returncode = returncode
+        super().__init__(
+            f'Clang AST 解析失败，退出码 {returncode}：'
+            f'{" ".join(command)}\n{stderr}'
+        )
+
+
+def _source_location(payload: dict[str, Any]) -> SourceLocation | None:
+    location = payload.get('loc')
+    if not isinstance(location, dict):
+        range_payload = payload.get('range')
+        if isinstance(range_payload, dict):
+            location = range_payload.get('begin')
+    if not isinstance(location, dict):
+        return None
+    for nested_name in ('expansionLoc', 'spellingLoc'):
+        nested = location.get(nested_name)
+        if isinstance(nested, dict):
+            location = nested
+            break
+    return SourceLocation(
+        file=location.get('file'),
+        line=location.get('line'),
+        column=location.get('col'),
+    )
+
+
+def _merge_location(
+    location: SourceLocation | None,
+    parent: SourceLocation | None,
+) -> SourceLocation | None:
+    if location is None:
+        return parent
+    if parent is None:
+        return location
+    return SourceLocation(
+        file=location.file or parent.file,
+        line=location.line or parent.line,
+        column=location.column,
+    )
+
+
+def _ast_node(
+    payload: dict[str, Any],
+    parent_location: SourceLocation | None = None,
+) -> AstNode:
+    type_payload = payload.get('type')
+    type_name = (
+        type_payload.get('qualType') if isinstance(type_payload, dict) else None
+    )
+    location = _merge_location(_source_location(payload), parent_location)
+    children = tuple(
+        _ast_node(child, location)
+        for child in payload.get('inner', ())
+        if isinstance(child, dict)
+    )
+    referenced = payload.get('referencedDecl')
+    if not isinstance(referenced, dict):
+        referenced = {}
+    return AstNode(
+        kind=str(payload.get('kind', 'Unknown')),
+        node_id=payload.get('id'),
+        name=payload.get('name'),
+        type_name=type_name,
+        value=payload.get('value'),
+        opcode=payload.get('opcode'),
+        cast_kind=payload.get('castKind'),
+        value_category=payload.get('valueCategory'),
+        referenced_name=referenced.get('name'),
+        referenced_kind=referenced.get('kind'),
+        has_else=payload.get('hasElse') is True,
+        location=location,
+        children=children,
+    )
+
+
+class ClangAstFrontend:
+    def __init__(
+        self,
+        *,
+        clang: Path,
+        cache_dir: Path,
+        timeout_seconds: int = 60,
+    ) -> None:
+        self.clang = clang.resolve()
+        self.cache_dir = cache_dir
+        self.timeout_seconds = timeout_seconds
+        self.environment = clang_subprocess_environment()
+        self.clang_version = self._read_clang_version()
+
+    def _read_clang_version(self) -> str:
+        result = subprocess.run(
+            [str(self.clang), '--version'],
+            check=True,
+            capture_output=True,
+            text=True,
+            env=self.environment,
+        )
+        return result.stdout.splitlines()[0]
+
+    def _cache_path(
+        self,
+        command: NormalizedCommand,
+        arguments: tuple[str, ...],
+        recipe: ParseRecipe | None,
+    ) -> Path:
+        digest = hashlib.sha256()
+        digest.update(_CACHE_SCHEMA_VERSION.encode())
+        digest.update(self.clang_version.encode())
+        digest.update((command.profile_id or '').encode())
+        digest.update((command.profile_fingerprint or '').encode())
+        digest.update((recipe.fingerprint if recipe else '').encode())
+        digest.update(
+            json.dumps(
+                self.environment,
+                ensure_ascii=False,
+                separators=(',', ':'),
+                sort_keys=True,
+            ).encode()
+        )
+        digest.update('\0'.join(arguments).encode())
+        digest.update(command.source.read_bytes())
+        return self.cache_dir / f'{digest.hexdigest()}.json'
+
+    def parse(
+        self,
+        command: NormalizedCommand,
+        *,
+        filter_name: str | None = None,
+        recipe: ParseRecipe | None = None,
+    ) -> AstUnit:
+        if command.diagnostics:
+            raise ValueError('存在未处理的编译参数诊断，拒绝执行 Clang')
+        if Path(command.arguments[0]).resolve() != self.clang:
+            raise ValueError('规范化命令使用的 Clang 与前端配置不一致')
+        if recipe is not None:
+            if recipe.source.resolve() != command.source.resolve():
+                raise ValueError('解析记录中的源码与本次命令不一致')
+            if recipe.normalized_command_sha256 != command_fingerprint(command):
+                raise ValueError('解析记录中的命令与本次命令不一致')
+            if recipe.profile_id != command.profile_id:
+                raise ValueError('解析记录中的 profile ID 与命令不一致')
+            if recipe.profile_fingerprint != command.profile_fingerprint:
+                raise ValueError('解析记录中的 profile 指纹与命令不一致')
+            if filter_name is not None and recipe.entry != filter_name:
+                raise ValueError('解析记录中的入口函数与本次过滤条件不一致')
+            if dict(recipe.environment) != self.environment:
+                raise ValueError('解析记录中的子进程环境与本次执行不一致')
+
+        arguments = command.arguments
+        if filter_name:
+            arguments = (
+                *arguments[:-1],
+                '-Xclang',
+                '-ast-dump-filter',
+                '-Xclang',
+                filter_name,
+                arguments[-1],
+            )
+
+        cache_path = self._cache_path(command, arguments, recipe)
+        if cache_path.exists():
+            payload = json.loads(cache_path.read_text(encoding='utf-8'))
+            return AstUnit(
+                root=_ast_node(payload),
+                source=command.source,
+                command=arguments,
+                from_cache=True,
+            )
+
+        try:
+            result = subprocess.run(
+                list(arguments),
+                cwd=command.directory,
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=self.timeout_seconds,
+                env=self.environment,
+            )
+        except subprocess.TimeoutExpired as error:
+            stderr = error.stderr if isinstance(error.stderr, str) else ''
+            raise AstParseError(arguments, stderr, None) from error
+
+        if result.returncode != 0:
+            raise AstParseError(
+                arguments,
+                result.stderr,
+                result.returncode,
+            )
+
+        try:
+            payload = json.loads(result.stdout)
+        except json.JSONDecodeError as error:
+            raise AstParseError(
+                arguments,
+                f'{result.stderr}\nJSON AST 无法解析：{error}',
+                result.returncode,
+            ) from error
+
+        self.cache_dir.mkdir(parents=True, exist_ok=True)
+        cache_path.write_text(result.stdout, encoding='utf-8')
+        unit = AstUnit(
+            root=_ast_node(payload),
+            source=command.source,
+            command=arguments,
+            from_cache=False,
+        )
+        return unit

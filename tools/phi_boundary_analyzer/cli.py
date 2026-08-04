@@ -1,0 +1,251 @@
+# Copyright (c) 2026 PaddlePaddle Authors. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+import argparse
+import json
+import subprocess
+import sys
+from collections.abc import Sequence
+from pathlib import Path
+from time import monotonic
+
+from .clang_ast import AstParseError, ClangAstFrontend
+from .compile_db import (
+    CompileCommand,
+    load_compilation_database,
+    normalize_nvcc_command,
+    remap_compile_command,
+)
+from .inventory import scan_registration_file
+from .profile import load_header_profile
+from .recipe import ParseRecipeError, create_parse_recipe
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description='PHI 边界静态分析器')
+    subparsers = parser.add_subparsers(dest='command')
+    inventory_parser = subparsers.add_parser(
+        'inventory',
+        help='扫描 Kernel 注册清单',
+        description='扫描 Kernel 注册清单',
+    )
+    inventory_parser.add_argument(
+        '--source',
+        action='append',
+        required=True,
+        type=Path,
+        help='待扫描的 C++ 或 CUDA 源文件，可重复指定',
+    )
+    inventory_parser.add_argument(
+        '--format',
+        choices=('json',),
+        default='json',
+        help='输出格式',
+    )
+    parse_parser = subparsers.add_parser(
+        'parse',
+        help='重放一次 Clang 语义解析',
+        description='使用固定 Header 和编译记录重放一次 Clang 语义解析',
+    )
+    parse_parser.add_argument(
+        '--profile',
+        required=True,
+        type=Path,
+        help='Header profile 的 manifest 文件',
+    )
+    parse_parser.add_argument(
+        '--build-dir',
+        required=True,
+        type=Path,
+        help='只读复用的 Paddle build 目录',
+    )
+    parse_parser.add_argument(
+        '--source',
+        required=True,
+        type=Path,
+        help='当前 worktree 中待解析的源码',
+    )
+    parse_parser.add_argument(
+        '--entry',
+        required=True,
+        help='需要保留的函数名',
+    )
+    parse_parser.add_argument(
+        '--source-root',
+        required=True,
+        type=Path,
+        help='当前 worktree 根目录',
+    )
+    parse_parser.add_argument(
+        '--cache-dir',
+        required=True,
+        type=Path,
+        help='JSON AST 缓存目录',
+    )
+    return parser
+
+
+def _run_inventory(sources: Sequence[Path]) -> int:
+    variants = []
+    diagnostics = []
+    for source in sources:
+        source_variants, source_diagnostics = scan_registration_file(source)
+        variants.extend(source_variants)
+        diagnostics.extend(source_diagnostics)
+
+    variants.sort(key=lambda item: item.inventory_id)
+    diagnostics.sort(key=lambda item: (item.source.as_posix(), item.line))
+    payload = {
+        'kernels': [item.to_dict() for item in variants],
+        'diagnostics': [item.to_dict() for item in diagnostics],
+    }
+    print(json.dumps(payload, ensure_ascii=False, indent=2))
+    return 0
+
+
+def _select_compile_command(
+    commands: dict[Path, CompileCommand],
+    *,
+    source: Path,
+    source_root: Path,
+) -> tuple[CompileCommand, Path]:
+    source = source.resolve()
+    source_root = source_root.resolve()
+    try:
+        relative_source = source.relative_to(source_root)
+    except ValueError as error:
+        raise ValueError(f'源码不在 --source-root 下：{source}') from error
+    matches = [
+        command
+        for command in commands.values()
+        if command.source.parts[-len(relative_source.parts) :]
+        == relative_source.parts
+    ]
+    if not matches:
+        raise ValueError(f'编译数据库中找不到源码：{relative_source}')
+    if len(matches) != 1:
+        raise ValueError(f'编译数据库中存在多个同路径源码：{relative_source}')
+    command = matches[0]
+    original_root = command.source.parents[len(relative_source.parts) - 1]
+    return command, original_root
+
+
+def _git_commit(source_root: Path) -> str:
+    result = subprocess.run(
+        ['git', '-C', str(source_root), 'rev-parse', 'HEAD'],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        return 'unversioned'
+    return result.stdout.strip()
+
+
+def _build_commit(build_dir: Path) -> str | None:
+    sidecar = build_dir / '.phi-boundary-build-commit'
+    if not sidecar.is_file():
+        return None
+    value = sidecar.read_text(encoding='utf-8').strip()
+    return value or None
+
+
+def _run_parse(args: argparse.Namespace) -> int:
+    started = monotonic()
+    profile = load_header_profile(args.profile)
+    database = load_compilation_database(args.build_dir.resolve())
+    raw_command, original_source_root = _select_compile_command(
+        database.commands,
+        source=args.source,
+        source_root=args.source_root,
+    )
+    mapped_command = remap_compile_command(
+        raw_command,
+        original_source_root=original_source_root,
+        source_root=args.source_root,
+    )
+    normalized = normalize_nvcc_command(mapped_command, profile=profile)
+    frontend = ClangAstFrontend(
+        clang=profile.clang,
+        cache_dir=args.cache_dir,
+    )
+    recipe = create_parse_recipe(
+        raw_command=raw_command,
+        normalized_command=normalized,
+        profile=profile,
+        clang_version=frontend.clang_version,
+        build_dir=args.build_dir,
+        compdb_fingerprint=database.fingerprint,
+        compdb_origin=database.origin,
+        entry=args.entry,
+        original_source_root=original_source_root,
+        source_root=args.source_root,
+        source_commit=_git_commit(args.source_root),
+        build_commit=_build_commit(args.build_dir),
+        environment=frontend.environment,
+    )
+    unit = frontend.parse(
+        normalized,
+        filter_name=args.entry,
+        recipe=recipe,
+    )
+    entry = unit.require_function(args.entry)
+    payload = {
+        'recipe': recipe.to_dict(),
+        'parse': {
+            'source': str(unit.source),
+            'entry': args.entry,
+            'entry_type': entry.type_name,
+            'ast_nodes': len(unit.root.walk()),
+            'from_cache': unit.from_cache,
+            'elapsed_seconds': round(monotonic() - started, 6),
+        },
+        'diagnostics': [
+            {
+                'argument': diagnostic.argument,
+                'reason': diagnostic.reason,
+            }
+            for diagnostic in normalized.diagnostics
+        ],
+    }
+    print(json.dumps(payload, ensure_ascii=False, indent=2))
+    return 0
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.command is None:
+        parser.print_help()
+        return 0
+    if args.command == 'inventory':
+        return _run_inventory(args.source)
+    if args.command == 'parse':
+        try:
+            return _run_parse(args)
+        except (AstParseError, ParseRecipeError, ValueError) as error:
+            print(
+                json.dumps(
+                    {'error': str(error)},
+                    ensure_ascii=False,
+                    indent=2,
+                ),
+                file=sys.stderr,
+            )
+            return 2
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

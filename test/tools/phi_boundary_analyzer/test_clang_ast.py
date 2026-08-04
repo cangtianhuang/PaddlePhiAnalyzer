@@ -1,0 +1,281 @@
+# Copyright (c) 2026 PaddlePaddle Authors. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+import json
+import subprocess
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from tools.phi_boundary_analyzer.clang_ast import (
+    AstParseError,
+    ClangAstFrontend,
+    clang_subprocess_environment,
+)
+from tools.phi_boundary_analyzer.compile_db import NormalizedCommand
+from tools.phi_boundary_analyzer.recipe import (
+    ParseRecipe,
+    command_fingerprint,
+)
+
+CLANG = Path('/usr/bin/clang++-20')
+CUDA_PATH = Path('/usr/local/cuda')
+FIXTURE = Path(
+    'test/tools/phi_boundary_analyzer/fixtures/safe_zero_size.cu'
+).resolve()
+
+
+def source_line(path: Path, text: str) -> int:
+    return next(
+        line_number
+        for line_number, line in enumerate(
+            path.read_text(encoding='utf-8').splitlines(),
+            start=1,
+        )
+        if text in line
+    )
+
+
+def syntax_command(source: Path) -> NormalizedCommand:
+    return NormalizedCommand(
+        directory=source.parent,
+        source=source,
+        arguments=(
+            str(CLANG),
+            '-x',
+            'cuda',
+            '--cuda-host-only',
+            '-nocudainc',
+            '-nocudalib',
+            f'-I{CUDA_PATH / "include"}',
+            '-std=c++17',
+            '-fsyntax-only',
+            '-Xclang',
+            '-ast-dump=json',
+            str(source),
+        ),
+        diagnostics=(),
+        profile_id='profile-v1',
+        profile_fingerprint='profile-sha256',
+    )
+
+
+def parse_recipe(source: Path, entry: str) -> ParseRecipe:
+    command = syntax_command(source)
+    return ParseRecipe(
+        source=source,
+        source_sha256='source-sha256',
+        entry=entry,
+        original_source_root=source.parent,
+        source_root=source.parent,
+        source_commit='source-commit',
+        build_dir=source.parent,
+        build_commit=None,
+        build_ninja_sha256='build-ninja-sha256',
+        compdb_fingerprint='compdb-sha256',
+        compdb_origin='compile_commands.json',
+        raw_command_sha256='raw-command-sha256',
+        normalized_command_sha256=command_fingerprint(command),
+        profile_id='profile-v1',
+        profile_manifest=source.parent / 'profile.json',
+        profile_fingerprint='profile-sha256',
+        clang_version='Ubuntu clang version 20.1.2',
+        environment=tuple(sorted(clang_subprocess_environment().items())),
+        provenance='unverified',
+        provenance_issues=('build 元数据没有可验证的生成 commit',),
+    )
+
+
+def test_ast_frontend_finds_function_cast_and_call(tmp_path):
+    frontend = ClangAstFrontend(clang=CLANG, cache_dir=tmp_path / 'cache')
+
+    unit = frontend.parse(syntax_command(FIXTURE))
+
+    function = unit.require_function('SafeKernel')
+    assert function.kind == 'FunctionDecl'
+    assert function.find_all('CXXStaticCastExpr')
+    assert function.find_all('CallExpr')
+    assert unit.from_cache is False
+
+
+def test_ast_frontend_preserves_lowering_fields_and_range_location(tmp_path):
+    frontend = ClangAstFrontend(clang=CLANG, cache_dir=tmp_path / 'cache')
+
+    unit = frontend.parse(syntax_command(FIXTURE), filter_name='SafeKernel')
+    function = unit.require_function('SafeKernel')
+    equality = next(
+        node
+        for node in function.find_all('BinaryOperator')
+        if node.opcode == '=='
+    )
+    literal = equality.find_all('IntegerLiteral')[0]
+    cast = function.find_all('CXXStaticCastExpr')[0]
+    grid_reference = next(
+        node
+        for node in function.find_all('DeclRefExpr')
+        if node.referenced_name == 'grid'
+    )
+
+    assert equality.type_name == 'bool'
+    assert equality.location is not None
+    assert equality.location.line == source_line(FIXTURE, 'x.numel() == 0')
+    assert literal.value == '0'
+    assert cast.cast_kind == 'NoOp'
+    assert grid_reference.referenced_kind == 'VarDecl'
+
+
+def test_ast_frontend_uses_content_addressed_cache(tmp_path):
+    frontend = ClangAstFrontend(clang=CLANG, cache_dir=tmp_path / 'cache')
+    command = syntax_command(FIXTURE)
+
+    first = frontend.parse(command)
+    second = frontend.parse(command)
+
+    assert first.from_cache is False
+    assert second.from_cache is True
+    assert len(list((tmp_path / 'cache').glob('*.json'))) == 1
+
+
+def test_ast_cache_separates_header_profile_fingerprints(tmp_path):
+    frontend = ClangAstFrontend(clang=CLANG, cache_dir=tmp_path / 'cache')
+    first_profile = replace(
+        syntax_command(FIXTURE),
+        profile_id='profile-a',
+        profile_fingerprint='sha256-a',
+    )
+    second_profile = replace(
+        syntax_command(FIXTURE),
+        profile_id='profile-b',
+        profile_fingerprint='sha256-b',
+    )
+
+    frontend.parse(first_profile)
+    frontend.parse(second_profile)
+
+    assert len(list((tmp_path / 'cache').glob('*.json'))) == 2
+
+
+def test_ast_cache_separates_parse_recipe_fingerprints(tmp_path):
+    frontend = ClangAstFrontend(clang=CLANG, cache_dir=tmp_path / 'cache')
+    command = syntax_command(FIXTURE)
+
+    frontend.parse(
+        command,
+        recipe=parse_recipe(FIXTURE, 'SafeKernel'),
+    )
+    frontend.parse(
+        command,
+        recipe=parse_recipe(FIXTURE, 'OtherKernel'),
+    )
+
+    assert len(list((tmp_path / 'cache').glob('*.json'))) == 2
+
+
+def test_ast_frontend_rejects_recipe_for_different_environment(tmp_path):
+    frontend = ClangAstFrontend(clang=CLANG, cache_dir=tmp_path / 'cache')
+    command = syntax_command(FIXTURE)
+    recipe = replace(
+        parse_recipe(FIXTURE, 'SafeKernel'),
+        environment=(('LANG', 'different'),),
+    )
+
+    with pytest.raises(ValueError, match='子进程环境'):
+        frontend.parse(command, recipe=recipe)
+
+
+def test_ast_frontend_filters_dump_to_named_function(tmp_path):
+    frontend = ClangAstFrontend(clang=CLANG, cache_dir=tmp_path / 'cache')
+
+    unit = frontend.parse(syntax_command(FIXTURE), filter_name='SafeKernel')
+
+    assert unit.require_function('SafeKernel').name == 'SafeKernel'
+    assert len(unit.root.walk()) < 100
+
+
+def test_ast_parse_error_keeps_command_and_diagnostics(tmp_path):
+    source = tmp_path / 'invalid.cu'
+    source.write_text('void Broken( {', encoding='utf-8')
+    frontend = ClangAstFrontend(clang=CLANG, cache_dir=tmp_path / 'cache')
+
+    with pytest.raises(AstParseError) as error:
+        frontend.parse(syntax_command(source))
+
+    assert error.value.command[-1] == str(source)
+    assert 'error:' in error.value.stderr
+
+
+def test_ast_parse_error_keeps_filter_in_executed_command(tmp_path):
+    source = tmp_path / 'invalid.cu'
+    source.write_text('void Broken( {', encoding='utf-8')
+    frontend = ClangAstFrontend(clang=CLANG, cache_dir=tmp_path / 'cache')
+
+    with pytest.raises(AstParseError) as error:
+        frontend.parse(syntax_command(source), filter_name='Broken')
+
+    assert '-ast-dump-filter' in error.value.command
+    assert 'Broken' in error.value.command
+
+
+def test_ast_frontend_uses_small_environment_allowlist(tmp_path, monkeypatch):
+    monkeypatch.setenv('LANG', 'C.UTF-8')
+    injected = {
+        'CUDA_HOME': '/usr/local/cuda',
+        'CUDA_PATH': '/usr/local/cuda',
+        'LD_LIBRARY_PATH': '/usr/local/cuda/lib64',
+        'LIBRARY_PATH': '/injected/lib',
+        'CPATH': '/injected/include',
+        'C_INCLUDE_PATH': '/injected/c/include',
+        'CPLUS_INCLUDE_PATH': '/injected/cxx/include',
+        'NVCC_PREPEND_FLAGS': '-I/injected/prepend',
+        'NVCC_APPEND_FLAGS': '-I/injected/append',
+    }
+    for name, value in injected.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv('HOME', '/root')
+    monkeypatch.setenv('PATH', '/usr/local/cuda/bin:/usr/bin')
+    calls = []
+
+    def fake_run(arguments, **keywords):
+        calls.append((arguments, keywords))
+        if arguments[-1] == '--version':
+            return subprocess.CompletedProcess(
+                arguments,
+                0,
+                stdout='Ubuntu clang version 20.1.2\n',
+                stderr='',
+            )
+        return subprocess.CompletedProcess(
+            arguments,
+            0,
+            stdout=json.dumps({'kind': 'TranslationUnitDecl'}),
+            stderr='',
+        )
+
+    monkeypatch.setattr(
+        'tools.phi_boundary_analyzer.clang_ast.subprocess.run',
+        fake_run,
+    )
+    frontend = ClangAstFrontend(clang=CLANG, cache_dir=tmp_path / 'cache')
+
+    frontend.parse(syntax_command(FIXTURE))
+
+    assert frontend.environment['LANG'] == 'C.UTF-8'
+    for _, keywords in calls:
+        environment = keywords['env']
+        assert environment['LANG'] == 'C.UTF-8'
+        for name in injected:
+            assert name not in environment
+        assert 'HOME' not in environment
+        assert 'PATH' not in environment
