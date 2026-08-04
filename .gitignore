@@ -8,6 +8,7 @@ coverage.xml
 htmlcov/
 .venv/
 venv/
+.workspace/
 build/
 dist/
 *.egg-info/

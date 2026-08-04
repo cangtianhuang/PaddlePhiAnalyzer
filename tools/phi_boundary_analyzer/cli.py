@@ -31,6 +31,12 @@ from .compile_db import (
 from .inventory import scan_registration_file
 from .profile import load_header_profile
 from .recipe import ParseRecipeError, create_parse_recipe
+from .workspace import (
+    WorkspaceConfigError,
+    load_analysis_target,
+    load_source_lock,
+    verify_analysis_target,
+)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -38,8 +44,8 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest='command')
     inventory_parser = subparsers.add_parser(
         'inventory',
-        help='扫描 Kernel 注册清单',
-        description='扫描 Kernel 注册清单',
+        help='检查一个明确的 Kernel 注册',
+        description='只检查指定名称、后端、布局和数据类型的 Kernel 注册',
     )
     inventory_parser.add_argument(
         '--source',
@@ -47,6 +53,26 @@ def build_parser() -> argparse.ArgumentParser:
         required=True,
         type=Path,
         help='待扫描的 C++ 或 CUDA 源文件，可重复指定',
+    )
+    inventory_parser.add_argument(
+        '--kernel',
+        required=True,
+        help='本次只检查的 Kernel 注册名',
+    )
+    inventory_parser.add_argument(
+        '--backend',
+        required=True,
+        help='本次只检查的运行后端',
+    )
+    inventory_parser.add_argument(
+        '--layout',
+        required=True,
+        help='本次只检查的数据布局',
+    )
+    inventory_parser.add_argument(
+        '--dtype',
+        required=True,
+        help='本次只检查的数据类型',
     )
     inventory_parser.add_argument(
         '--format',
@@ -94,24 +120,79 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         help='JSON AST 缓存目录',
     )
+    target_parser = subparsers.add_parser(
+        'target-check',
+        help='检查固定版本和单 Kernel 目标',
+        description='检查 Paddle 版本锁和本次唯一的 Kernel 目标',
+    )
+    target_parser.add_argument(
+        '--source-lock',
+        required=True,
+        type=Path,
+        help='Paddle 版本锁 JSON',
+    )
+    target_parser.add_argument(
+        '--target',
+        required=True,
+        type=Path,
+        help='单 Kernel 目标 JSON',
+    )
+    target_parser.add_argument(
+        '--project-root',
+        type=Path,
+        default=Path('.'),
+        help='分析器项目根目录',
+    )
     return parser
 
 
-def _run_inventory(sources: Sequence[Path]) -> int:
+def _run_inventory(
+    sources: Sequence[Path],
+    *,
+    kernel_name: str,
+    backend: str,
+    layout: str,
+    dtype: str,
+) -> int:
     variants = []
     diagnostics = []
     for source in sources:
         source_variants, source_diagnostics = scan_registration_file(source)
-        variants.extend(source_variants)
+        variants.extend(
+            item
+            for item in source_variants
+            if item.kernel_name == kernel_name
+            and item.backend == backend
+            and item.layout == layout
+            and item.dtype == dtype
+        )
         diagnostics.extend(source_diagnostics)
 
+    if len(variants) != 1:
+        reasons = '; '.join(item.reason for item in diagnostics)
+        suffix = f'；扫描说明：{reasons}' if reasons else ''
+        identity = f'{kernel_name}/{backend}/{layout}/{dtype}'
+        raise ValueError(
+            f'目标 Kernel 注册匹配数为 {len(variants)}，期望 1：'
+            f'{identity}{suffix}'
+        )
+
     variants.sort(key=lambda item: item.inventory_id)
-    diagnostics.sort(key=lambda item: (item.source.as_posix(), item.line))
     payload = {
         'kernels': [item.to_dict() for item in variants],
-        'diagnostics': [item.to_dict() for item in diagnostics],
+        'diagnostics': [],
     }
     print(json.dumps(payload, ensure_ascii=False, indent=2))
+    return 0
+
+
+def _run_target_check(args: argparse.Namespace) -> int:
+    result = verify_analysis_target(
+        load_source_lock(args.source_lock),
+        load_analysis_target(args.target),
+        project_root=args.project_root,
+    )
+    print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
     return 0
 
 
@@ -250,21 +331,34 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command is None:
         parser.print_help()
         return 0
-    if args.command == 'inventory':
-        return _run_inventory(args.source)
-    if args.command == 'parse':
-        try:
-            return _run_parse(args)
-        except (AstParseError, ParseRecipeError, ValueError) as error:
-            print(
-                json.dumps(
-                    {'error': str(error)},
-                    ensure_ascii=False,
-                    indent=2,
-                ),
-                file=sys.stderr,
+    try:
+        if args.command == 'inventory':
+            return _run_inventory(
+                args.source,
+                kernel_name=args.kernel,
+                backend=args.backend,
+                layout=args.layout,
+                dtype=args.dtype,
             )
-            return 2
+        if args.command == 'parse':
+            return _run_parse(args)
+        if args.command == 'target-check':
+            return _run_target_check(args)
+    except (
+        AstParseError,
+        ParseRecipeError,
+        ValueError,
+        WorkspaceConfigError,
+    ) as error:
+        print(
+            json.dumps(
+                {'error': str(error)},
+                ensure_ascii=False,
+                indent=2,
+            ),
+            file=sys.stderr,
+        )
+        return 2
     return 0
 
 

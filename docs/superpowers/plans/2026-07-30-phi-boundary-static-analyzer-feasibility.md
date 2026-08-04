@@ -1,102 +1,66 @@
-# PaddlePhiAnalyzer 阶段 0 计划
+# `LoadKernel` 首次完整分析计划
 
 **更新时间：** 2026-08-04
 
-**目标：** 在不构建或运行 Paddle 的前提下，验证 PHI GPU/GPUDNN Kernel 能否映射到 Clang AST、降低为边界 IR，并通过 Z3 识别 0-size 和 int32 溢出问题。
+## 1. 本次唯一目标
 
-## 1. 范围
+```text
+Paddle: develop@7b50774466bd4325e3e3bb77484c28fa898902ed
+注册名: load
+后端: GPU
+布局: ALL_LAYOUT
+数据类型: float
+入口: phi::LoadKernel
+源码: paddle/phi/kernels/gpu/load_kernel.cu
+```
 
-阶段 0 只回答：
+本次不分析 activation、reduce、pool、GPUDNN 或其他 Kernel。发现共享代码时只跟进 `LoadKernel` 实际依赖的部分。
 
-1. 代表性 Paddle CUDA 翻译单元能否用 `-fsyntax-only` 稳定解析。
-2. 注册项能否映射到有类型的 Kernel 入口。
-3. 零 grid 和相关 int32 窄化能否产生具体反例。
-4. 解析、建模、契约或路径不完整时能否稳定输出 `UNKNOWN`。
+## 2. 已完成
 
-阶段 0 不实现完整第三方库契约、device 内存安全、全仓库覆盖、CI 阻断或自动修复。
+- [x] 在 `.workspace/paddle/` 独立 clone 官方 Paddle `develop`。
+- [x] 用 `configs/paddle-source.lock.json` 固定 commit。
+- [x] 用 `configs/analysis-target.json` 固定单 Kernel 目标。
+- [x] 检查 remote、分支、commit、干净工作树和唯一注册匹配。
+- [x] Clang 20.1.2、CUDA 12.8 头文件环境和分析器测试可用。
 
-## 2. 任务状态
+## 3. 下一步
 
-| 任务 | 状态 | 主要产物 |
-|---|---|---|
-| 1. 包骨架、结果模型与 CLI | 完成 | `model.py`、`cli.py` |
-| 2. 直接注册扫描 | 完成 | `inventory.py` |
-| 3. 编译参数发现与规范化 | 完成 | `compile_db.py` |
-| 4A. Clang AST 与 Header profile | 完成 | `clang_ast.py`、`profile.py` |
-| 4B. 可复现解析证据 | 完成 | `recipe.py`、环境净化、缓存指纹 |
-| 5. 边界 IR 与 AST 降低 | 完成 | `ir.py`、`lowering.py` |
-| 6. 抽象域与符号执行 | 完成 | `domains.py`、`executor.py` |
-| 7. CUDA 契约与分类 | 完成 | `contracts.py`、`classify.py` |
-| 8. 真实 PHI 可行性矩阵 | 进行中 | 来源/入口调查已开始，正式矩阵待源码与 build 对齐 |
+### 3.1 准备同版本编译信息
 
-任务 1-7 及 build 来源检查的回归为 66 个测试通过。具体能力、限制和环境证据见开发状态与实验环境文档。
+- [ ] 检查 clone 中 `LoadKernel` 需要的子模块和生成文件。
+- [ ] 为固定 commit 生成或取得对应编译命令。
+- [ ] 确认不编译、链接或运行 Paddle。
+- [ ] 记录编译命令、生成文件和头文件摘要。
 
-## 3. 任务 8 实施顺序
+### 3.2 读取入口和公共函数
 
-### 3.1 输入来源门禁
+- [ ] 解析 `phi::LoadKernel`。
+- [ ] 列出它实际调用、且与边界值有关的公共函数。
+- [ ] 所有看不懂的相关源码都输出“无法判断”。
+- [ ] 确认源码位置在宏和模板展开后仍可追踪。
 
-- 固定 Paddle 源码 commit。
-- 将源码与 build 记录的 commit 对齐，或重新生成同 commit build 元数据。
-- 保存 `build.ninja`、compdb、源文件、规范化命令和 profile 指纹。
-- 保持 Clang 子进程环境净化和无代码生成约束。
+### 3.3 建立 `LoadKernel` 输入条件
 
-### 3.2 第一批真实输入
+- [ ] 从函数参数、注册信息和输入检查确定合法条件。
+- [ ] 建立空 Tensor 场景。
+- [ ] 建立 `INT32_MAX` 前后的大 Tensor 场景。
+- [ ] 只保留与 `LoadKernel` 行为相关的输入组合。
 
-| 类别 | 源码 |
-|---|---|
-| Launch helper | `paddle/phi/backends/gpu/gpu_launch_config.h` |
-| 元素级 | `paddle/phi/kernels/gpu/activation_kernel.cu` |
+### 3.4 检查路径
 
-对每个目标记录：
+- [ ] 检查空 Tensor 是否安全返回。
+- [ ] 检查大小和索引计算是否发生整数变小或溢出。
+- [ ] 检查内存、GPU 启动和外部调用前是否有保护。
+- [ ] 为无法完成的路径记录具体原因。
 
-- 注册项与入口映射结果。
-- AST 节点数、解析诊断、缓存状态和耗时。
-- 已降低、`Opaque`、有意跳过和未记账节点数。
-- seed、路径、求解器检查、预算耗尽和 `UNKNOWN` 原因。
-- 契约检查点、分类结果和反例。
+### 3.5 验证结果
 
-### 3.3 第一批退出门禁
+- [ ] 删除安全检查的变异样例能够变为“发现问题”。
+- [ ] 不相关的复杂代码不会导致误报。
+- [ ] 未完成分析的路径不能得到“当前规则内通过”。
+- [ ] 报告包含 Paddle commit、目标、输入示例、源码位置和复现命令。
 
-- [ ] 真实入口能够映射到注册清单；失败有显式诊断。
-- [ ] 为 `__NVCC__` 条件保护选择可审计的解析策略；简单宏注入已验证不可行。
-- [ ] IR 未记账节点为 0。
-- [ ] 相关解析、降低、helper 或契约缺口只产生 `UNKNOWN`，不误报通过。
-- [ ] 删除 guard 与引入窄化的变异 fixture 分别产生预期分类差异。
-- [ ] 全过程没有构建、链接或运行 Paddle/GPU。
+## 4. 本次完成条件
 
-### 3.4 扩展矩阵
-
-第一批通过后依次扩展：
-
-| 类别 | 源码 |
-|---|---|
-| 归约 | `paddle/phi/kernels/gpu/reduce_kernel.cu` |
-| 索引 | `paddle/phi/kernels/gpu/gather_kernel.cu` |
-| 原生池化 helper | `paddle/phi/kernels/funcs/pooling.cu` |
-| GPUDNN 池化 | `paddle/phi/kernels/gpudnn/pool_kernel.cu` |
-| GPUDNN 卷积 | `paddle/phi/kernels/gpudnn/conv_kernel.cu` |
-
-## 4. 阶段 0 决策
-
-- `GO`：七类源码均可解析；代表性注册可映射；注入问题全部发现；不透明路径不误通过。
-- `CONDITIONAL_GO`：至少五类源码可解析且包含一个 GPUDNN 源码；其余失败原因明确、可限界；注入问题全部发现。
-- `NO_GO`：语义解析或入口映射不可行，漏掉注入问题，或不透明路径被误判通过。
-
-阶段 0 完成条件：
-
-- [ ] 可行性报告没有未分类的缺失源码。
-- [ ] 每个解析失败都有可复现的纯语法命令。
-- [ ] 注册清单与 AST 入口完成对账。
-- [ ] 零 grid 和相关 int32 窄化都有具体反例。
-- [ ] 相关不透明调用和预算耗尽输出 `UNKNOWN`。
-- [ ] 最终决策为 `GO`、`CONDITIONAL_GO` 或 `NO_GO`。
-
-只有 `GO` 或人工接受的 `CONDITIONAL_GO` 才进入完整清单、Host 边界、第三方契约、device 索引和 CI 治理阶段。
-
-## 5. 工作规则
-
-- 新行为先添加能正确失败的测试，再实现最小改动并运行回归。
-- 代码、当前环境和新鲜验证证据优先于历史文档。
-- 任何可能影响边界判断但暂不支持的结构必须保留为 `Opaque` 或 `UNKNOWN`。
-- 真实分析只读外部 Paddle 输入；sidecar、缓存和报告不得进入 Paddle 构建输入。
-- 每批只在开发状态文档记录最终证据，不保留逐轮失败日志和重复说辞。
+`LoadKernel` 获得一个人工可读、可重复的结论，并且所有相关路径要么已检查，要么明确说明无法判断的原因。本次完成后再由人工确定下一个 Kernel，不自动开始全量扫描。

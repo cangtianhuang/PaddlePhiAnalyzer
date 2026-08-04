@@ -2,9 +2,9 @@
 
 **更新时间：** 2026-08-04
 
-**状态：** Clang/profile 门禁通过；外部源码与 build commit 待对齐
+**状态：** 当前镜像可用；Paddle 源码和单 Kernel 目标已固定
 
-## 1. 当前环境
+## 1. 当前镜像
 
 | 组件 | 当前值 |
 |---|---|
@@ -18,44 +18,80 @@
 | 系统 CUDA | `/usr/local/cuda -> /usr/local/cuda-13.2` |
 | NVCC | CUDA 13.2 |
 
-分析器不使用系统 CUDA 13.2 Header 解析 PHI。Clang 显式引用独立的 CUDA 12.8 Header profile，并使用 `-fsyntax-only -nocudalib`，不生成目标文件或链接 CUDA。
+Clang 20.1.2 已从 Ubuntu 官方软件包安装。安装没有新增、删除或升级 NVIDIA/CUDA 包；`/usr/local/cuda` 仍指向 CUDA 13.2。
 
-## 2. 安装 Clang 20
+不要修改 CUDA driver、`/usr/local/cuda`、全局 `PATH`、`CUDA_HOME` 或 `LD_LIBRARY_PATH` 来适配分析器。
 
-当前镜像使用 Ubuntu 官方软件包：
+## 2. 固定 Paddle 源码
 
-```bash
-apt-cache policy clang-20
-apt-get -s install clang-20
-DEBIAN_FRONTEND=noninteractive \
-  apt-get install -y --no-install-recommends clang-20
-/usr/bin/clang++-20 --version
-```
-
-2026-08-04 的实际安装新增 8 个 Clang/LLVM 运行依赖并升级 `libllvm20`，没有安装、删除或升级 NVIDIA/CUDA 包。安装后 `/usr/local/cuda` 仍指向 CUDA 13.2。
-
-不要通过修改 `/usr/local/cuda`、全局 `PATH`、`CUDA_HOME` 或 `LD_LIBRARY_PATH` 切换解析 Header。
-
-## 3. CUDA 12.8 Header Profile
-
-Profile 标识：
+项目内独立 clone：
 
 ```text
-clang20.1.2-cuda12.8.2-ubuntu24.04-x86_64-phi-common-v1
+.workspace/paddle/
 ```
 
-位置：
+版本锁 `configs/paddle-source.lock.json` 当前记录：
+
+```text
+仓库: https://github.com/PaddlePaddle/Paddle.git
+分支: develop
+commit: 7b50774466bd4325e3e3bb77484c28fa898902ed
+clone: shallow
+```
+
+该 clone 只作为分析输入，不在其中修改 Paddle 源码。`develop` 后续有新提交也不会自动拉取；需要升级时，必须先建立新 clone 或显式切换版本，再同时更新版本锁和目标配置。
+
+Paddle 当前记录 32 个第三方子模块，它们尚未初始化。后续只获取 `LoadKernel` 实际需要的子模块，不执行一次性全部初始化。
+
+在新的项目副本中重建相同 clone 时，直接获取版本锁中的完整 commit，不按当时的 `develop` 最新位置推断：
+
+```bash
+git init --initial-branch=develop .workspace/paddle
+git -C .workspace/paddle remote add origin \
+  https://github.com/PaddlePaddle/Paddle.git
+git -C .workspace/paddle fetch --depth 1 --filter=blob:none origin \
+  7b50774466bd4325e3e3bb77484c28fa898902ed
+git -C .workspace/paddle checkout -B develop FETCH_HEAD
+```
+
+检查固定源码和目标：
+
+```bash
+python -m tools.phi_boundary_analyzer.cli target-check \
+  --source-lock configs/paddle-source.lock.json \
+  --target configs/analysis-target.json \
+  --project-root .
+```
+
+检查通过表示：仓库地址、分支、commit、clone 类型和工作树状态符合版本锁，并且目标注册唯一对应指定入口。它不表示 Kernel 已完成边界分析。
+
+## 3. 当前单 Kernel 目标
+
+```text
+目标编号: load-gpu-float
+注册: load / GPU / ALL_LAYOUT / float
+入口: phi::LoadKernel
+源码: paddle/phi/kernels/gpu/load_kernel.cu:17
+Paddle commit: 7b50774466bd4325e3e3bb77484c28fa898902ed
+```
+
+本轮只为该目标读取依赖、准备编译信息并生成报告。旧外部 Paddle checkout、旧 build 和其他 Kernel 的实验结果都不是本轮输入。
+
+## 4. CUDA 12.8 头文件环境
+
+分析器不使用系统 CUDA 13.2 头文件读取 PHI，而是显式使用独立的 CUDA 12.8 头文件环境：
 
 ```text
 /root/paddlejob/share-storage/gpfs/system-public/lihaoyang08/
   phi-boundary-profiles/
     clang20.1.2-cuda12.8.2-ubuntu24.04-x86_64-phi-common-v1/
-      manifest/profile.json
-      packages/*.deb
-      sysroot/usr/local/cuda-12.8/
 ```
 
-Profile 包含真实 CUDA 12.8 cudart、CRT、CCCL 以及 cuBLAS、cuFFT、cuRAND、cuSOLVER、cuSPARSE 和 CUDA 12 对应的 cuDNN 9 Header。软件包版本和 SHA256 由 manifest 维护，不在本文重复保存。
+环境标识：
+
+```text
+clang20.1.2-cuda12.8.2-ubuntu24.04-x86_64-phi-common-v1
+```
 
 当前 manifest 指纹：
 
@@ -63,7 +99,9 @@ Profile 包含真实 CUDA 12.8 cudart、CRT、CCCL 以及 cuBLAS、cuFFT、cuRAN
 a0e624bbeaa12c26cd43e8fd22f8787dc462caf727faa0183e6738eaa2c8d764
 ```
 
-校验 profile：
+该环境包含真实供应商头文件和软件包哈希。分析命令使用 `-fsyntax-only` 和 `-nocudalib`，只读取源码，不生成目标文件或链接 CUDA。
+
+校验命令：
 
 ```bash
 python - <<'PY'
@@ -83,55 +121,26 @@ print(profile.fingerprint)
 PY
 ```
 
-`load_header_profile` 会检查 Clang、CUDA 根目录、必要 Header、全部归档 SHA256、额外 include 目录以及禁用代码生成/链接的声明。
+## 5. 解析进程隔离
 
-## 4. 外部只读输入
+Clang 子进程只保留 locale 变量。分析器会移除可能改变头文件和链接路径的 CUDA、编译器环境变量。
 
-当前路径：
+规范化命令必须包含 `-fsyntax-only` 和 `-nocudalib`，且不得包含编译、目标文件输出或链接参数。
 
-```text
-Paddle 源码：/root/paddlejob/share-storage/gpfs/system-public/lihaoyang08/Paddle
-Paddle build：/root/paddlejob/share-storage/gpfs/system-public/lihaoyang08/Paddle/build
-```
+部分 Paddle GPU 源码只在 NVCC 条件下出现。直接伪造 `__NVCC__` 会改变第三方头文件行为，因此不能用这种方式得到“通过”结论；遇到相关入口时应显示“无法判断”并保留诊断。
 
-2026-08-04 的源码 HEAD 为：
+## 6. 下一阶段环境工作
 
-```text
-a8cdc3879da86b323f3b80e831e1986705164d40
-```
+项目内 Paddle clone 目前没有 `LoadKernel` 对应的编译信息和生成文件。下一阶段只做以下工作：
 
-Paddle 生成的 `paddle_inference_install_dir/version.txt` 和 `paddle_inference_c_install_dir/version.txt` 均记录 build commit：
+1. 确认 `LoadKernel` 实际缺少哪些子模块或生成文件。
+2. 为锁定 commit 获取或生成对应的编译命令。
+3. 只运行获得编译信息所需的最小配置或生成步骤。
+4. 记录命令、输入版本和产物摘要。
 
-```text
-3058009c2d403d1bf3af3e49219de947699e6d68
-```
+不得复用其他 commit 的 build，不得编译或链接 Paddle 库，也不得运行 GPU Kernel。
 
-该 commit 与当前源码 HEAD 不一致，因此 recipe 将 provenance 标记为 `unverified`。分析器会同时读取显式 `.phi-boundary-build-commit` 和上述生成文件，证据冲突时拒绝解析。正式可行性矩阵必须满足以下任一条件：
-
-1. 使用与源码相同 commit 生成的 build，并写入 build commit sidecar。
-2. 提供可信的生成 commit、compdb、`build.ninja` 和生成 Header 指纹证据。
-
-分析器只运行 `ninja -t compdb` 读取元数据，不执行 build target。
-
-## 5. 子进程隔离
-
-Clang 子进程只保留以下 locale 变量：
-
-```text
-LANG=en_US.UTF-8
-LC_ALL=en_US.UTF-8
-LC_CTYPE=C.UTF-8
-```
-
-分析器会移除 `CUDA_HOME`、`CUDA_PATH`、`LD_LIBRARY_PATH`、`LIBRARY_PATH`、`CPATH`、`C_INCLUDE_PATH`、`CPLUS_INCLUDE_PATH`、`NVCC_PREPEND_FLAGS` 和 `NVCC_APPEND_FLAGS`。实际环境进入 recipe 和缓存键。
-
-规范化命令必须包含 `-fsyntax-only` 和 `-nocudalib`，且不得包含 `-c`、`-o`、链接参数或目标文件输出。
-
-Clang CUDA 模式定义 `__CUDACC__` 和 `__CUDA__`，但不定义 `__NVCC__`。部分 Paddle GPU 代码使用 `__NVCC__` 条件保护。临时 `-D__NVCC__=1` 探针会触发 CCCL 模板错误和 Eigen 的 NVCC 版本检查，因此该方案已排除。此类入口在新解析策略验证前标记为 `UNKNOWN(clang-nvcc-preprocessor-guard)`。
-
-## 6. 验证命令
-
-仓库验证：
+## 7. 仓库验证
 
 ```bash
 python -m pytest -q test/tools/phi_boundary_analyzer
@@ -142,34 +151,6 @@ python -m compileall -q \
   tools/phi_boundary_analyzer test/tools/phi_boundary_analyzer
 ```
 
-当前结果为 66 个测试通过，Ruff 和 `compileall` 通过。
+每次提交前重新运行这些命令，并把实际结果写入开发状态。
 
-真实 `LoadKernel` 解析重放：
-
-```bash
-PROFILE_ROOT=/root/paddlejob/share-storage/gpfs/system-public/lihaoyang08/phi-boundary-profiles/clang20.1.2-cuda12.8.2-ubuntu24.04-x86_64-phi-common-v1
-PADDLE_ROOT=/root/paddlejob/share-storage/gpfs/system-public/lihaoyang08/Paddle
-
-python -m tools.phi_boundary_analyzer.cli parse \
-  --profile "${PROFILE_ROOT}/manifest/profile.json" \
-  --build-dir "${PADDLE_ROOT}/build" \
-  --source "${PADDLE_ROOT}/paddle/phi/kernels/gpu/load_kernel.cu" \
-  --entry LoadKernel \
-  --source-root "${PADDLE_ROOT}" \
-  --cache-dir /tmp/paddle-phi-analyzer-ast-cache
-```
-
-2026-08-04 的结果：1107 个 AST 节点、0 个参数诊断，recipe 指纹为 `1210e3f8c2a5ac6961938683e6d52d9c799c80e91a9310338c5864cfb7bd87d3`。recipe 明确记录 build/source commit 不一致；该结果只证明当前语义前端可用，不构成正式矩阵输入。
-
-## 7. 环境门禁
-
-进入任务 8 前必须确认：
-
-- [x] Clang 为 20.1.2。
-- [x] 系统 CUDA 仍为 13.2，profile 独立使用 CUDA 12.8 Header。
-- [x] manifest 和全部软件包哈希通过。
-- [x] 66 项测试通过。
-- [x] 真实 `LoadKernel` 可重放且无参数诊断。
-- [ ] build commit 与源码 commit 一致。
-
-最后一项不阻塞分析器代码开发，但阻塞把真实 PHI 结果提升为正式可行性矩阵结论。
+2026-08-04 的当前结果：71 项测试通过，Ruff 规则检查、格式检查和 Python 语法检查通过；真实目标检查返回 `ready`。

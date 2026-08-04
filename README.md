@@ -1,48 +1,85 @@
 # PaddlePhiAnalyzer
 
-这是一个独立的、只读的 Paddle PHI 分析器仓库。当前首个能力模块聚焦 GPU/GPUDNN 算子在 0-size Tensor、大 Tensor 和整数窄化场景下的明显边界问题，后续可扩展到更多 PHI 静态分析能力。
+PaddlePhiAnalyzer 是一个只读的 Paddle PHI 边界检查工具。一次工作只分析固定 Paddle commit 中的一个 Kernel，当前目标是：
 
-## 工具边界
+```text
+load / GPU / ALL_LAYOUT / float / phi::LoadKernel
+```
 
-- 读取外部 Paddle 源码、YAML、注册信息和既有编译元数据。
-- 使用固定版本 Clang 生成 JSON AST，不生成目标文件。
-- 在 Python 中执行边界 IR 降低、Z3 符号路径探索和 CUDA 契约分类。
-- 不修改 Paddle 源码，不插桩，不链接或构建 Paddle，不初始化 CUDA，不运行 GPU Kernel。
-- 不验证数值精度和算法正确性，只检查边界路径、提前拒绝和明显 CUDA 参数错误。
+项目关注空 Tensor、超大 Tensor、整数变小、计算溢出和明显的 GPU 启动参数错误。工具不修改或运行 Paddle，也不把静态检查结果当作完整正确性证明。
 
-分析器生成的 AST 缓存、recipe、manifest、契约和报告是本仓库之外的 sidecar，不会改变 Paddle 的构建输入。
+## 工作方式
 
-## 当前状态
+1. 在项目内使用独立 Paddle clone，并锁定 `develop` 的具体 commit。
+2. 用目标配置固定一个注册项、源码和入口函数。
+3. 确认源码干净、版本一致、注册唯一。
+4. 只为当前入口准备同 commit 的编译信息和必要文件。
+5. 只跟进当前入口实际调用、且与边界值有关的公共函数。
+6. 根据当前 Kernel 的真实输入生成空 Tensor 和大 Tensor 条件。
+7. 检查所有可行路径，生成可重复、可人工复核的报告。
 
-- 阶段 0 的任务 1 至 7 已完成：注册清单、编译命令规范化、可复现 Clang AST、边界 IR、Z3 符号执行和 CUDA 契约分类已形成最小闭环。
-- fixture 已覆盖 `BUG`、`UNKNOWN`、`CLEAN_REJECT` 和 `SUPPORTED_STATIC` 四级结果；这只是当前静态模型内的结论，不代表完整 CUDA 安全证明。
-- 当前镜像的 Clang 20.1.2、CUDA 12.8 Header profile 和 66 项测试已通过门禁；任务 8 已开始来源与入口调查，正式矩阵仍等待源码与 build 对齐。
+当前目标完成前不会分析其他 Kernel。完整流程见[单 Kernel 扫描设计](docs/superpowers/specs/2026-07-30-phi-boundary-static-analyzer-design.md)。
 
-## 后续阶段
+## 预期结果
 
-1. 将 Paddle 源码与 build 记录的 commit 对齐，或重新生成同 commit 编译元数据。
-2. 以 `gpu_launch_config.h` 和 `activation_kernel.cu` 为首批真实输入，贯通注册映射、AST、IR、符号执行和契约分类，并完整记录 `UNKNOWN` 原因。
-3. 门禁通过后扩展到 reduce、gather、pool 和 GPUDNN，形成阶段 0 可行性矩阵与 `GO`、`CONDITIONAL_GO` 或 `NO_GO` 决策。
-4. 经阶段 0 决策后，再规划完整清单、Host 边界分析、第三方库契约、device 索引和 CI 治理。
+每个目标最终得到一种主要结果：
 
-## 目录
+| 用户看到的结果 | 内部常量 | 含义 |
+|---|---|---|
+| 发现问题 | `BUG` | 找到合法边界输入，可以到达已知错误 |
+| 无法判断 | `UNKNOWN` | 相关源码、规则或路径没有分析完整 |
+| 已提前拒绝 | `CLEAN_REJECT` | 危险输入在相关操作前已返回或报错 |
+| 当前规则内通过 | `SUPPORTED_STATIC` | 已检查路径通过当前已有规则 |
 
-- `tools/phi_boundary_analyzer/`：分析器实现。
-- `test/tools/phi_boundary_analyzer/`：单元测试和 CUDA 语法 fixture。
-- `docs/phi_boundary_analyzer/`：中文开发台账和实验环境。
-- `docs/superpowers/specs/`：总体设计。
-- `docs/superpowers/plans/`：阶段计划。
+“当前规则内通过”只说明当前规则没有发现问题，不代表真实运行一定正确。
 
-## 开发环境
+## 固定输入
 
-Python 3.10 或更高版本、`pytest`、`z3-solver`、固定版本 Clang 20.1.2 和匹配的 CUDA 12.8 Header profile。完整安装、profile manifest 和外部 Paddle 输入要求见 `docs/phi_boundary_analyzer/experimental-environment.md`。
+Paddle clone 位于 `.workspace/paddle/`，该目录不会提交到本仓库。版本与当前目标分别记录在：
 
-## 测试
+- `configs/paddle-source.lock.json`
+- `configs/analysis-target.json`
 
-在仓库根目录运行：
+当前锁定 Paddle `develop@7b50774466bd4325e3e3bb77484c28fa898902ed`。不自动拉取 `develop`；升级版本时必须同时显式更新版本锁和目标配置，旧结果不能沿用。
+
+开始分析前运行：
+
+```bash
+python -m tools.phi_boundary_analyzer.cli target-check \
+  --source-lock configs/paddle-source.lock.json \
+  --target configs/analysis-target.json \
+  --project-root .
+```
+
+检查会确认官方仓库地址、分支、commit、浅 clone 状态、干净工作树和唯一注册入口。
+
+## 当前进度
+
+- 已建立注册读取、编译命令整理、Clang 源码读取、边界步骤提取、路径检查和结果分类的基础能力。
+- 已在项目内 clone 官方 Paddle，并固定 `develop` 的具体 commit。
+- 已把命令入口收紧为必须指定一个 Kernel。
+- 已固定首个目标 `phi::LoadKernel`，并确认注册唯一匹配。
+- 下一阶段只准备该 commit 下 `LoadKernel` 所需的编译信息与生成文件。
+
+当前状态和后续步骤见[开发状态](docs/phi_boundary_analyzer/development-log.md)与[`LoadKernel` 分析计划](docs/superpowers/plans/2026-07-30-phi-boundary-static-analyzer-feasibility.md)。
+
+## 安全边界
+
+- 不修改 `.workspace/paddle/` 中的源码。
+- 不构建或链接 Paddle，不运行 NVCC 或 GPU Kernel。
+- 不初始化 CUDA，不修改 CUDA driver、`/usr/local/cuda` 或全局 CUDA 环境变量。
+- Clang 只读取源码并生成结构化信息，不生成目标文件。
+- 第三方子模块仅在当前目标确实需要时按需获取。
+
+## 开发验证
 
 ```bash
 python -m pytest -q test/tools/phi_boundary_analyzer
+python -m ruff check tools/phi_boundary_analyzer test/tools/phi_boundary_analyzer
+python -m ruff format --check \
+  tools/phi_boundary_analyzer test/tools/phi_boundary_analyzer
+python -m compileall -q \
+  tools/phi_boundary_analyzer test/tools/phi_boundary_analyzer
 ```
 
-详细任务进度、验证证据和环境门禁见 `docs/phi_boundary_analyzer/development-log.md`。
+当前镜像和固定工具版本见[实验环境](docs/phi_boundary_analyzer/experimental-environment.md)。

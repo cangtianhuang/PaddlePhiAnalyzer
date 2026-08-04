@@ -54,9 +54,11 @@ def test_help_lists_inventory_command_in_chinese():
     assert result.returncode == 0
     assert 'PHI 边界静态分析器' in result.stdout
     assert 'inventory' in result.stdout
-    assert '扫描 Kernel 注册清单' in result.stdout
+    assert '检查一个明确的 Kernel 注册' in result.stdout
     assert 'parse' in result.stdout
     assert '重放一次 Clang 语义解析' in result.stdout
+    assert 'target-check' in result.stdout
+    assert '检查固定版本和单 Kernel 目标' in result.stdout
 
 
 def test_unknown_command_returns_nonzero():
@@ -72,6 +74,14 @@ def test_inventory_command_outputs_deterministic_json():
         'inventory',
         '--source',
         str(fixture),
+        '--kernel',
+        'relu',
+        '--backend',
+        'GPU',
+        '--layout',
+        'ALL_LAYOUT',
+        '--dtype',
+        'float',
         '--format',
         'json',
     )
@@ -80,12 +90,41 @@ def test_inventory_command_outputs_deterministic_json():
     payload = json.loads(result.stdout)
     ids = [item['inventory_id'] for item in payload['kernels']]
     assert ids == sorted(ids)
-    assert len(payload['kernels']) == 4
-    assert len(payload['diagnostics']) == 1
-    assert payload['diagnostics'][0]['line'] == source_line(
-        fixture,
-        'PD_REGISTER_KERNEL(name, GPU',
+    assert len(payload['kernels']) == 1
+    assert {item['kernel_name'] for item in payload['kernels']} == {'relu'}
+    assert payload['kernels'][0]['dtype'] == 'float'
+    assert payload['diagnostics'] == []
+
+
+def test_inventory_command_rejects_missing_kernel_target():
+    fixture = Path('test/tools/phi_boundary_analyzer/fixtures/registrations.cu')
+
+    result = run_cli('inventory', '--source', str(fixture))
+
+    assert result.returncode != 0
+    assert '--kernel' in result.stderr
+
+
+def test_inventory_command_rejects_unknown_kernel():
+    fixture = Path('test/tools/phi_boundary_analyzer/fixtures/registrations.cu')
+
+    result = run_cli(
+        'inventory',
+        '--source',
+        str(fixture),
+        '--kernel',
+        'missing',
+        '--backend',
+        'GPU',
+        '--layout',
+        'ALL_LAYOUT',
+        '--dtype',
+        'float',
     )
+
+    assert result.returncode == 2
+    assert '目标 Kernel 注册匹配数为 0，期望 1' in result.stderr
+    assert 'missing/GPU/ALL_LAYOUT/float' in result.stderr
 
 
 def test_build_commit_reads_paddle_generated_version(tmp_path):
