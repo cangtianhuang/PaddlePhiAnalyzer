@@ -1,6 +1,8 @@
 # PaddlePhiAnalyzer
 
-PaddlePhiAnalyzer 是一个只读的 Paddle PHI 边界检查工具。一次工作只分析固定 Paddle commit 中的一个 Kernel，当前目标是：
+PaddlePhiAnalyzer 是一套面向 Agent 的只读 PHI 分析工具。Agent 负责理解一个 Kernel、选择必要依赖和解释报告；确定性工具负责版本校验、源码读取、路径计算、规则执行和证据保存。
+
+一次工作只分析固定 Paddle commit 中的一个 Kernel，当前目标是：
 
 ```text
 load / GPU / ALL_LAYOUT / float / phi::LoadKernel
@@ -8,7 +10,19 @@ load / GPU / ALL_LAYOUT / float / phi::LoadKernel
 
 项目关注空 Tensor、超大 Tensor、整数变小、计算溢出和明显的 GPU 启动参数错误。工具不修改或运行 Paddle，也不把静态检查结果当作完整正确性证明。
 
-## 工作方式
+## 架构原则
+
+```text
+Agent 编排和解释
+  -> Skill 规定流程和停止条件
+  -> 确定性工具执行检查
+  -> 运行目录保存状态和证据
+  -> 报告工具生成机器报告和通俗报告
+```
+
+Agent 不能凭源码阅读直接给出“发现问题”或“当前规则内通过”，也不能跳过版本和状态门禁。完整架构见[面向 Agent 的工具集设计](docs/superpowers/specs/2026-08-04-agent-oriented-phi-analysis-toolkit-design.md)。核心分析逻辑见[单 Kernel 核心分析规范](docs/superpowers/specs/2026-07-30-phi-boundary-static-analyzer-design.md)。
+
+## 核心流程
 
 1. 在项目内使用独立 Paddle clone，并锁定 `develop` 的具体 commit。
 2. 用目标配置固定一个注册项、源码和入口函数。
@@ -16,9 +30,10 @@ load / GPU / ALL_LAYOUT / float / phi::LoadKernel
 4. 只为当前入口准备同 commit 的编译信息和必要文件。
 5. 只跟进当前入口实际调用、且与边界值有关的公共函数。
 6. 根据当前 Kernel 的真实输入生成空 Tensor 和大 Tensor 条件。
-7. 检查所有可行路径，生成可重复、可人工复核的报告。
+7. 由确定性工具检查可行路径并执行规则。
+8. Agent 调用报告工具，生成可重复、可人工复核的报告。
 
-当前目标完成前不会分析其他 Kernel。完整流程见[单 Kernel 扫描设计](docs/superpowers/specs/2026-07-30-phi-boundary-static-analyzer-design.md)。
+当前目标完成前不会分析其他 Kernel。
 
 ## 预期结果
 
@@ -55,13 +70,14 @@ python -m tools.phi_boundary_analyzer.cli target-check \
 
 ## 当前进度
 
-- 已建立注册读取、编译命令整理、Clang 源码读取、边界步骤提取、路径检查和结果分类的基础能力。
+- 已建立注册读取、编译命令整理、Clang 源码读取、边界步骤提取、路径检查和结果分类的独立基础组件。
 - 已在项目内 clone 官方 Paddle，并固定 `develop` 的具体 commit。
 - 已把命令入口收紧为必须指定一个 Kernel。
 - 已固定首个目标 `phi::LoadKernel`，并确认注册唯一匹配。
-- 下一阶段只准备该 commit 下 `LoadKernel` 所需的编译信息与生成文件。
+- 真实 Paddle 目前只贯通目标门禁；分析组件的闭环仍只在 fixture 中成立。
+- 下一阶段先实现 Agent 工具协议、运行状态、证据目录、Skill 原型和未发布 Plugin 骨架，再接通真实 `LoadKernel`。
 
-当前状态和后续步骤见[开发状态](docs/phi_boundary_analyzer/development-log.md)与[`LoadKernel` 分析计划](docs/superpowers/plans/2026-07-30-phi-boundary-static-analyzer-feasibility.md)。
+当前状态和后续步骤见[开发状态](docs/phi_boundary_analyzer/development-log.md)与[Agent 工具集和 `LoadKernel` 计划](docs/superpowers/plans/2026-08-04-agent-toolkit-load-kernel.md)。
 
 ## 安全边界
 

@@ -2,11 +2,15 @@
 
 **更新时间：** 2026-08-04
 
-**当前目标：** `load / GPU / float / phi::LoadKernel`
+**当前方向：** 面向 Agent 的分析工具集
+
+**首个目标：** `load / GPU / float / phi::LoadKernel`
 
 ## 1. 工作方式
 
-一次只分析一个固定 Paddle commit 中的一个 Kernel 版本。完成当前目标并形成报告后，再人工选择下一个目标，不自动进行全量扫描。
+一次只分析一个固定 Paddle commit 中的一个 Kernel 版本。Agent 负责按状态选择工具、跟进相关依赖和解释报告；版本校验、源码事实、路径检查、分类和证据保存由确定性工具完成。
+
+完整架构见 `docs/superpowers/specs/2026-08-04-agent-oriented-phi-analysis-toolkit-design.md`。单 Kernel 的检查内容保持不变。
 
 用户看到的四种结果为：
 
@@ -65,7 +69,7 @@ python -m tools.phi_boundary_analyzer.cli target-check \
   --project-root .
 ```
 
-## 4. 已有分析能力
+## 4. 已有基础
 
 - 读取 Kernel 注册并生成稳定编号。
 - 从真实编译命令恢复头文件路径和宏定义。
@@ -74,6 +78,8 @@ python -m tools.phi_boundary_analyzer.cli target-check \
 - 使用约束求解器检查空 Tensor、大 Tensor 和整数变小路径。
 - 检查 grid/block 为 0 和相关整数变小问题。
 - 无法理解的相关源码会得到“无法判断”，不会被当作通过。
+
+当前真实 Paddle 只贯通版本、目标和注册检查。Clang、边界步骤、路径检查和分类的闭环只在小型 fixture 中验证，尚未连接到真实 `LoadKernel`，也尚无 Agent 运行控制器、Skill 或 Plugin。
 
 ## 5. 当前环境
 
@@ -85,24 +91,41 @@ python -m tools.phi_boundary_analyzer.cli target-check \
 - 真实 `target-check` 返回 `ready`，稳定编号为
   `load/GPU/ALL_LAYOUT/float/paddle/phi/kernels/gpu/load_kernel.cu:17`。
 
-## 6. 当前缺口
+## 6. 转向 Agent 工具集后必须先解决的问题
 
-1. 项目内 clone 还没有同 commit 的编译信息和生成文件。
-2. 公共函数跟进范围目前有限。
-3. 多输入 Tensor 的边界组合还不完整。
-4. 设备最大线程数、共享内存和第三方接口规则还不完整。
-5. 部分 Paddle GPU 源码只在 NVCC 条件下出现；简单伪造 `__NVCC__` 已验证不可行。
+1. 现有 CLI 命令彼此独立，没有 `run_id`、状态机和统一证据目录。
+2. `parse` 接受独立路径，没有强制绑定已经验证的目标配置。
+3. build commit 不一致目前只标记 `unverified`，还没有强制停止。
+4. `parse` 没有继续调用边界步骤、路径检查和分类。
+5. 输入条件只支持固定 Tensor 条件，不适合 `LoadKernel` 的参数。
+6. 普通函数调用没有跟进实现，当前默认直接“无法判断”。
+7. 分类和执行结果是分散 JSON，没有统一报告和证据引用校验。
+8. 当前 71 项测试主要验证独立组件和 fixture，不是实际 Paddle 端到端测试。
 
 这些缺口都必须在报告中显示为“无法判断”，不能降低为通过。
 
-## 7. 下一步
+## 7. 调整后的开发阶段
 
-只为当前 `LoadKernel`：
+### 阶段 A：Agent 工具协议
 
-1. 准备同 commit 的编译信息和必要生成文件。
-2. 读取入口及其边界相关公共函数。
-3. 根据真实参数生成空 Tensor 和大 Tensor 条件。
-4. 检查每条可能路径并记录第一个危险操作或提前返回位置。
-5. 生成一份人工可读、可以重复执行的报告。
+建立统一 JSON 输出、`run_id`、状态机、证据编号、状态查询和硬门禁。现有工具逐步改为通过运行状态获取目标，不反复接收任意路径。
+
+同时建立未发布的 Plugin 骨架和 `analyze-phi-kernel` Skill 原型，用它验证 Agent 工具接口；不等全部功能完成后再补流程。
+
+### 阶段 B：真实 `LoadKernel` 纵向闭环
+
+准备同 commit 编译信息，将真实 AST、边界步骤、路径检查和分类接入一次运行。允许结果为“无法判断”，但必须证据完整。
+
+### 阶段 C：输入与公共函数
+
+为 `file_path`、`seek`、`shape`、`load_as_fp16` 和 `out` 建立输入模型，跟进 `DeserializeFromStream`、`CastKernel` 等相关调用。
+
+### 阶段 D：规则与统一报告
+
+补齐当前目标实际需要的规则，生成同源的 `report.json` 和 `report.md`，并验证所有结论引用同一 commit、目标和运行的证据。
+
+### 阶段 E：Skill 与 Plugin 稳定化
+
+根据真实闭环修订 Skill、完成 Plugin 包装和安装验证。接口稳定后再评估 MCP 适配，不维护重复分析逻辑。
 
 `LoadKernel` 完成前不启动其他 Kernel。
