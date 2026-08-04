@@ -1,0 +1,466 @@
+# Copyright (c) 2026 PaddlePaddle Authors. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+import json
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import pytest
+
+from tools.phi_boundary_analyzer.run_state import (
+    RunState,
+    RunStateError,
+    RunStore,
+)
+
+
+def _git(directory: Path, *arguments: str) -> str:
+    result = subprocess.run(
+        ['git', '-C', str(directory), *arguments],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return result.stdout.strip()
+
+
+def _prepare_project(tmp_path: Path) -> tuple[Path, Path, str]:
+    paddle = tmp_path / '.workspace' / 'paddle'
+    source = paddle / 'paddle/phi/kernels/gpu/load_kernel.cu'
+    source.parent.mkdir(parents=True)
+    source.write_text(
+        'PD_REGISTER_KERNEL('
+        'load, GPU, ALL_LAYOUT, phi::LoadKernel, float) {}\n',
+        encoding='utf-8',
+    )
+    _git(paddle, 'init', '-b', 'develop')
+    _git(paddle, 'add', '.')
+    _git(
+        paddle,
+        '-c',
+        'user.name=Test',
+        '-c',
+        'user.email=test@example.com',
+        'commit',
+        '-m',
+        'fixture',
+    )
+    commit = _git(paddle, 'rev-parse', 'HEAD')
+    _git(
+        paddle,
+        'remote',
+        'add',
+        'origin',
+        'https://github.com/PaddlePaddle/Paddle.git',
+    )
+
+    configs = tmp_path / 'configs'
+    configs.mkdir()
+    source_lock = configs / 'paddle-source.lock.json'
+    source_lock.write_text(
+        json.dumps(
+            {
+                'schema_version': 1,
+                'repository': 'https://github.com/PaddlePaddle/Paddle.git',
+                'branch': 'develop',
+                'commit': commit,
+                'workspace': '.workspace/paddle',
+                'shallow': False,
+            }
+        ),
+        encoding='utf-8',
+    )
+    target = configs / 'analysis-target.json'
+    target.write_text(
+        json.dumps(
+            {
+                'schema_version': 1,
+                'target_id': 'load-gpu-float',
+                'paddle_commit': commit,
+                'kernel_name': 'load',
+                'backend': 'GPU',
+                'layout': 'ALL_LAYOUT',
+                'dtype': 'float',
+                'source': 'paddle/phi/kernels/gpu/load_kernel.cu',
+                'entry': 'phi::LoadKernel',
+            }
+        ),
+        encoding='utf-8',
+    )
+    return source_lock, target, commit
+
+
+def _create_run(tmp_path: Path):
+    source_lock, target, _ = _prepare_project(tmp_path)
+    store = RunStore(tmp_path)
+    result = store.create(source_lock, target)
+    return store, result
+
+
+def test_create_run_snapshots_configs_and_writes_evidence(tmp_path):
+    store, result = _create_run(tmp_path)
+
+    assert result.status == 'ok'
+    assert result.evidence_id is not None
+    assert result.next_allowed_tools == ('run-target-check',)
+
+    record = store.load(result.run_id)
+    assert record.state == RunState.CREATED
+    assert record.source_lock == Path('configs/paddle-source.lock.json')
+    assert record.target == Path('configs/analysis-target.json')
+    assert record.evidence_ids == (result.evidence_id,)
+
+    run_directory = tmp_path / '.workspace/runs' / result.run_id
+    assert (run_directory / 'run.json').is_file()
+    assert (run_directory / 'events.jsonl').is_file()
+    assert (run_directory / 'evidence' / f'{result.evidence_id}.json').is_file()
+
+
+def test_serialized_outputs_match_checked_in_schema_fields(tmp_path):
+    store, result = _create_run(tmp_path)
+    record = store.load(result.run_id)
+    tool_schema = json.loads(
+        Path('schemas/phi-boundary/tool-result-v1.schema.json').read_text(
+            encoding='utf-8'
+        )
+    )
+    run_schema = json.loads(
+        Path('schemas/phi-boundary/run-record-v1.schema.json').read_text(
+            encoding='utf-8'
+        )
+    )
+
+    assert set(result.to_dict()) == set(tool_schema['required'])
+    assert set(record.to_dict()) == set(run_schema['required'])
+    assert set(record.to_dict()['source_lock']) == {
+        'path',
+        'sha256',
+    }
+    assert set(record.to_dict()['target']) == {
+        'path',
+        'sha256',
+        'target_id',
+    }
+
+
+def test_create_run_rejects_compatible_existing_run(tmp_path):
+    source_lock, target, _ = _prepare_project(tmp_path)
+    store = RunStore(tmp_path)
+    created = store.create(source_lock, target)
+
+    with pytest.raises(RunStateError, match=created.run_id):
+        store.create(source_lock, target)
+
+
+def test_missing_status_does_not_create_run_directory(tmp_path):
+    store = RunStore(tmp_path)
+
+    with pytest.raises(RunStateError, match='运行不存在'):
+        store.status('missing')
+
+    assert not (tmp_path / '.workspace/runs/missing').exists()
+    assert store.list_runs().diagnostics == ()
+
+
+def test_corrupt_run_blocks_new_run_and_is_reported(tmp_path):
+    source_lock, target, _ = _prepare_project(tmp_path)
+    store = RunStore(tmp_path)
+    corrupt = tmp_path / '.workspace/runs/corrupt'
+    corrupt.mkdir(parents=True)
+    (corrupt / 'run.json').write_text('{', encoding='utf-8')
+
+    listed = store.list_runs()
+    assert listed.data == {'runs': []}
+    assert listed.diagnostics[0]['run_id'] == 'corrupt'
+
+    with pytest.raises(RunStateError, match='发现无法读取的运行目录 corrupt'):
+        store.create(source_lock, target)
+
+
+def test_failed_create_removes_partial_run_directory(tmp_path, monkeypatch):
+    source_lock, target, _ = _prepare_project(tmp_path)
+    store = RunStore(tmp_path)
+
+    def fail_evidence(*_args, **_kwargs):
+        raise OSError('write failed')
+
+    monkeypatch.setattr(store, '_write_evidence', fail_evidence)
+
+    with pytest.raises(OSError, match='write failed'):
+        store.create(source_lock, target)
+
+    run_directories = [
+        path for path in store.runs_root.iterdir() if path.is_dir()
+    ]
+    assert run_directories == []
+
+
+def test_concurrent_create_produces_one_compatible_run(tmp_path):
+    source_lock, target, _ = _prepare_project(tmp_path)
+    store = RunStore(tmp_path)
+
+    def create():
+        try:
+            return store.create(source_lock, target).run_id
+        except RunStateError as error:
+            return str(error)
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        results = tuple(executor.map(lambda _: create(), range(2)))
+
+    listed = store.list_runs().data['runs']
+    assert len(listed) == 1
+    assert sum('已存在相同配置的运行' in result for result in results) == 1
+
+
+def test_status_is_read_only_and_lists_next_tool(tmp_path):
+    store, created = _create_run(tmp_path)
+    run_directory = tmp_path / '.workspace/runs' / created.run_id
+    events_before = (run_directory / 'events.jsonl').read_text(encoding='utf-8')
+
+    first = store.status(created.run_id)
+    second = store.status(created.run_id)
+
+    assert first.to_dict() == second.to_dict()
+    assert first.evidence_id is None
+    assert first.data['state'] == 'CREATED'
+    assert first.next_allowed_tools == ('run-target-check',)
+    assert (run_directory / 'events.jsonl').read_text(
+        encoding='utf-8'
+    ) == events_before
+
+
+def test_list_runs_supports_discovery_without_mutation(tmp_path):
+    store = RunStore(tmp_path)
+    empty = store.list_runs()
+
+    assert empty.data == {'runs': []}
+    assert empty.next_allowed_tools == ('run-create',)
+
+    _, created = _create_run(tmp_path)
+    listed = store.list_runs()
+
+    assert listed.evidence_id is None
+    assert listed.data['runs'] == [
+        {
+            'run_id': created.run_id,
+            'target_id': created.target_id,
+            'paddle_commit': created.paddle_commit,
+            'state': 'CREATED',
+            'created_at': store.load(created.run_id).created_at,
+            'updated_at': store.load(created.run_id).updated_at,
+        }
+    ]
+    assert listed.next_allowed_tools == ('run-status', 'run-create')
+
+
+@pytest.mark.parametrize(
+    ('field', 'value', 'message'),
+    [
+        ('paddle_commit', 'not-a-commit', 'paddle_commit'),
+        ('source_lock.sha256', 'not-a-hash', 'source_lock.sha256'),
+        ('target.sha256', '0' * 63, 'target.sha256'),
+        ('evidence_ids', ['0' * 64, '0' * 64], '不能重复'),
+    ],
+)
+def test_load_rejects_invalid_record_fields(
+    tmp_path,
+    field,
+    value,
+    message,
+):
+    store, created = _create_run(tmp_path)
+    record_path = tmp_path / '.workspace/runs' / created.run_id / 'run.json'
+    payload = json.loads(record_path.read_text(encoding='utf-8'))
+    if '.' in field:
+        parent, child = field.split('.')
+        payload[parent][child] = value
+    else:
+        payload[field] = value
+    record_path.write_text(json.dumps(payload), encoding='utf-8')
+
+    with pytest.raises(RunStateError, match=message):
+        store.load(created.run_id)
+
+
+def test_create_rejects_target_id_too_long_for_run_id(tmp_path):
+    source_lock, target, _ = _prepare_project(tmp_path)
+    payload = json.loads(target.read_text(encoding='utf-8'))
+    payload['target_id'] = 'a' * 103
+    target.write_text(json.dumps(payload), encoding='utf-8')
+
+    with pytest.raises(RunStateError, match='最多 102 个字符'):
+        RunStore(tmp_path).create(source_lock, target)
+
+
+def test_target_check_advances_state_and_is_idempotent(tmp_path):
+    store, created = _create_run(tmp_path)
+
+    first = store.verify_target(created.run_id)
+    second = store.verify_target(created.run_id)
+
+    assert first.to_dict() == second.to_dict()
+    assert first.data['status'] == 'ready'
+    assert first.data['paddle']['workspace'] == '.workspace/paddle'
+    assert store.load(created.run_id).state == RunState.TARGET_VERIFIED
+
+    run_directory = tmp_path / '.workspace/runs' / created.run_id
+    events = (
+        (run_directory / 'events.jsonl')
+        .read_text(encoding='utf-8')
+        .splitlines()
+    )
+    assert len(events) == 2
+    evidence = tuple((run_directory / 'evidence').glob('*.json'))
+    assert len(evidence) == 2
+
+
+def test_concurrent_target_check_writes_one_transition(tmp_path):
+    store, created = _create_run(tmp_path)
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        results = tuple(
+            executor.map(
+                lambda _: store.verify_target(created.run_id),
+                range(2),
+            )
+        )
+
+    assert results[0].to_dict() == results[1].to_dict()
+    events = (
+        (tmp_path / '.workspace/runs' / created.run_id / 'events.jsonl')
+        .read_text(encoding='utf-8')
+        .splitlines()
+    )
+    assert len(events) == 2
+
+
+def test_target_check_rejects_config_drift(tmp_path):
+    store, created = _create_run(tmp_path)
+    record = store.load(created.run_id)
+    target = tmp_path / record.target
+    payload = json.loads(target.read_text(encoding='utf-8'))
+    payload['entry'] = 'phi::ChangedKernel'
+    target.write_text(json.dumps(payload), encoding='utf-8')
+
+    with pytest.raises(RunStateError, match='分析目标在创建运行后发生变化'):
+        store.verify_target(created.run_id)
+
+    assert store.load(created.run_id).state == RunState.CREATED
+
+
+def test_target_check_rejects_config_path_outside_project(tmp_path):
+    store, created = _create_run(tmp_path)
+    record_path = tmp_path / '.workspace/runs' / created.run_id / 'run.json'
+    payload = json.loads(record_path.read_text(encoding='utf-8'))
+    payload['target']['path'] = '../../outside.json'
+    record_path.write_text(json.dumps(payload), encoding='utf-8')
+
+    with pytest.raises(RunStateError, match='必须位于项目目录内'):
+        store.verify_target(created.run_id)
+
+
+def test_cli_run_flow_returns_stable_tool_envelopes(tmp_path):
+    _prepare_project(tmp_path)
+    create = subprocess.run(
+        [
+            sys.executable,
+            '-m',
+            'tools.phi_boundary_analyzer.cli',
+            'run-create',
+            '--source-lock',
+            'configs/paddle-source.lock.json',
+            '--target',
+            'configs/analysis-target.json',
+            '--project-root',
+            str(tmp_path),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert create.returncode == 0, create.stderr
+    created = json.loads(create.stdout)
+    assert created['tool'] == 'run-create'
+    assert created['status'] == 'ok'
+    assert created['data']['state'] == 'CREATED'
+
+    check = subprocess.run(
+        [
+            sys.executable,
+            '-m',
+            'tools.phi_boundary_analyzer.cli',
+            'run-target-check',
+            '--run-id',
+            created['run_id'],
+            '--project-root',
+            str(tmp_path),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert check.returncode == 0, check.stderr
+    checked = json.loads(check.stdout)
+    assert checked['tool'] == 'run-target-check'
+    assert checked['target_id'] == 'load-gpu-float'
+    assert checked['data']['status'] == 'ready'
+
+    status = subprocess.run(
+        [
+            sys.executable,
+            '-m',
+            'tools.phi_boundary_analyzer.cli',
+            'run-status',
+            '--run-id',
+            created['run_id'],
+            '--project-root',
+            str(tmp_path),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert status.returncode == 0, status.stderr
+    state = json.loads(status.stdout)
+    assert state['data']['state'] == 'TARGET_VERIFIED'
+    assert state['evidence_id'] is None
+
+
+def test_cli_run_error_is_structured(tmp_path):
+    result = subprocess.run(
+        [
+            sys.executable,
+            '-m',
+            'tools.phi_boundary_analyzer.cli',
+            'run-status',
+            '--run-id',
+            'missing',
+            '--project-root',
+            str(tmp_path),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode == 2
+    payload = json.loads(result.stderr)
+    assert payload['tool'] == 'run-status'
+    assert payload['status'] == 'error'
+    assert payload['diagnostics'][0]['code'] == 'RunStateError'
+    assert payload['next_allowed_tools'] == ['run-list']
+    assert not (tmp_path / '.workspace/runs/missing').exists()

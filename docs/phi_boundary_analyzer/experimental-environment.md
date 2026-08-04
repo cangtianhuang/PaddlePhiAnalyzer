@@ -54,16 +54,20 @@ git -C .workspace/paddle fetch --depth 1 --filter=blob:none origin \
 git -C .workspace/paddle checkout -B develop FETCH_HEAD
 ```
 
-检查固定源码和目标：
+外部 Agent 检查固定源码和目标时，先发现或创建运行，再使用返回的 `run_id`：
 
 ```bash
-python -m tools.phi_boundary_analyzer.cli target-check \
+plugins/paddle-phi-analyzer/scripts/phi-tool run-list --project-root .
+plugins/paddle-phi-analyzer/scripts/phi-tool run-create \
   --source-lock configs/paddle-source.lock.json \
   --target configs/analysis-target.json \
   --project-root .
+plugins/paddle-phi-analyzer/scripts/phi-tool run-target-check \
+  --run-id <run-id> \
+  --project-root .
 ```
 
-检查通过表示：仓库地址、分支、commit、clone 类型和工作树状态符合版本锁，并且目标注册唯一对应指定入口。它不表示 Kernel 已完成边界分析。
+已有相同配置运行时跳过 `run-create`，使用 `run-status` 恢复。检查通过表示：仓库地址、分支、commit、clone 类型和工作树状态符合版本锁，并且目标注册唯一对应指定入口。它不表示 Kernel 已完成边界分析。
 
 ## 3. 当前单 Kernel 目标
 
@@ -153,4 +157,4 @@ python -m compileall -q \
 
 每次提交前重新运行这些命令，并把实际结果写入开发状态。
 
-2026-08-04 的当前结果：71 项测试通过，Ruff 规则检查、格式检查和 Python 语法检查通过；真实目标检查返回 `ready`。
+2026-08-04 的当前结果：91 项测试通过，Ruff 规则检查、格式检查和 Python 语法检查通过；真实目标检查返回 `ready`。

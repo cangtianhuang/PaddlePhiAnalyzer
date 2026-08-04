@@ -59,6 +59,12 @@ def test_help_lists_inventory_command_in_chinese():
     assert '重放一次 Clang 语义解析' in result.stdout
     assert 'target-check' in result.stdout
     assert '检查固定版本和单 Kernel 目标' in result.stdout
+    assert 'run-create' in result.stdout
+    assert '为外部 Agent 创建单 Kernel 分析运行' in result.stdout
+    assert 'run-list' in result.stdout
+    assert '列出可恢复的单 Kernel 分析运行' in result.stdout
+    assert 'run-status' in result.stdout
+    assert 'run-target-check' in result.stdout
 
 
 def test_unknown_command_returns_nonzero():

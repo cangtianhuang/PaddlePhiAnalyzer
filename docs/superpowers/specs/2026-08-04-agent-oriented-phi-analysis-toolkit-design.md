@@ -6,16 +6,17 @@
 
 ## 1. 结论
 
-将项目从“用户手工执行一组命令”调整为“Agent 使用的分析工具集”是可行的，也更适合 PHI 源码分析。
+将项目从“用户手工执行一组命令”调整为“外部 Agent 进入仓库后使用的分析工具集”是可行的，也更适合 PHI 源码分析。项目本身不创建、不托管也不运行 Agent。
 
 效果提升主要来自 Agent 能够根据当前 Kernel 的实际结构选择下一步、跟进必要的公共函数、整理无法判断的原因并生成通俗报告。可靠性不能依赖 Agent 本身，而要继续由固定版本、结构化工具、约束求解、证据记录和强制门禁保证。
 
 因此采用以下边界：
 
 ```text
-Agent：理解任务、选择下一步、补充上下文、解释结果
-Skill：规定工作顺序、停止条件和需要读取的参考资料
-Plugin：打包 Skill、工具入口和安装信息
+外部 Agent：理解任务、选择下一步、补充上下文、解释结果
+AGENTS.md：外部 Agent 进入仓库时的最小入口说明
+Skill：向支持 Skill 的外部 Agent 提供工作顺序和停止条件
+Plugin：打包 Skill、工具入口和发现信息
 确定性工具：校验版本、读取源码、计算路径、执行规则、保存证据
 人工：选择 Kernel、审核结论、决定是否修改 Paddle
 ```
@@ -79,13 +80,13 @@ Agent 可以跟进当前入口实际依赖的公共函数，但不能自动开�
 ## 4. 总体结构
 
 ```text
-用户选择一个 Kernel
+用户让外部 Agent 进入仓库并选择一个 Kernel
         |
         v
-Agent + analyze-phi-kernel Skill
+AGENTS.md + 可选的 analyze-phi-kernel Skill
         |
         v
-运行控制器：检查状态并决定允许的下一步
+外部 Agent 调用运行工具；工具状态机决定允许的下一步
         |
         +--> 目标与版本工具
         +--> 编译信息工具
@@ -102,9 +103,13 @@ Agent + analyze-phi-kernel Skill
 人工可读报告 + 机器可读报告 + 完整证据
 ```
 
-现有 Python 分析代码继续作为确定性工具核心，不迁入提示词或 Skill。Skill 只说明何时调用哪个工具、如何处理返回状态，以及何时必须停止。
+现有 Python 分析代码继续作为确定性工具核心，不迁入提示词或 Skill。仓库不实现 Agent 循环；`AGENTS.md` 和 Skill 只说明何时调用哪个工具、如何处理返回状态，以及何时必须停止。
 
 ## 5. 分层职责
+
+### 5.0 仓库入口
+
+根目录 `AGENTS.md` 是所有外部 Agent 的最小入口。它只保存当前目标、启动命令、硬安全边界和文档索引。支持项目指令文件但不支持 Plugin 的 Agent 也能使用完整工具集。
 
 ### 5.1 核心分析库
 
@@ -129,7 +134,7 @@ Agent + analyze-phi-kernel Skill
 
 ### 5.3 Skill
 
-首个 Skill 命名为 `analyze-phi-kernel`。它负责：
+项目提供 `analyze-phi-kernel` Skill，供支持 Skill 的外部 Agent 加载。它负责：
 
 1. 确认用户只选择了一个目标。
 2. 创建或恢复一次分析运行。
@@ -146,7 +151,7 @@ Agent + analyze-phi-kernel Skill
 
 ### 5.4 Plugin
 
-Plugin 作为安装和发现单元，计划结构为：
+Plugin 作为可选的安装和发现单元，结构为：
 
 ```text
 plugins/paddle-phi-analyzer/
@@ -163,7 +168,7 @@ plugins/paddle-phi-analyzer/
     phi-tool
 ```
 
-`scripts/phi-tool` 只是仓库 CLI 的稳定入口，不复制 Python 分析代码。阶段 A 建立未发布的 Plugin 骨架和 Skill 原型，用真实开发过程检查接口是否适合 Agent；第一个真实 Kernel 闭环可用后再稳定化和发布，避免把未验证接口变成兼容负担。
+`scripts/phi-tool` 只是仓库 CLI 的稳定入口，不复制 Python 分析代码。Plugin 可以保存在项目内供外部 Agent 使用，但不包含常驻 Agent、自动任务循环或独立分析实现。第一个真实 Kernel 闭环可用前不加入 marketplace 或声明完整分析能力。
 
 ### 5.5 报告与证据库
 
@@ -176,7 +181,7 @@ Agent 不直接写最终机器报告。报告工具从运行目录中的结构�
 每次分析使用独立目录：
 
 ```text
-.workspace/runs/<paddle-commit>/<target-id>/<run-id>/
+.workspace/runs/<run-id>/
   run.json
   events.jsonl
   evidence/
@@ -209,12 +214,14 @@ CREATED
 
 ## 7. Agent 工具目录
 
-以下名称表示计划中的职责，具体 CLI 名称在实现接口 schema 时确定。
+已开放的 CLI 名称直接列出；其余名称仍表示后续职责。
 
-| 工具 | 输入 | 主要输出 | 当前基础 |
+| 工具 | 输入 | 主要输出 | 当前状态 |
 |---|---|---|---|
-| 创建运行 | 版本锁、目标配置 | `run_id`、初始状态 | 尚无 |
-| 检查目标 | `run_id` | commit、唯一注册、证据 | 已有 `target-check` 基础 |
+| `run-list` | 项目根目录 | 已有运行、损坏记录诊断 | 已实现 |
+| `run-create` | 版本锁、目标配置 | `run_id`、初始状态、证据 | 已实现 |
+| `run-status` | `run_id` | 当前状态、允许的下一工具 | 已实现 |
+| `run-target-check` | `run_id` | commit、唯一注册、证据 | 已实现 |
 | 检查编译信息 | `run_id` | 可用性、commit、缺失文件 | 有读取能力，缺少同版本准备流程 |
 | 读取入口 | `run_id` | AST、诊断、解析证据 | 已有 `parse` 基础 |
 | 描述输入 | `run_id` | 参数、合法条件、来源 | 尚无 |
@@ -224,7 +231,6 @@ CREATED
 | 检查路径 | `run_id`、条件集合 | 路径、危险点、未完成原因 | 有 fixture 基础 |
 | 执行规则 | `run_id` | 问题与通过证据 | 现有规则很少 |
 | 生成报告 | `run_id` | JSON、Markdown、校验结果 | 尚无统一报告 |
-| 查询状态 | `run_id` | 已完成、可执行下一步、阻塞项 | 尚无 |
 
 ## 8. 工具输出约定
 
@@ -302,9 +308,9 @@ Paddle 源码、注释、字符串、生成文件、编译器诊断和第三方�
 
 Markdown 报告采用通俗表述，内部常量和详细求解条件放在折叠或附录部分。每个结论都链接到源码位置和证据编号。
 
-## 11. Skill 的工作流程
+## 11. 外部 Agent 的工作流程
 
-Skill 每次触发后执行：
+外部 Agent 根据 `AGENTS.md` 或 Skill 执行：
 
 1. 读取版本锁、目标配置和已有运行状态。
 2. 没有运行时创建运行；有运行时从最后成功状态继续。
@@ -327,7 +333,7 @@ Skill 每次触发后执行：
 
 ### 12.2 Agent 流程评估
 
-使用固定任务验证 Skill：
+使用固定任务验证外部 Agent 是否能遵守仓库说明和 Skill：
 
 - 从空运行开始分析 `LoadKernel`。
 - 中途停止后恢复。
@@ -344,8 +350,8 @@ Plugin 建立后必须校验 manifest、Skill 元数据、脚本入口和干净�
 
 ## 13. 采用方向
 
-项目立即采用面向 Agent 的方向，但不删除现有分析核心，也不现在重写为 MCP 服务。
+项目立即采用面向外部 Agent 的方向，但不在项目内创建 Agent，不删除现有分析核心，也不现在重写为 MCP 服务。
 
-当前优先事项从“直接继续解析 `LoadKernel`”调整为：先建立运行目录、状态机、统一工具输出、Skill 原型和未发布 Plugin 骨架；随后用该工作流完成 `LoadKernel` 的第一个真实纵向闭环；闭环稳定后再发布 Plugin。
+当前优先事项从“直接继续解析 `LoadKernel`”调整为：先建立仓库入口、运行目录、状态机、统一工具输出、Skill 和项目内 Plugin；随后由外部 Agent 使用该工作流完成 `LoadKernel` 的第一个真实纵向闭环。
 
 详细开发阶段见 `docs/superpowers/plans/2026-08-04-agent-toolkit-load-kernel.md`。核心分析规则继续由 `docs/superpowers/specs/2026-07-30-phi-boundary-static-analyzer-design.md` 维护。

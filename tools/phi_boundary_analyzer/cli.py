@@ -31,6 +31,7 @@ from .compile_db import (
 from .inventory import scan_registration_file
 from .profile import load_header_profile
 from .recipe import ParseRecipeError, create_parse_recipe
+from .run_state import RunStateError, RunStore, tool_error_result
 from .workspace import (
     WorkspaceConfigError,
     load_analysis_target,
@@ -143,6 +144,64 @@ def build_parser() -> argparse.ArgumentParser:
         default=Path('.'),
         help='分析器项目根目录',
     )
+    run_create_parser = subparsers.add_parser(
+        'run-create',
+        help='为外部 Agent 创建单 Kernel 分析运行',
+        description='固定配置快照并创建可恢复的分析运行',
+    )
+    run_create_parser.add_argument(
+        '--source-lock',
+        required=True,
+        type=Path,
+        help='Paddle 版本锁 JSON',
+    )
+    run_create_parser.add_argument(
+        '--target',
+        required=True,
+        type=Path,
+        help='单 Kernel 目标 JSON',
+    )
+    run_create_parser.add_argument(
+        '--project-root',
+        type=Path,
+        default=Path('.'),
+        help='分析器项目根目录',
+    )
+    run_list_parser = subparsers.add_parser(
+        'run-list',
+        help='列出可恢复的单 Kernel 分析运行',
+        description='列出项目中的运行编号、目标和当前状态',
+    )
+    run_list_parser.add_argument(
+        '--project-root',
+        type=Path,
+        default=Path('.'),
+        help='分析器项目根目录',
+    )
+    run_status_parser = subparsers.add_parser(
+        'run-status',
+        help='查询分析运行状态和允许的下一工具',
+        description='读取运行状态，不改变证据或状态',
+    )
+    run_status_parser.add_argument('--run-id', required=True)
+    run_status_parser.add_argument(
+        '--project-root',
+        type=Path,
+        default=Path('.'),
+        help='分析器项目根目录',
+    )
+    run_target_parser = subparsers.add_parser(
+        'run-target-check',
+        help='在分析运行中执行版本和目标门禁',
+        description='只使用运行中固定的配置检查单 Kernel 目标',
+    )
+    run_target_parser.add_argument('--run-id', required=True)
+    run_target_parser.add_argument(
+        '--project-root',
+        type=Path,
+        default=Path('.'),
+        help='分析器项目根目录',
+    )
     return parser
 
 
@@ -192,6 +251,33 @@ def _run_target_check(args: argparse.Namespace) -> int:
         load_analysis_target(args.target),
         project_root=args.project_root,
     )
+    print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
+    return 0
+
+
+def _run_create(args: argparse.Namespace) -> int:
+    result = RunStore(args.project_root).create(
+        args.source_lock,
+        args.target,
+    )
+    print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
+    return 0
+
+
+def _run_status(args: argparse.Namespace) -> int:
+    result = RunStore(args.project_root).status(args.run_id)
+    print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
+    return 0
+
+
+def _run_list(args: argparse.Namespace) -> int:
+    result = RunStore(args.project_root).list_runs()
+    print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
+    return 0
+
+
+def _run_target_from_run(args: argparse.Namespace) -> int:
+    result = RunStore(args.project_root).verify_target(args.run_id)
     print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
     return 0
 
@@ -344,12 +430,35 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _run_parse(args)
         if args.command == 'target-check':
             return _run_target_check(args)
+        if args.command == 'run-create':
+            return _run_create(args)
+        if args.command == 'run-list':
+            return _run_list(args)
+        if args.command == 'run-status':
+            return _run_status(args)
+        if args.command == 'run-target-check':
+            return _run_target_from_run(args)
     except (
         AstParseError,
         ParseRecipeError,
         ValueError,
+        RunStateError,
         WorkspaceConfigError,
     ) as error:
+        if args.command.startswith('run-'):
+            print(
+                json.dumps(
+                    tool_error_result(
+                        tool=args.command,
+                        error=error,
+                        run_id=getattr(args, 'run_id', None),
+                    ),
+                    ensure_ascii=False,
+                    indent=2,
+                ),
+                file=sys.stderr,
+            )
+            return 2
         print(
             json.dumps(
                 {'error': str(error)},

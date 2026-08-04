@@ -1,0 +1,4 @@
+interface:
+  display_name: "Analyze PHI Kernel"
+  short_description: "使用证据分析一个固定版本的 PHI Kernel"
+  default_prompt: "按照仓库流程和确定性工具输出，分析或恢复当前配置的 Paddle PHI Kernel。"

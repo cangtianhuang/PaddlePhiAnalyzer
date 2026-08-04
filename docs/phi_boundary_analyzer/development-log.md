@@ -2,13 +2,13 @@
 
 **更新时间：** 2026-08-04
 
-**当前方向：** 面向 Agent 的分析工具集
+**当前方向：** 面向外部 Agent 的分析工具集
 
 **首个目标：** `load / GPU / float / phi::LoadKernel`
 
 ## 1. 工作方式
 
-一次只分析一个固定 Paddle commit 中的一个 Kernel 版本。Agent 负责按状态选择工具、跟进相关依赖和解释报告；版本校验、源码事实、路径检查、分类和证据保存由确定性工具完成。
+一次只分析一个固定 Paddle commit 中的一个 Kernel 版本。外部 Agent 进入仓库后负责按状态选择工具、跟进相关依赖和解释报告；项目不创建 Agent。版本校验、源码事实、路径检查、分类和证据保存由确定性工具完成。
 
 完整架构见 `docs/superpowers/specs/2026-08-04-agent-oriented-phi-analysis-toolkit-design.md`。单 Kernel 的检查内容保持不变。
 
@@ -79,7 +79,9 @@ python -m tools.phi_boundary_analyzer.cli target-check \
 - 检查 grid/block 为 0 和相关整数变小问题。
 - 无法理解的相关源码会得到“无法判断”，不会被当作通过。
 
-当前真实 Paddle 只贯通版本、目标和注册检查。Clang、边界步骤、路径检查和分类的闭环只在小型 fixture 中验证，尚未连接到真实 `LoadKernel`，也尚无 Agent 运行控制器、Skill 或 Plugin。
+当前真实 Paddle 已有可恢复运行、版本、目标和注册检查。Clang、边界步骤、路径检查和分类的闭环只在小型 fixture 中验证，尚未连接到真实 `LoadKernel`。
+
+外部 Agent 入口、项目内 Plugin、`analyze-phi-kernel` Skill、运行发现/创建/状态查询和目标门禁已经建立。项目内没有 Agent 实现。
 
 ## 5. 当前环境
 
@@ -87,20 +89,20 @@ python -m tools.phi_boundary_analyzer.cli target-check \
 - Clang 20.1.2。
 - 系统 CUDA 仍为 13.2，未修改驱动和 CUDA 软链接。
 - 分析专用 CUDA 12.8 头文件校验通过。
-- 分析器 71 项测试通过，Ruff 和 Python 语法检查通过。
+- 分析器 91 项测试通过，Ruff 和 Python 语法检查通过。
 - 真实 `target-check` 返回 `ready`，稳定编号为
   `load/GPU/ALL_LAYOUT/float/paddle/phi/kernels/gpu/load_kernel.cu:17`。
 
 ## 6. 转向 Agent 工具集后必须先解决的问题
 
-1. 现有 CLI 命令彼此独立，没有 `run_id`、状态机和统一证据目录。
-2. `parse` 接受独立路径，没有强制绑定已经验证的目标配置。
+1. 新运行接口目前只到 `TARGET_VERIFIED`，build 和 parse 仍是旧式独立命令。
+2. `parse` 接受独立路径，没有强制绑定已经验证的运行。
 3. build commit 不一致目前只标记 `unverified`，还没有强制停止。
 4. `parse` 没有继续调用边界步骤、路径检查和分类。
 5. 输入条件只支持固定 Tensor 条件，不适合 `LoadKernel` 的参数。
 6. 普通函数调用没有跟进实现，当前默认直接“无法判断”。
 7. 分类和执行结果是分散 JSON，没有统一报告和证据引用校验。
-8. 当前 71 项测试主要验证独立组件和 fixture，不是实际 Paddle 端到端测试。
+8. 当前测试仍主要验证独立组件和 fixture，不是实际 Paddle 完整分析测试。
 
 这些缺口都必须在报告中显示为“无法判断”，不能降低为通过。
 
@@ -108,9 +110,7 @@ python -m tools.phi_boundary_analyzer.cli target-check \
 
 ### 阶段 A：Agent 工具协议
 
-建立统一 JSON 输出、`run_id`、状态机、证据编号、状态查询和硬门禁。现有工具逐步改为通过运行状态获取目标，不反复接收任意路径。
-
-同时建立未发布的 Plugin 骨架和 `analyze-phi-kernel` Skill 原型，用它验证 Agent 工具接口；不等全部功能完成后再补流程。
+统一 JSON 输出、`run_id`、运行发现、状态查询、证据编号、原子写入、运行锁、目标门禁、`AGENTS.md`、Skill 和项目内 Plugin 已实现。查询不存在的运行不会生成目录；损坏记录会被报告并阻止新运行掩盖旧上下文；失败创建会清理本次的半成品目录。阶段 A 仍需完成跨运行证据、状态跳步、注入和外部 Agent 前向验证。
 
 ### 阶段 B：真实 `LoadKernel` 纵向闭环
 
@@ -124,8 +124,8 @@ python -m tools.phi_boundary_analyzer.cli target-check \
 
 补齐当前目标实际需要的规则，生成同源的 `report.json` 和 `report.md`，并验证所有结论引用同一 commit、目标和运行的证据。
 
-### 阶段 E：Skill 与 Plugin 稳定化
+### 阶段 E：外部 Agent 接入稳定化
 
-根据真实闭环修订 Skill、完成 Plugin 包装和安装验证。接口稳定后再评估 MCP 适配，不维护重复分析逻辑。
+根据真实闭环修订仓库说明和 Skill，稳定 Plugin 包装并完成安装验证。接口稳定后再评估 MCP 适配，不维护重复分析逻辑。
 
 `LoadKernel` 完成前不启动其他 Kernel。

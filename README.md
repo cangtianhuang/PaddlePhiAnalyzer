@@ -1,6 +1,6 @@
 # PaddlePhiAnalyzer
 
-PaddlePhiAnalyzer 是一套面向 Agent 的只读 PHI 分析工具。Agent 负责理解一个 Kernel、选择必要依赖和解释报告；确定性工具负责版本校验、源码读取、路径计算、规则执行和证据保存。
+PaddlePhiAnalyzer 是一套供外部 Agent 调用的只读 PHI 分析工具。项目不创建或运行 Agent；外部 Agent 负责理解一个 Kernel、选择必要依赖和解释报告，确定性工具负责版本校验、源码读取、路径计算、规则执行和证据保存。
 
 一次工作只分析固定 Paddle commit 中的一个 Kernel，当前目标是：
 
@@ -13,14 +13,14 @@ load / GPU / ALL_LAYOUT / float / phi::LoadKernel
 ## 架构原则
 
 ```text
-Agent 编排和解释
-  -> Skill 规定流程和停止条件
+外部 Agent 读取 AGENTS.md 或项目 Skill
+  -> 按工具返回状态编排和解释
   -> 确定性工具执行检查
   -> 运行目录保存状态和证据
   -> 报告工具生成机器报告和通俗报告
 ```
 
-Agent 不能凭源码阅读直接给出“发现问题”或“当前规则内通过”，也不能跳过版本和状态门禁。完整架构见[面向 Agent 的工具集设计](docs/superpowers/specs/2026-08-04-agent-oriented-phi-analysis-toolkit-design.md)。核心分析逻辑见[单 Kernel 核心分析规范](docs/superpowers/specs/2026-07-30-phi-boundary-static-analyzer-design.md)。
+外部 Agent 不能凭源码阅读直接给出“发现问题”或“当前规则内通过”，也不能跳过版本和状态门禁。进入仓库后的第一入口是 `AGENTS.md`；支持 Plugin 的环境可以加载 `plugins/paddle-phi-analyzer/`。完整架构见[面向 Agent 的工具集设计](docs/superpowers/specs/2026-08-04-agent-oriented-phi-analysis-toolkit-design.md)。
 
 ## 核心流程
 
@@ -31,7 +31,7 @@ Agent 不能凭源码阅读直接给出“发现问题”或“当前规则内�
 5. 只跟进当前入口实际调用、且与边界值有关的公共函数。
 6. 根据当前 Kernel 的真实输入生成空 Tensor 和大 Tensor 条件。
 7. 由确定性工具检查可行路径并执行规则。
-8. Agent 调用报告工具，生成可重复、可人工复核的报告。
+8. 外部 Agent 调用报告工具，生成可重复、可人工复核的报告。
 
 当前目标完成前不会分析其他 Kernel。
 
@@ -57,16 +57,22 @@ Paddle clone 位于 `.workspace/paddle/`，该目录不会提交到本仓库。�
 
 当前锁定 Paddle `develop@7b50774466bd4325e3e3bb77484c28fa898902ed`。不自动拉取 `develop`；升级版本时必须同时显式更新版本锁和目标配置，旧结果不能沿用。
 
-开始分析前运行：
+外部 Agent 进入仓库后先运行：
 
 ```bash
-python -m tools.phi_boundary_analyzer.cli target-check \
+plugins/paddle-phi-analyzer/scripts/phi-tool run-list --project-root .
+```
+
+没有相同配置的运行时创建：
+
+```bash
+plugins/paddle-phi-analyzer/scripts/phi-tool run-create \
   --source-lock configs/paddle-source.lock.json \
   --target configs/analysis-target.json \
   --project-root .
 ```
 
-检查会确认官方仓库地址、分支、commit、浅 clone 状态、干净工作树和唯一注册入口。
+然后根据返回的 `run_id` 和 `next_allowed_tools` 继续。当前首步是 `run-target-check`，它会确认官方仓库地址、分支、commit、浅 clone 状态、干净工作树和唯一注册入口。
 
 ## 当前进度
 
@@ -74,8 +80,9 @@ python -m tools.phi_boundary_analyzer.cli target-check \
 - 已在项目内 clone 官方 Paddle，并固定 `develop` 的具体 commit。
 - 已把命令入口收紧为必须指定一个 Kernel。
 - 已固定首个目标 `phi::LoadKernel`，并确认注册唯一匹配。
+- 已建立 `AGENTS.md`、项目内 Skill/Plugin、运行发现、创建、状态查询和目标门禁接口。
 - 真实 Paddle 目前只贯通目标门禁；分析组件的闭环仍只在 fixture 中成立。
-- 下一阶段先实现 Agent 工具协议、运行状态、证据目录、Skill 原型和未发布 Plugin 骨架，再接通真实 `LoadKernel`。
+- 下一步补齐阶段 A 的跨运行证据与外部 Agent 验证，再接通真实 `LoadKernel` 的 build 和 parse 状态。
 
 当前状态和后续步骤见[开发状态](docs/phi_boundary_analyzer/development-log.md)与[Agent 工具集和 `LoadKernel` 计划](docs/superpowers/plans/2026-08-04-agent-toolkit-load-kernel.md)。
 

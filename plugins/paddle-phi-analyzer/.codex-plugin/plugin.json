@@ -1,0 +1,18 @@
+{
+  "name": "paddle-phi-analyzer",
+  "version": "0.1.0",
+  "description": "Evidence-backed tools and workflow for one pinned Paddle PHI Kernel",
+  "author": {
+    "name": "PaddlePhiAnalyzer contributors"
+  },
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Paddle PHI Analyzer",
+    "shortDescription": "Analyze one pinned PHI Kernel with evidence.",
+    "longDescription": "Provides an external Agent with a guarded single-Kernel workflow, stable JSON tools, immutable evidence, and result semantics.",
+    "developerName": "PaddlePhiAnalyzer contributors",
+    "category": "Developer Tools",
+    "capabilities": [],
+    "defaultPrompt": "只使用允许的运行工具和证据，分析或恢复当前配置的 Paddle PHI Kernel。"
+  }
+}
