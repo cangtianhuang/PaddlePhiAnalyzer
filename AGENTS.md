@@ -31,7 +31,8 @@ plugins/paddle-phi-analyzer/scripts/phi-tool run-list --project-root .
 
 ## 硬性边界
 
-- 不自动更新 Paddle `develop`，不隐式修改两个固定配置。
+- 不自动更新 Paddle `develop`，不隐式修改固定配置。
+- 不绕过 `configs/header-profile.lock.json` 使用其他 Clang/CUDA profile。
 - 不修改 `.workspace/paddle`。
 - 不初始化全部子模块，只获取当前目标确实需要的依赖。
 - 不编译或链接 Paddle，不运行 NVCC，不初始化 CUDA，不运行 GPU Kernel。

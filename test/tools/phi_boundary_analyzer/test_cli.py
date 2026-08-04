@@ -173,6 +173,38 @@ def prepare_parse_environment(tmp_path):
     mapped_source.parent.mkdir(parents=True)
     original_source.write_text('void LoadKernel() {}\n', encoding='utf-8')
     mapped_source.write_text('void LoadKernel() {}\n', encoding='utf-8')
+    subprocess.run(
+        ['git', 'init', '-b', 'develop', str(source_root)],
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        ['git', '-C', str(source_root), 'add', '.'],
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        [
+            'git',
+            '-C',
+            str(source_root),
+            '-c',
+            'user.name=Test',
+            '-c',
+            'user.email=test@example.com',
+            'commit',
+            '-m',
+            'fixture',
+        ],
+        check=True,
+        capture_output=True,
+    )
+    source_commit = subprocess.run(
+        ['git', '-C', str(source_root), 'rev-parse', 'HEAD'],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
 
     clang = tmp_path / 'bin' / 'clang++-20'
     clang.parent.mkdir()
@@ -215,6 +247,7 @@ def prepare_parse_environment(tmp_path):
                     'version': '12.8.2',
                     'root': '../sysroot/usr/local/cuda-12.8',
                 },
+                'paddle': {'commit': source_commit},
                 'parse': {
                     'mode': 'clang-native-cuda-discovery',
                     'codegen': False,
@@ -238,6 +271,10 @@ def prepare_parse_environment(tmp_path):
     build_dir = tmp_path / 'build'
     build_dir.mkdir()
     (build_dir / 'build.ninja').write_text('rule noop\n', encoding='utf-8')
+    (build_dir / '.phi-boundary-build-commit').write_text(
+        source_commit + '\n',
+        encoding='utf-8',
+    )
     (build_dir / 'compile_commands.json').write_text(
         json.dumps(
             [
@@ -282,9 +319,63 @@ def test_parse_command_outputs_recipe_and_ast_summary(tmp_path):
     assert result.returncode == 0, result.stderr
     payload = json.loads(result.stdout)
     assert payload['recipe']['profile']['id'] == 'test-profile-v1'
-    assert payload['recipe']['provenance'] == 'unverified'
+    assert payload['recipe']['provenance'] == 'verified'
     assert payload['parse']['entry'] == 'LoadKernel'
     assert payload['parse']['entry_type'] == 'void ()'
     assert payload['parse']['ast_nodes'] == 2
     assert payload['parse']['from_cache'] is False
     assert payload['diagnostics'] == []
+
+
+def test_parse_command_rejects_missing_build_commit(tmp_path):
+    manifest, build_dir, source, source_root = prepare_parse_environment(
+        tmp_path
+    )
+    (build_dir / '.phi-boundary-build-commit').unlink()
+
+    result = run_cli(
+        'parse',
+        '--profile',
+        str(manifest),
+        '--build-dir',
+        str(build_dir),
+        '--source',
+        str(source),
+        '--entry',
+        'LoadKernel',
+        '--source-root',
+        str(source_root),
+        '--cache-dir',
+        str(tmp_path / 'cache'),
+    )
+
+    assert result.returncode == 2
+    assert 'build 元数据没有可验证的生成 commit' in result.stderr
+
+
+def test_parse_command_rejects_profile_from_other_commit(tmp_path):
+    manifest, build_dir, source, source_root = prepare_parse_environment(
+        tmp_path
+    )
+    payload = json.loads(manifest.read_text(encoding='utf-8'))
+    payload['paddle']['commit'] = '0' * 40
+    manifest.write_text(json.dumps(payload), encoding='utf-8')
+
+    result = run_cli(
+        'parse',
+        '--profile',
+        str(manifest),
+        '--build-dir',
+        str(build_dir),
+        '--source',
+        str(source),
+        '--entry',
+        'LoadKernel',
+        '--source-root',
+        str(source_root),
+        '--cache-dir',
+        str(tmp_path / 'cache'),
+    )
+
+    assert result.returncode == 2
+    assert 'profile commit 与源码 commit 不一致' in result.stderr

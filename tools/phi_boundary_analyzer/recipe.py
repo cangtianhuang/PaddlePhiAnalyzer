@@ -125,6 +125,7 @@ class ParseRecipe:
                 'id': self.profile_id,
                 'manifest': str(self.profile_manifest),
                 'fingerprint': self.profile_fingerprint,
+                'paddle_commit': self.source_commit,
             },
             'clang_version': self.clang_version,
             'environment': dict(self.environment),
@@ -210,14 +211,14 @@ def create_parse_recipe(
     if normalized_command.profile_fingerprint != profile.fingerprint:
         raise ParseRecipeError('规范化命令与 profile 指纹不一致')
 
-    issues = []
     if not source_commit or source_commit == 'unversioned':
-        issues.append('源码目录没有可验证的 commit')
+        raise ParseRecipeError('源码目录没有可验证的 commit')
+    if profile.paddle_commit != source_commit:
+        raise ParseRecipeError('profile commit 与源码 commit 不一致')
     if build_commit is None:
-        issues.append('build 元数据没有可验证的生成 commit')
-    elif build_commit != source_commit:
-        issues.append('build commit 与源码 commit 不一致')
-    provenance = 'verified' if not issues else 'unverified'
+        raise ParseRecipeError('build 元数据没有可验证的生成 commit')
+    if build_commit != source_commit:
+        raise ParseRecipeError('build commit 与源码 commit 不一致')
 
     return ParseRecipe(
         source=normalized_command.source.resolve(),
@@ -238,6 +239,6 @@ def create_parse_recipe(
         profile_fingerprint=profile.fingerprint,
         clang_version=clang_version,
         environment=tuple(sorted(environment.items())),
-        provenance=provenance,
-        provenance_issues=tuple(issues),
+        provenance='verified',
+        provenance_issues=(),
     )

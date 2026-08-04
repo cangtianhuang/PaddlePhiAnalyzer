@@ -22,7 +22,7 @@ Paddle: develop@7b50774466bd4325e3e3bb77484c28fa898902ed
 - [x] 编译数据库读取和 NVCC 参数整理基础。
 - [x] 固定 Clang/CUDA 头文件环境和 AST 缓存。
 - [x] 边界步骤、固定 Tensor 条件、路径执行和四类结果的 fixture 基础。
-- [x] 98 项测试通过。
+- [x] 105 项测试通过。
 
 这些组件目前彼此独立，不能视为真实 `LoadKernel` 闭环。
 
@@ -48,9 +48,9 @@ Paddle: develop@7b50774466bd4325e3e3bb77484c28fa898902ed
 
 ## 4. 阶段 B：真实源码读取闭环
 
-- [ ] 确认 `LoadKernel` 所需子模块和生成文件，不初始化无关依赖。
+- [x] 确认 `LoadKernel` 无需第三方子模块，只缺少当前 proto 的生成头文件。
 - [ ] 为锁定 commit 获取或生成编译信息。
-- [ ] 将编译信息 commit 校验改为硬门禁。
+- [x] 将 profile、源码和 build commit 校验改为硬门禁。
 - [ ] 用真实 Clang 读取 `phi::LoadKernel`，不使用旧 build 或假入口。
 - [ ] 保存 AST、命令、头文件环境和诊断证据。
 - [ ] 将 `parse`、`lower_function`、路径执行和分类接入同一运行。

@@ -14,6 +14,7 @@
 
 import hashlib
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -31,9 +32,18 @@ class HeaderProfile:
     clang_version: str
     cuda_version: str
     cuda_root: Path
+    paddle_commit: str
     parse_mode: str
     fingerprint: str
     include_dirs: tuple[Path, ...]
+
+
+@dataclass(frozen=True)
+class HeaderProfileLock:
+    profile_id: str
+    paddle_commit: str
+    manifest: Path
+    fingerprint: str
 
 
 def _mapping(value: Any, field: str) -> dict[str, Any]:
@@ -46,6 +56,15 @@ def _text(value: Any, field: str) -> str:
     if not isinstance(value, str) or not value:
         raise ProfileManifestError(f'profile 字段必须是非空字符串：{field}')
     return value
+
+
+def _commit(value: Any, field: str) -> str:
+    commit = _text(value, field).lower()
+    if re.fullmatch(r'[0-9a-f]{40}', commit) is None:
+        raise ProfileManifestError(
+            f'profile 字段必须是完整 Git commit：{field}'
+        )
+    return commit
 
 
 def _resolve(manifest: Path, value: Any, field: str) -> Path:
@@ -61,6 +80,55 @@ def _sha256(path: Path) -> str:
         for chunk in iter(lambda: stream.read(1024 * 1024), b''):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def load_header_profile_lock(path: Path) -> HeaderProfileLock:
+    try:
+        payload = json.loads(path.read_text(encoding='utf-8'))
+    except FileNotFoundError as error:
+        raise ProfileManifestError(f'profile lock 不存在：{path}') from error
+    except json.JSONDecodeError as error:
+        raise ProfileManifestError(
+            f'profile lock 不是有效 JSON：{error}'
+        ) from error
+    payload = _mapping(payload, 'lock root')
+    expected_fields = {
+        'schema_version',
+        'profile_id',
+        'paddle_commit',
+        'manifest',
+        'fingerprint',
+    }
+    if set(payload) != expected_fields:
+        raise ProfileManifestError('profile lock 字段集合无效')
+    if payload.get('schema_version') != 1:
+        raise ProfileManifestError('仅支持 profile lock schema_version=1')
+    manifest = Path(_text(payload.get('manifest'), 'manifest')).resolve()
+    fingerprint = _text(payload.get('fingerprint'), 'fingerprint')
+    if re.fullmatch(r'[0-9a-f]{64}', fingerprint) is None:
+        raise ProfileManifestError('profile lock 指纹必须是 SHA256')
+    return HeaderProfileLock(
+        profile_id=_text(payload.get('profile_id'), 'profile_id'),
+        paddle_commit=_commit(payload.get('paddle_commit'), 'paddle_commit'),
+        manifest=manifest,
+        fingerprint=fingerprint,
+    )
+
+
+def load_locked_header_profile(path: Path) -> HeaderProfile:
+    lock = load_header_profile_lock(path)
+    profile = load_header_profile(lock.manifest)
+    checks = (
+        ('profile_id', profile.profile_id, lock.profile_id),
+        ('paddle_commit', profile.paddle_commit, lock.paddle_commit),
+        ('fingerprint', profile.fingerprint, lock.fingerprint),
+    )
+    for field, actual, expected in checks:
+        if actual != expected:
+            raise ProfileManifestError(
+                f'profile lock 的 {field} 不一致：期望 {expected}，实际 {actual}'
+            )
+    return profile
 
 
 def load_header_profile(path: Path) -> HeaderProfile:
@@ -79,6 +147,7 @@ def load_header_profile(path: Path) -> HeaderProfile:
 
     clang = _mapping(payload.get('clang'), 'clang')
     cuda = _mapping(payload.get('cuda'), 'cuda')
+    paddle = _mapping(payload.get('paddle'), 'paddle')
     parse = _mapping(payload.get('parse'), 'parse')
     clang_path = _resolve(manifest, clang.get('path'), 'clang.path')
     cuda_root = _resolve(manifest, cuda.get('root'), 'cuda.root')
@@ -144,6 +213,7 @@ def load_header_profile(path: Path) -> HeaderProfile:
         clang_version=_text(clang.get('version'), 'clang.version'),
         cuda_version=_text(cuda.get('version'), 'cuda.version'),
         cuda_root=cuda_root,
+        paddle_commit=_commit(paddle.get('commit'), 'paddle.commit'),
         parse_mode=parse_mode,
         fingerprint=hashlib.sha256(raw).hexdigest(),
         include_dirs=include_dirs,

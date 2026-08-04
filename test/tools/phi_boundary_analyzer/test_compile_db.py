@@ -37,6 +37,7 @@ def header_profile(tmp_path):
         clang_version='20.1.2',
         cuda_version='12.8.2',
         cuda_root=Path('/profiles/cuda-12.8'),
+        paddle_commit='1' * 40,
         parse_mode='clang-native-cuda-discovery',
         fingerprint='profile-sha256',
         include_dirs=(Path('/profiles/cudnn/include'),),

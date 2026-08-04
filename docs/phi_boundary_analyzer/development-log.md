@@ -66,7 +66,7 @@ clone: 浅 clone，工作树干净
 run_id: load-gpu-float-20260804T085124Z-73bfc151
 state: TARGET_VERIFIED
 integrity: verified
-tool_version: 0.1.1
+tool_version: 0.1.2
 ```
 
 ## 4. 已有基础
@@ -89,7 +89,7 @@ tool_version: 0.1.1
 - Clang 20.1.2。
 - 系统 CUDA 仍为 13.2，未修改驱动和 CUDA 软链接。
 - 分析专用 CUDA 12.8 头文件校验通过。
-- 分析器 98 项测试通过，Ruff 和 Python 语法检查通过。
+- 分析器 105 项测试通过，Ruff 和 Python 语法检查通过。
 - 真实 `target-check` 返回 `ready`，稳定编号为
   `load/GPU/ALL_LAYOUT/float/paddle/phi/kernels/gpu/load_kernel.cu:17`。
 
@@ -97,7 +97,7 @@ tool_version: 0.1.1
 
 1. 新运行接口目前只到 `TARGET_VERIFIED`，build 和 parse 仍是旧式独立命令。
 2. `parse` 接受独立路径，没有强制绑定已经验证的运行。
-3. build commit 不一致目前只标记 `unverified`，还没有强制停止。
+3. `parse` 已强制要求 profile、源码和 build commit 一致，但尚未接入运行状态。
 4. `parse` 没有继续调用边界步骤、路径检查和分类。
 5. 输入条件只支持固定 Tensor 条件，不适合 `LoadKernel` 的参数。
 6. 普通函数调用没有跟进实现，当前默认直接“无法判断”。
@@ -114,7 +114,7 @@ tool_version: 0.1.1
 
 ### 阶段 B：真实 `LoadKernel` 纵向闭环
 
-准备同 commit 编译信息，将真实 AST、边界步骤、路径检查和分类接入一次运行。允许结果为“无法判断”，但必须证据完整。
+已确认当前目标不需要初始化第三方子模块。最小 Clang 语法检查只需要从当前 commit 的 `framework.proto` 生成头文件，并设置 Paddle GPU 编译定义；生成文件可以放在分析运行目录，不修改 Paddle。当前 commit 专用的 Clang 20/CUDA 12.8 profile 已建立，旧 commit profile 会被硬门禁拒绝。下一步把生成步骤、编译命令和 profile 锁接入 `run_id`，再保存真实 AST 证据。
 
 ### 阶段 C：输入与公共函数
 

@@ -20,6 +20,7 @@ import pytest
 from tools.phi_boundary_analyzer.profile import (
     ProfileManifestError,
     load_header_profile,
+    load_locked_header_profile,
 )
 
 
@@ -61,6 +62,7 @@ def write_manifest(tmp_path):
                     'version': '12.8.2',
                     'root': '../sysroot/usr/local/cuda-12.8',
                 },
+                'paddle': {'commit': '1' * 40},
                 'parse': {
                     'mode': 'clang-native-cuda-discovery',
                     'codegen': False,
@@ -95,6 +97,7 @@ def test_load_header_profile_validates_paths_and_fingerprint(tmp_path):
         == (tmp_path / 'sysroot' / 'usr' / 'local' / 'cuda-12.8').resolve()
     )
     assert profile.parse_mode == 'clang-native-cuda-discovery'
+    assert profile.paddle_commit == '1' * 40
     expected_vendor_include = (
         tmp_path / 'sysroot' / 'usr' / 'include' / 'vendor'
     ).resolve()
@@ -118,3 +121,56 @@ def test_load_native_profile_rejects_incomplete_cuda_layout(tmp_path):
 
     with pytest.raises(ProfileManifestError, match='Clang CUDA 探测目录'):
         load_header_profile(manifest)
+
+
+def test_load_header_profile_requires_paddle_commit(tmp_path):
+    manifest, _ = write_manifest(tmp_path)
+    payload = json.loads(manifest.read_text(encoding='utf-8'))
+    payload['paddle']['commit'] = 'develop'
+    manifest.write_text(json.dumps(payload), encoding='utf-8')
+
+    with pytest.raises(ProfileManifestError, match='完整 Git commit'):
+        load_header_profile(manifest)
+
+
+def test_locked_header_profile_matches_manifest(tmp_path):
+    manifest, _ = write_manifest(tmp_path)
+    fingerprint = hashlib.sha256(manifest.read_bytes()).hexdigest()
+    lock = tmp_path / 'header-profile.lock.json'
+    lock.write_text(
+        json.dumps(
+            {
+                'schema_version': 1,
+                'profile_id': 'clang20-cuda12.8-base-v1',
+                'paddle_commit': '1' * 40,
+                'manifest': str(manifest),
+                'fingerprint': fingerprint,
+            }
+        ),
+        encoding='utf-8',
+    )
+
+    profile = load_locked_header_profile(lock)
+
+    assert profile.manifest_path == manifest.resolve()
+    assert profile.fingerprint == fingerprint
+
+
+def test_locked_header_profile_rejects_manifest_drift(tmp_path):
+    manifest, _ = write_manifest(tmp_path)
+    lock = tmp_path / 'header-profile.lock.json'
+    lock.write_text(
+        json.dumps(
+            {
+                'schema_version': 1,
+                'profile_id': 'clang20-cuda12.8-base-v1',
+                'paddle_commit': '1' * 40,
+                'manifest': str(manifest),
+                'fingerprint': '0' * 64,
+            }
+        ),
+        encoding='utf-8',
+    )
+
+    with pytest.raises(ProfileManifestError, match='fingerprint 不一致'):
+        load_locked_header_profile(lock)

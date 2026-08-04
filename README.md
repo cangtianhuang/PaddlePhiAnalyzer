@@ -54,6 +54,7 @@ Paddle clone 位于 `.workspace/paddle/`，该目录不会提交到本仓库。�
 
 - `configs/paddle-source.lock.json`
 - `configs/analysis-target.json`
+- `configs/header-profile.lock.json`
 
 当前锁定 Paddle `develop@7b50774466bd4325e3e3bb77484c28fa898902ed`。不自动拉取 `develop`；升级版本时必须同时显式更新版本锁和目标配置，旧结果不能沿用。
 

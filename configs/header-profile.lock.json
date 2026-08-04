@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "profile_id": "clang20.1.2-cuda12.8.2-ubuntu24.04-x86_64-paddle-7b507744-v1",
+  "paddle_commit": "7b50774466bd4325e3e3bb77484c28fa898902ed",
+  "manifest": "/root/paddlejob/share-storage/gpfs/system-public/lihaoyang08/phi-boundary-profiles/clang20.1.2-cuda12.8.2-ubuntu24.04-x86_64-paddle-7b507744-v1/manifest/profile.json",
+  "fingerprint": "f8ac10b096e8210abd621bb9b7fdd05629d66847a889ecf7d6f5e08555851d43"
+}

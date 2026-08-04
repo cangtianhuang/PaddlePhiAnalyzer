@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -57,6 +58,7 @@ def make_inputs(tmp_path):
         clang_version='20.1.2',
         cuda_version='12.8.2',
         cuda_root=cuda_root,
+        paddle_commit='1' * 40,
         parse_mode='clang-native-cuda-discovery',
         fingerprint='profile-sha256',
         include_dirs=(),
@@ -90,8 +92,8 @@ def make_inputs(tmp_path):
         'entry': 'LoadKernel',
         'original_source_root': original_root,
         'source_root': source_root,
-        'source_commit': 'source-commit',
-        'build_commit': None,
+        'source_commit': '1' * 40,
+        'build_commit': '1' * 40,
         'environment': {
             'HOME': '/tmp/home',
             'LANG': 'C.UTF-8',
@@ -107,8 +109,8 @@ def test_parse_recipe_is_deterministic_and_records_inputs(tmp_path):
 
     assert first.fingerprint == second.fingerprint
     assert first.to_dict() == second.to_dict()
-    assert first.provenance == 'unverified'
-    assert first.provenance_issues == ('build 元数据没有可验证的生成 commit',)
+    assert first.provenance == 'verified'
+    assert first.provenance_issues == ()
     assert first.to_dict() == {
         'schema_version': 1,
         'fingerprint': first.fingerprint,
@@ -119,10 +121,10 @@ def test_parse_recipe_is_deterministic_and_records_inputs(tmp_path):
             'original': str(inputs['original_source_root']),
             'mapped': str(inputs['source_root']),
         },
-        'source_commit': 'source-commit',
+        'source_commit': '1' * 40,
         'build': {
             'directory': str(inputs['build_dir']),
-            'commit': None,
+            'commit': '1' * 40,
             'build_ninja_sha256': first.build_ninja_sha256,
             'compdb_sha256': 'compdb-sha256',
             'compdb_origin': 'compile_commands.json',
@@ -135,14 +137,15 @@ def test_parse_recipe_is_deterministic_and_records_inputs(tmp_path):
             'id': 'profile-v1',
             'manifest': str(inputs['profile'].manifest_path),
             'fingerprint': 'profile-sha256',
+            'paddle_commit': '1' * 40,
         },
         'clang_version': 'Ubuntu clang version 20.1.2',
         'environment': {
             'HOME': '/tmp/home',
             'LANG': 'C.UTF-8',
         },
-        'provenance': 'unverified',
-        'provenance_issues': ['build 元数据没有可验证的生成 commit'],
+        'provenance': 'verified',
+        'provenance_issues': [],
     }
 
 
@@ -186,11 +189,28 @@ def test_parse_recipe_rejects_wrong_source_root_mapping(tmp_path):
         create_parse_recipe(**inputs)
 
 
-def test_parse_recipe_marks_matching_commits_as_verified(tmp_path):
+def test_parse_recipe_rejects_missing_build_commit(tmp_path):
     inputs = make_inputs(tmp_path)
-    inputs['build_commit'] = inputs['source_commit']
+    inputs['build_commit'] = None
 
-    recipe = create_parse_recipe(**inputs)
+    with pytest.raises(ParseRecipeError, match='build 元数据'):
+        create_parse_recipe(**inputs)
 
-    assert recipe.provenance == 'verified'
-    assert recipe.provenance_issues == ()
+
+def test_parse_recipe_rejects_mismatched_build_commit(tmp_path):
+    inputs = make_inputs(tmp_path)
+    inputs['build_commit'] = '2' * 40
+
+    with pytest.raises(ParseRecipeError, match='build commit'):
+        create_parse_recipe(**inputs)
+
+
+def test_parse_recipe_rejects_mismatched_profile_commit(tmp_path):
+    inputs = make_inputs(tmp_path)
+    inputs['profile'] = replace(
+        inputs['profile'],
+        paddle_commit='2' * 40,
+    )
+
+    with pytest.raises(ParseRecipeError, match='profile commit'):
+        create_parse_recipe(**inputs)

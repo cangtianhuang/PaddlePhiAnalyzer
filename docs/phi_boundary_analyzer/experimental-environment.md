@@ -88,22 +88,22 @@ Paddle commit: 7b50774466bd4325e3e3bb77484c28fa898902ed
 ```text
 /root/paddlejob/share-storage/gpfs/system-public/lihaoyang08/
   phi-boundary-profiles/
-    clang20.1.2-cuda12.8.2-ubuntu24.04-x86_64-phi-common-v1/
+    clang20.1.2-cuda12.8.2-ubuntu24.04-x86_64-paddle-7b507744-v1/
 ```
 
 环境标识：
 
 ```text
-clang20.1.2-cuda12.8.2-ubuntu24.04-x86_64-phi-common-v1
+clang20.1.2-cuda12.8.2-ubuntu24.04-x86_64-paddle-7b507744-v1
 ```
 
 当前 manifest 指纹：
 
 ```text
-a0e624bbeaa12c26cd43e8fd22f8787dc462caf727faa0183e6738eaa2c8d764
+f8ac10b096e8210abd621bb9b7fdd05629d66847a889ecf7d6f5e08555851d43
 ```
 
-该环境包含真实供应商头文件和软件包哈希。分析命令使用 `-fsyntax-only` 和 `-nocudalib`，只读取源码，不生成目标文件或链接 CUDA。
+该 profile 绑定当前 Paddle commit，并复用已经校验的软件包和只读 sysroot，没有安装或修改 CUDA。环境包含真实供应商头文件和软件包哈希。分析命令使用 `-fsyntax-only` 和 `-nocudalib`，只读取源码，不生成目标文件或链接 CUDA。
 
 校验命令：
 
@@ -116,11 +116,12 @@ from tools.phi_boundary_analyzer.profile import load_header_profile
 manifest = Path(
     '/root/paddlejob/share-storage/gpfs/system-public/lihaoyang08/'
     'phi-boundary-profiles/'
-    'clang20.1.2-cuda12.8.2-ubuntu24.04-x86_64-phi-common-v1/'
+    'clang20.1.2-cuda12.8.2-ubuntu24.04-x86_64-paddle-7b507744-v1/'
     'manifest/profile.json'
 )
 profile = load_header_profile(manifest)
 print(profile.profile_id)
+print(profile.paddle_commit)
 print(profile.fingerprint)
 PY
 ```
@@ -135,7 +136,15 @@ Clang 子进程只保留 locale 变量。分析器会移除可能改变头文件
 
 ## 6. 阶段 B 的环境工作
 
-项目内 Paddle clone 目前没有 `LoadKernel` 对应的编译信息和生成文件。先完成 Agent 工具协议和运行状态；进入真实源码读取阶段后，只做以下环境工作：
+项目内 Paddle clone 没有现成的 `LoadKernel` 编译数据库。当前镜像探测结果：
+
+- 目标头文件链不需要尚未初始化的第三方子模块。
+- 缺少 `paddle/phi/core/framework/framework.pb.h`。
+- 该文件可由当前 commit 的 `framework.proto` 和镜像中的 `protoc 3.21.12` 生成到分析目录，不写入 Paddle。
+- 最小语法命令需要 `PADDLE_WITH_CUDA`、Paddle 源码根目录、生成目录和固定 profile。
+- 加入这些输入后，Clang `-fsyntax-only` 已通过；仅保留 CUDA 12.8 支持提示和一个 `override` 警告。
+
+后续只做以下环境工作：
 
 1. 确认 `LoadKernel` 实际缺少哪些子模块或生成文件。
 2. 为锁定 commit 获取或生成对应的编译命令。
@@ -157,4 +166,4 @@ python -m compileall -q \
 
 每次提交前重新运行这些命令，并把实际结果写入开发状态。
 
-2026-08-04 的当前结果：98 项测试通过，Ruff 规则检查、格式检查和 Python 语法检查通过；真实运行完整性为 `verified`，目标检查返回 `ready`。
+2026-08-04 的当前结果：105 项测试通过，Ruff 规则检查、格式检查和 Python 语法检查通过；真实运行完整性为 `verified`，目标检查返回 `ready`。
