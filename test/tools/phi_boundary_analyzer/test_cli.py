@@ -18,6 +18,10 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
+from tools.phi_boundary_analyzer.cli import _build_commit
+
 
 def run_cli(*arguments: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
@@ -82,6 +86,36 @@ def test_inventory_command_outputs_deterministic_json():
         fixture,
         'PD_REGISTER_KERNEL(name, GPU',
     )
+
+
+def test_build_commit_reads_paddle_generated_version(tmp_path):
+    version = tmp_path / 'paddle_inference_install_dir' / 'version.txt'
+    version.parent.mkdir()
+    version.write_text(
+        'Paddle version: 3.5.0\n'
+        'GIT COMMIT ID: 3058009c2d403d1bf3af3e49219de947699e6d68\n',
+        encoding='utf-8',
+    )
+
+    assert _build_commit(tmp_path) == (
+        '3058009c2d403d1bf3af3e49219de947699e6d68'
+    )
+
+
+def test_build_commit_rejects_conflicting_evidence(tmp_path):
+    (tmp_path / '.phi-boundary-build-commit').write_text(
+        '1111111111111111111111111111111111111111\n',
+        encoding='utf-8',
+    )
+    version = tmp_path / 'paddle_inference_install_dir' / 'version.txt'
+    version.parent.mkdir()
+    version.write_text(
+        'GIT COMMIT ID: 2222222222222222222222222222222222222222\n',
+        encoding='utf-8',
+    )
+
+    with pytest.raises(ValueError, match='build commit 证据不一致'):
+        _build_commit(tmp_path)
 
 
 def prepare_parse_environment(tmp_path):

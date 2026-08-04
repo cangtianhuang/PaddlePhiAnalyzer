@@ -14,6 +14,7 @@
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 from collections.abc import Sequence
@@ -154,11 +155,31 @@ def _git_commit(source_root: Path) -> str:
 
 
 def _build_commit(build_dir: Path) -> str | None:
+    values = []
     sidecar = build_dir / '.phi-boundary-build-commit'
-    if not sidecar.is_file():
-        return None
-    value = sidecar.read_text(encoding='utf-8').strip()
-    return value or None
+    if sidecar.is_file():
+        value = sidecar.read_text(encoding='utf-8').strip()
+        if value:
+            values.append(value)
+
+    pattern = re.compile(
+        r'^GIT COMMIT ID:\s*([0-9a-fA-F]{40})\s*$', re.MULTILINE
+    )
+    for relative_path in (
+        'paddle_inference_install_dir/version.txt',
+        'paddle_inference_c_install_dir/version.txt',
+    ):
+        version_file = build_dir / relative_path
+        if not version_file.is_file():
+            continue
+        match = pattern.search(version_file.read_text(encoding='utf-8'))
+        if match is not None:
+            values.append(match.group(1).lower())
+
+    distinct_values = tuple(dict.fromkeys(values))
+    if len(distinct_values) > 1:
+        raise ValueError('build commit 证据不一致')
+    return distinct_values[0] if distinct_values else None
 
 
 def _run_parse(args: argparse.Namespace) -> int:

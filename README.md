@@ -16,11 +16,11 @@
 
 - 阶段 0 的任务 1 至 7 已完成：注册清单、编译命令规范化、可复现 Clang AST、边界 IR、Z3 符号执行和 CUDA 契约分类已形成最小闭环。
 - fixture 已覆盖 `BUG`、`UNKNOWN`、`CLEAN_REJECT` 和 `SUPPORTED_STATIC` 四级结果；这只是当前静态模型内的结论，不代表完整 CUDA 安全证明。
-- 任务 8 的真实 PHI 小范围矩阵尚未开始。当前镜像保留了 CUDA 12.8 Header profile，但缺少固定版本 Clang 20.1.2，依赖 Clang 的回归和真实源码分析暂时阻塞。
+- 当前镜像的 Clang 20.1.2、CUDA 12.8 Header profile 和 66 项测试已通过门禁；任务 8 已开始来源与入口调查，正式矩阵仍等待源码与 build 对齐。
 
 ## 后续阶段
 
-1. 在当前镜像安装 Clang 20.1.2，重新校验现存 CUDA 12.8 Header profile，并复验 64 项完整测试和解析输入指纹。
+1. 将 Paddle 源码与 build 记录的 commit 对齐，或重新生成同 commit 编译元数据。
 2. 以 `gpu_launch_config.h` 和 `activation_kernel.cu` 为首批真实输入，贯通注册映射、AST、IR、符号执行和契约分类，并完整记录 `UNKNOWN` 原因。
 3. 门禁通过后扩展到 reduce、gather、pool 和 GPUDNN，形成阶段 0 可行性矩阵与 `GO`、`CONDITIONAL_GO` 或 `NO_GO` 决策。
 4. 经阶段 0 决策后，再规划完整清单、Host 边界分析、第三方库契约、device 索引和 CI 治理。
