@@ -1,6 +1,6 @@
 {
   "name": "paddle-phi-analyzer",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Evidence-backed tools and workflow for one pinned Paddle PHI Kernel",
   "author": {
     "name": "PaddlePhiAnalyzer contributors"

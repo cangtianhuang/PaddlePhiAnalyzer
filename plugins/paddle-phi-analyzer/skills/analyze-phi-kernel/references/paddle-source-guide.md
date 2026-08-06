@@ -13,6 +13,8 @@ commit: 7b50774466bd4325e3e3bb77484c28fa898902ed
 
 Clang/CUDA 头文件环境由 `configs/header-profile.lock.json` 固定。profile、源码和 build 必须声明同一完整 commit；缺少版本或使用旧 profile 时解析工具会停止。
 
+`run-build-prepare` 只在 `.workspace/runs/<run-id>/build/` 生成缺少的 `framework.pb.h` 和编译记录。它读取 Paddle 中的 `framework.proto`，不向 Paddle 工作树写文件，也不执行编译。
+
 ## 当前目标
 
 ```text

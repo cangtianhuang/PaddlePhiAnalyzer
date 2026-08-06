@@ -23,7 +23,7 @@
       "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$"
     },
     "state": {
-      "enum": ["CREATED", "TARGET_VERIFIED"]
+      "enum": ["CREATED", "TARGET_VERIFIED", "BUILD_READY"]
     },
     "source_lock": {
       "$ref": "#/$defs/configSnapshot"

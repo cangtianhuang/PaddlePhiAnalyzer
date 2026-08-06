@@ -1,6 +1,6 @@
 # PaddlePhiAnalyzer 当前状态
 
-**更新时间：** 2026-08-04
+**更新时间：** 2026-08-06
 
 **当前方向：** 面向外部 Agent 的分析工具集
 
@@ -64,9 +64,10 @@ clone: 浅 clone，工作树干净
 
 ```text
 run_id: load-gpu-float-20260804T085124Z-73bfc151
-state: TARGET_VERIFIED
+state: BUILD_READY
 integrity: verified
-tool_version: 0.1.2
+tool_version: 0.1.3
+build evidence: d4a02595b237c108ed7935e9f0bd2d363371e0ce47184e8e0c1d24d1ce7c9f34
 ```
 
 ## 4. 已有基础
@@ -79,7 +80,7 @@ tool_version: 0.1.2
 - 检查 grid/block 为 0 和相关整数变小问题。
 - 无法理解的相关源码会得到“无法判断”，不会被当作通过。
 
-当前真实 Paddle 已有可恢复运行、版本、目标和注册检查。Clang、边界步骤、路径检查和分类的闭环只在小型 fixture 中验证，尚未连接到真实 `LoadKernel`。
+当前真实 Paddle 已有可恢复运行、版本、目标、注册检查和同版本编译资料。运行目录中保存了当前 proto 生成的头文件、最小编译记录、固定 profile 和输入/产物哈希，`run-status` 会复核这些内容。Clang 源码读取、边界步骤、路径检查和分类的闭环仍只在小型 fixture 中验证，尚未连接到真实 `LoadKernel`。
 
 外部 Agent 入口、项目内 Plugin、`analyze-phi-kernel` Skill、运行发现/创建/状态查询和目标门禁已经建立。项目内没有 Agent 实现。
 
@@ -89,20 +90,22 @@ tool_version: 0.1.2
 - Clang 20.1.2。
 - 系统 CUDA 仍为 13.2，未修改驱动和 CUDA 软链接。
 - 分析专用 CUDA 12.8 头文件校验通过。
-- 分析器 105 项测试通过，Ruff 和 Python 语法检查通过。
+- 当前镜像原本缺少 profile 指定的 `/usr/bin/clang++-20`；已从 Ubuntu 仓库安装 Clang 20.1.2 及其运行库。安装未改动 NVIDIA/CUDA 包，CUDA 软链接仍为 13.2，驱动仍为 580.126.09。
+- 分析器 116 项测试通过，Ruff、格式和 Python 语法检查通过。
+- Skill、Plugin、4 个 JSON Schema 和真实运行记录校验通过。
 - 真实 `target-check` 返回 `ready`，稳定编号为
   `load/GPU/ALL_LAYOUT/float/paddle/phi/kernels/gpu/load_kernel.cu:17`。
+- 真实 `run-build-prepare` 返回 `ok`；重复执行得到相同证据编号，事件和证据均保持 6 条。
 
-## 6. 转向 Agent 工具集后必须先解决的问题
+## 6. 仍需解决的问题
 
-1. 新运行接口目前只到 `TARGET_VERIFIED`，build 和 parse 仍是旧式独立命令。
-2. `parse` 接受独立路径，没有强制绑定已经验证的运行。
-3. `parse` 已强制要求 profile、源码和 build commit 一致，但尚未接入运行状态。
-4. `parse` 没有继续调用边界步骤、路径检查和分类。
-5. 输入条件只支持固定 Tensor 条件，不适合 `LoadKernel` 的参数。
-6. 普通函数调用没有跟进实现，当前默认直接“无法判断”。
-7. 分类和执行结果是分散 JSON，没有统一报告和证据引用校验。
-8. 当前测试仍主要验证独立组件和 fixture，不是实际 Paddle 完整分析测试。
+1. 新运行接口目前只到 `BUILD_READY`；AST 和后续步骤尚未接入。
+2. 旧 `parse` 接受独立路径，不能作为正式运行证据。
+3. `parse` 没有继续调用边界步骤、路径检查和分类。
+4. 输入条件只支持固定 Tensor 条件，不适合 `LoadKernel` 的参数。
+5. 普通函数调用没有跟进实现，当前默认直接“无法判断”。
+6. 分类和执行结果是分散 JSON，没有统一报告和证据引用校验。
+7. 当前测试仍主要验证独立组件和 fixture，不是实际 Paddle 完整分析测试。
 
 这些缺口都必须在报告中显示为“无法判断”，不能降低为通过。
 
@@ -114,7 +117,7 @@ tool_version: 0.1.2
 
 ### 阶段 B：真实 `LoadKernel` 纵向闭环
 
-已确认当前目标不需要初始化第三方子模块。最小 Clang 语法检查只需要从当前 commit 的 `framework.proto` 生成头文件，并设置 Paddle GPU 编译定义；生成文件可以放在分析运行目录，不修改 Paddle。当前 commit 专用的 Clang 20/CUDA 12.8 profile 已建立，旧 commit profile 会被硬门禁拒绝。下一步把生成步骤、编译命令和 profile 锁接入 `run_id`，再保存真实 AST 证据。
+已确认当前目标不需要初始化第三方子模块。`run-build-prepare` 已从当前 commit 的 `framework.proto` 生成头文件，并把最小编译记录和固定 profile 接入 `run_id`；所有文件都在分析运行目录中，不修改 Paddle。旧 commit profile、被改动的输入或产物都会被硬门禁拒绝。下一步用这些固定资料读取真实 `LoadKernel`，并保存 AST 和诊断证据。
 
 ### 阶段 C：输入与公共函数
 

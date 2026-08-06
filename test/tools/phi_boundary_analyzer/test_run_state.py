@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import hashlib
 import json
 import subprocess
 import sys
@@ -20,6 +21,7 @@ from pathlib import Path
 
 import pytest
 
+from tools.phi_boundary_analyzer.build_bundle import BuildBundleError
 from tools.phi_boundary_analyzer.run_state import (
     RunState,
     RunStateError,
@@ -49,6 +51,13 @@ def _prepare_project(
     source.write_text(
         source_prefix + 'PD_REGISTER_KERNEL('
         'load, GPU, ALL_LAYOUT, phi::LoadKernel, float) {}\n',
+        encoding='utf-8',
+    )
+    proto = paddle / 'paddle/phi/core/framework/framework.proto'
+    proto.parent.mkdir(parents=True)
+    proto.write_text(
+        'syntax = "proto3";\npackage paddle.framework.proto;\n'
+        'message VarType {}\n',
         encoding='utf-8',
     )
     _git(paddle, 'init', '-b', 'develop')
@@ -113,6 +122,67 @@ def _create_run(tmp_path: Path):
     store = RunStore(tmp_path)
     result = store.create(source_lock, target)
     return store, result
+
+
+def _prepare_build_profile(tmp_path: Path, commit: str) -> None:
+    profile_root = tmp_path / 'profile'
+    clang = profile_root / 'bin/clang++-20'
+    clang.parent.mkdir(parents=True)
+    clang.write_text('', encoding='utf-8')
+    cuda_root = profile_root / 'sysroot/usr/local/cuda-12.8'
+    include = cuda_root / 'include'
+    (include / 'crt').mkdir(parents=True)
+    (cuda_root / 'bin').mkdir()
+    (include / 'cuda_runtime.h').write_text('', encoding='utf-8')
+    (include / 'crt/host_defines.h').write_text('', encoding='utf-8')
+    (include / 'curand_mtgp32_kernel.h').write_text('', encoding='utf-8')
+    package = profile_root / 'packages/headers.deb'
+    package.parent.mkdir()
+    package.write_bytes(b'headers')
+    manifest = profile_root / 'manifest/profile.json'
+    manifest.parent.mkdir()
+    manifest.write_text(
+        json.dumps(
+            {
+                'schema_version': 1,
+                'profile_id': 'test-build-profile-v1',
+                'clang': {'path': str(clang), 'version': '20.1.2'},
+                'cuda': {'version': '12.8.2', 'root': str(cuda_root)},
+                'paddle': {'commit': commit},
+                'parse': {
+                    'mode': 'clang-native-cuda-discovery',
+                    'codegen': False,
+                    'link': False,
+                },
+                'packages': [
+                    {
+                        'name': 'headers',
+                        'version': '1',
+                        'archive': str(package),
+                        'sha256': hashlib.sha256(
+                            package.read_bytes()
+                        ).hexdigest(),
+                    }
+                ],
+            }
+        ),
+        encoding='utf-8',
+    )
+    configs = tmp_path / 'configs'
+    (configs / 'header-profile.lock.json').write_text(
+        json.dumps(
+            {
+                'schema_version': 1,
+                'profile_id': 'test-build-profile-v1',
+                'paddle_commit': commit,
+                'manifest': str(manifest),
+                'fingerprint': hashlib.sha256(
+                    manifest.read_bytes()
+                ).hexdigest(),
+            }
+        ),
+        encoding='utf-8',
+    )
 
 
 def test_create_run_snapshots_configs_and_writes_evidence(tmp_path):
@@ -440,7 +510,10 @@ def test_target_check_advances_state_and_is_idempotent(tmp_path):
     assert first.to_dict() == second.to_dict()
     assert first.data['status'] == 'ready'
     assert first.data['paddle']['workspace'] == '.workspace/paddle'
-    assert first.next_allowed_tools == ('run-target-check',)
+    assert first.next_allowed_tools == (
+        'run-target-check',
+        'run-build-prepare',
+    )
     assert store.load(created.run_id).state == RunState.TARGET_VERIFIED
 
     run_directory = tmp_path / '.workspace/runs' / created.run_id
@@ -452,6 +525,75 @@ def test_target_check_advances_state_and_is_idempotent(tmp_path):
     assert len(events) == 2
     evidence = tuple((run_directory / 'evidence').glob('*.json'))
     assert len(evidence) == 2
+
+
+def test_build_prepare_advances_state_and_is_idempotent(tmp_path):
+    source_lock, target, commit = _prepare_project(tmp_path)
+    _prepare_build_profile(tmp_path, commit)
+    store = RunStore(tmp_path)
+    created = store.create(source_lock, target)
+    store.verify_target(created.run_id)
+
+    first = store.prepare_build(created.run_id)
+    second = store.prepare_build(created.run_id)
+
+    assert first.to_dict() == second.to_dict()
+    assert first.data['protoc_version'].startswith('libprotoc ')
+    assert first.next_allowed_tools == (
+        'run-target-check',
+        'run-build-prepare',
+    )
+    status = store.status(created.run_id)
+    assert status.data['state'] == 'BUILD_READY'
+    assert status.data['integrity'] == 'verified'
+    run_directory = tmp_path / '.workspace/runs' / created.run_id
+    assert len((run_directory / 'events.jsonl').read_text().splitlines()) == 3
+
+
+def test_build_prepare_rejects_unverified_target(tmp_path):
+    source_lock, target, commit = _prepare_project(tmp_path)
+    _prepare_build_profile(tmp_path, commit)
+    store = RunStore(tmp_path)
+    created = store.create(source_lock, target)
+
+    with pytest.raises(RunStateError, match='当前状态不能准备编译信息'):
+        store.prepare_build(created.run_id)
+
+
+def test_status_rejects_modified_build_file(tmp_path):
+    source_lock, target, commit = _prepare_project(tmp_path)
+    _prepare_build_profile(tmp_path, commit)
+    store = RunStore(tmp_path)
+    created = store.create(source_lock, target)
+    store.verify_target(created.run_id)
+    store.prepare_build(created.run_id)
+    generated = (
+        tmp_path
+        / '.workspace/runs'
+        / created.run_id
+        / 'build/generated/paddle/phi/core/framework/framework.pb.h'
+    )
+    generated.write_text('// changed\n', encoding='utf-8')
+
+    with pytest.raises(BuildBundleError, match='发生变化'):
+        store.status(created.run_id)
+
+
+def test_target_recheck_preserves_build_state(tmp_path):
+    source_lock, target, commit = _prepare_project(tmp_path)
+    _prepare_build_profile(tmp_path, commit)
+    store = RunStore(tmp_path)
+    created = store.create(source_lock, target)
+    store.verify_target(created.run_id)
+    store.prepare_build(created.run_id)
+
+    result = store.verify_target(created.run_id)
+
+    assert store.status(created.run_id).data['state'] == 'BUILD_READY'
+    assert result.next_allowed_tools == (
+        'run-target-check',
+        'run-build-prepare',
+    )
 
 
 def test_concurrent_target_check_writes_one_transition(tmp_path):
@@ -500,7 +642,8 @@ def test_target_check_rejects_config_path_outside_project(tmp_path):
 
 
 def test_cli_run_flow_returns_stable_tool_envelopes(tmp_path):
-    _prepare_project(tmp_path)
+    _, _, commit = _prepare_project(tmp_path)
+    _prepare_build_profile(tmp_path, commit)
     create = subprocess.run(
         [
             sys.executable,
@@ -544,7 +687,31 @@ def test_cli_run_flow_returns_stable_tool_envelopes(tmp_path):
     assert checked['tool'] == 'run-target-check'
     assert checked['target_id'] == 'load-gpu-float'
     assert checked['data']['status'] == 'ready'
-    assert checked['next_allowed_tools'] == ['run-target-check']
+    assert checked['next_allowed_tools'] == [
+        'run-target-check',
+        'run-build-prepare',
+    ]
+
+    prepare = subprocess.run(
+        [
+            sys.executable,
+            '-m',
+            'tools.phi_boundary_analyzer.cli',
+            'run-build-prepare',
+            '--run-id',
+            created['run_id'],
+            '--project-root',
+            str(tmp_path),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert prepare.returncode == 0, prepare.stderr
+    prepared = json.loads(prepare.stdout)
+    assert prepared['tool'] == 'run-build-prepare'
+    assert prepared['data']['protoc_version'].startswith('libprotoc ')
+    assert prepared['evidence_id']
 
     status = subprocess.run(
         [
@@ -563,9 +730,12 @@ def test_cli_run_flow_returns_stable_tool_envelopes(tmp_path):
     )
     assert status.returncode == 0, status.stderr
     state = json.loads(status.stdout)
-    assert state['data']['state'] == 'TARGET_VERIFIED'
+    assert state['data']['state'] == 'BUILD_READY'
     assert state['data']['integrity'] == 'verified'
-    assert state['next_allowed_tools'] == ['run-target-check']
+    assert state['next_allowed_tools'] == [
+        'run-target-check',
+        'run-build-prepare',
+    ]
     assert state['evidence_id'] is None
 
 

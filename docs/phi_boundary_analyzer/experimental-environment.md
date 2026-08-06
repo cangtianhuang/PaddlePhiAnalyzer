@@ -144,12 +144,12 @@ Clang 子进程只保留 locale 变量。分析器会移除可能改变头文件
 - 最小语法命令需要 `PADDLE_WITH_CUDA`、Paddle 源码根目录、生成目录和固定 profile。
 - 加入这些输入后，Clang `-fsyntax-only` 已通过；仅保留 CUDA 12.8 支持提示和一个 `override` 警告。
 
-后续只做以下环境工作：
+当前已完成：
 
-1. 确认 `LoadKernel` 实际缺少哪些子模块或生成文件。
-2. 为锁定 commit 获取或生成对应的编译命令。
-3. 只运行获得编译信息所需的最小配置或生成步骤。
-4. 记录命令、输入版本和产物摘要。
+1. 确认 `LoadKernel` 不需要第三方子模块，只缺少生成文件。
+2. 用 `run-build-prepare` 为锁定 commit 生成头文件和最小编译记录。
+3. 将生成步骤限制为系统 `protoc`，没有调用编译器或构建工具。
+4. 在运行目录记录命令、输入版本和产物摘要，并在状态查询时复核。
 
 不得复用其他 commit 的 build，不得编译或链接 Paddle 库，也不得运行 GPU Kernel。
 
@@ -166,4 +166,4 @@ python -m compileall -q \
 
 每次提交前重新运行这些命令，并把实际结果写入开发状态。
 
-2026-08-04 的当前结果：105 项测试通过，Ruff 规则检查、格式检查和 Python 语法检查通过；真实运行完整性为 `verified`，目标检查返回 `ready`。
+最新验证结果和真实运行状态见 `development-log.md`。

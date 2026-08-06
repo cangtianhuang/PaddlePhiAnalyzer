@@ -12,12 +12,13 @@ description: 使用 PaddlePhiAnalyzer 的运行状态工具和不可变证据，
 1. 执行 `plugins/paddle-phi-analyzer/scripts/phi-tool run-list --project-root .`。
 2. 有相同目标和 commit 的运行时执行 `run-status`；否则使用 `configs/paddle-source.lock.json` 和 `configs/analysis-target.json` 创建运行。
 3. 只调用 `next_allowed_tools` 返回的工具。
-4. 把工具 JSON 作为状态和证据来源，不能根据退出文字或源码阅读自行判断成功。
-5. 遇到 `status=error` 时停止，解释诊断但不绕过门禁。
-6. 最终报告必须保留所有尚未解决的相关路径。
-7. 除非人工显式修改仓库目标，否则不开始其他 Kernel，也不更新 Paddle。
+4. 目标检查通过后，调用 `run-build-prepare` 生成固定版本的分析资料；不要自行运行 CMake、Ninja、Clang 或 NVCC 代替它。
+5. 把工具 JSON 作为状态和证据来源，不能根据退出文字或源码阅读自行判断成功。
+6. 遇到 `status=error` 时停止，解释诊断但不绕过门禁。
+7. 最终报告必须保留所有尚未解决的相关路径。
+8. 除非人工显式修改仓库目标，否则不开始其他 Kernel，也不更新 Paddle。
 
-当前实现到 `TARGET_VERIFIED` 为止。不能用旧命令模拟后续状态或宣称分析已完成。
+当前实现到 `BUILD_READY` 为止。达到该状态后停止；不能用旧 `parse` 命令模拟后续状态或宣称分析已完成。
 
 ## 按需参考
 
