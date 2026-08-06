@@ -13,7 +13,13 @@ load / GPU / ALL_LAYOUT / float / phi::LoadKernel
 
 ## 开始工作
 
-在仓库根目录执行命令。优先使用 Plugin 提供的包装脚本：
+在仓库根目录执行命令。镜像变化或首次进入时先检查固定环境：
+
+```bash
+scripts/bootstrap-analysis-environment.sh --check
+```
+
+检查失败时只使用 `scripts/bootstrap-analysis-environment.sh --install` 安装，不手工替换版本或修改 CUDA。然后优先使用 Plugin 提供的包装脚本：
 
 ```bash
 plugins/paddle-phi-analyzer/scripts/phi-tool run-list --project-root .

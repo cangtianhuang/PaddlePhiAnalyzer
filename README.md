@@ -58,6 +58,22 @@ Paddle clone 位于 `.workspace/paddle/`，该目录不会提交到本仓库。�
 
 当前锁定 Paddle `develop@7b50774466bd4325e3e3bb77484c28fa898902ed`。不自动拉取 `develop`；升级版本时必须同时显式更新版本锁和目标配置，旧结果不能沿用。
 
+## 固定环境
+
+当前镜像的系统工具和 Python 开发依赖由脚本统一检查：
+
+```bash
+scripts/bootstrap-analysis-environment.sh --check
+```
+
+首次准备镜像或检查失败时，以 root 执行固定安装：
+
+```bash
+scripts/bootstrap-analysis-environment.sh --install
+```
+
+脚本只安装固定版本的 Clang 20、`protoc` 和项目 `.venv`。APT 安装前会模拟事务；任何 NVIDIA/CUDA 包变化都会停止。安装后还会确认 CUDA 软链接和驱动版本没有变化。Plugin 包装脚本会优先使用项目 `.venv`。
+
 外部 Agent 进入仓库后先运行：
 
 ```bash

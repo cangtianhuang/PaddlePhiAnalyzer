@@ -1,3 +1,7 @@
 pytest==9.1.1
 ruff==0.16.1
 z3-solver==4.15.4.0
+iniconfig==2.3.0
+packaging==26.2
+pluggy==1.6.0
+Pygments==2.20.0

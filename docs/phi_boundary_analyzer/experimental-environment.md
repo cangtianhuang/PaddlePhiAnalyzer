@@ -1,6 +1,6 @@
 # PaddlePhiAnalyzer 实验环境
 
-**更新时间：** 2026-08-04
+**更新时间：** 2026-08-06
 
 **状态：** 当前镜像可用；Paddle 源码和单 Kernel 目标已固定
 
@@ -22,7 +22,29 @@ Clang 20.1.2 已从 Ubuntu 官方软件包安装。安装没有新增、删除�
 
 不要修改 CUDA driver、`/usr/local/cuda`、全局 `PATH`、`CUDA_HOME` 或 `LD_LIBRARY_PATH` 来适配分析器。
 
-## 2. 固定 Paddle 源码
+## 2. 固定安装入口
+
+环境脚本固定当前镜像所需的系统工具和 Python 依赖：
+
+```bash
+scripts/bootstrap-analysis-environment.sh --check
+scripts/bootstrap-analysis-environment.sh --install
+```
+
+默认 `--check` 不安装软件。`--install` 固定安装：
+
+```text
+clang-20: 1:20.1.2-0ubuntu1~24.04.3
+protobuf-compiler: 3.21.12-8.2ubuntu0.3
+Python: /usr/local/bin/python 3.12.13
+pytest: 9.1.1
+Ruff: 0.16.1
+z3-solver: 4.15.4.0
+```
+
+Python 包安装在项目 `.venv`，不修改系统 Python。APT 安装前先模拟完整事务；只要出现 NVIDIA 或 CUDA 包变化，脚本就停止。安装前后还会比较 `/usr/local/cuda` 和驱动版本，并加载固定 Header profile 进行最终检查。
+
+## 3. 固定 Paddle 源码
 
 项目内独立 clone：
 
@@ -69,7 +91,7 @@ plugins/paddle-phi-analyzer/scripts/phi-tool run-target-check \
 
 已有相同配置运行时跳过 `run-create`，使用 `run-status` 恢复。检查通过表示：仓库地址、分支、commit、clone 类型和工作树状态符合版本锁，并且目标注册唯一对应指定入口。它不表示 Kernel 已完成边界分析。
 
-## 3. 当前单 Kernel 目标
+## 4. 当前单 Kernel 目标
 
 ```text
 目标编号: load-gpu-float
@@ -81,7 +103,7 @@ Paddle commit: 7b50774466bd4325e3e3bb77484c28fa898902ed
 
 本轮只为该目标读取依赖、准备编译信息并生成报告。旧外部 Paddle checkout、旧 build 和其他 Kernel 的实验结果都不是本轮输入。
 
-## 4. CUDA 12.8 头文件环境
+## 5. CUDA 12.8 头文件环境
 
 分析器不使用系统 CUDA 13.2 头文件读取 PHI，而是显式使用独立的 CUDA 12.8 头文件环境：
 
@@ -126,7 +148,7 @@ print(profile.fingerprint)
 PY
 ```
 
-## 5. 解析进程隔离
+## 6. 解析进程隔离
 
 Clang 子进程只保留 locale 变量。分析器会移除可能改变头文件和链接路径的 CUDA、编译器环境变量。
 
@@ -134,7 +156,7 @@ Clang 子进程只保留 locale 变量。分析器会移除可能改变头文件
 
 部分 Paddle GPU 源码只在 NVCC 条件下出现。直接伪造 `__NVCC__` 会改变第三方头文件行为，因此不能用这种方式得到“通过”结论；遇到相关入口时应显示“无法判断”并保留诊断。
 
-## 6. 阶段 B 的环境工作
+## 7. 阶段 B 的环境工作
 
 项目内 Paddle clone 没有现成的 `LoadKernel` 编译数据库。当前镜像探测结果：
 
@@ -153,7 +175,7 @@ Clang 子进程只保留 locale 变量。分析器会移除可能改变头文件
 
 不得复用其他 commit 的 build，不得编译或链接 Paddle 库，也不得运行 GPU Kernel。
 
-## 7. 仓库验证
+## 8. 仓库验证
 
 ```bash
 python -m pytest -q test/tools/phi_boundary_analyzer
