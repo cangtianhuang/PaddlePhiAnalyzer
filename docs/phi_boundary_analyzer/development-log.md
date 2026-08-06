@@ -64,11 +64,14 @@ clone: 浅 clone，工作树干净
 
 ```text
 run_id: load-gpu-float-20260804T085124Z-73bfc151
-state: SOURCE_READY
+state: DEPENDENCIES_SELECTED
 integrity: verified
-tool_version: 0.1.4
+tool_version: 0.1.5
 build evidence: d4a02595b237c108ed7935e9f0bd2d363371e0ce47184e8e0c1d24d1ce7c9f34
 source evidence: 0c503ef4be771bce1044ceef464951bf65d66610c67be9a9521871ddf13bee90
+input evidence: 2492ff3cc717e7ebe415c22c45df081054eb435777897e888a8df06661142a8e
+dependency evidence: b35ad5bd3eb6ddc5733b8bd3cc1e971d5843d1f22d81bdc0bdfd2c28afcb5434
+selection evidence: 3a66646c6e8c00640607cd81227848d97e1380f090ea4c8f3f3b296f3633c3ff
 ```
 
 ## 4. 已有基础
@@ -81,7 +84,7 @@ source evidence: 0c503ef4be771bce1044ceef464951bf65d66610c67be9a9521871ddf13bee9
 - 检查 grid/block 为 0 和相关整数变小问题。
 - 无法理解的相关源码会得到“无法判断”，不会被当作通过。
 
-当前真实 Paddle 已有可恢复运行、版本、目标、注册检查、同版本编译资料和入口 AST。`run-source-read` 保存了规范化 AST、解析记录、Clang 诊断和各项哈希；`run-status` 会同时复核源码、构建资料和这些产物。边界步骤、路径检查和分类的闭环仍只在小型 fixture 中验证。
+当前真实 Paddle 已有可恢复运行、版本、目标、注册检查、同版本编译资料、入口 AST、输入描述、依赖候选和范围选择。`run-status` 会复核这些资料、证据和事件链。输入工具不会把缺失条件补成合法输入；范围选择要求每个候选都有决定和理由，但不会把选择当作依赖分析结论。边界步骤、路径检查和分类的闭环仍只在小型 fixture 中验证。
 
 外部 Agent 入口、项目内 Plugin、`analyze-phi-kernel` Skill、运行发现/创建/状态查询和目标门禁已经建立。项目内没有 Agent 实现。
 
@@ -93,18 +96,21 @@ source evidence: 0c503ef4be771bce1044ceef464951bf65d66610c67be9a9521871ddf13bee9
 - 分析专用 CUDA 12.8 头文件校验通过。
 - 当前镜像原本缺少 profile 指定的 `/usr/bin/clang++-20`；已从 Ubuntu 仓库安装 Clang 20.1.2 及其运行库。安装未改动 NVIDIA/CUDA 包，CUDA 软链接仍为 13.2，驱动仍为 580.126.09。
 - 已增加 `scripts/bootstrap-analysis-environment.sh`，固定安装 Clang、`protoc` 和项目 `.venv`，并在安装前后保护 CUDA 与驱动状态。
-- 分析器 127 项测试通过，Ruff、格式和 Python 语法检查通过。
-- Skill、Plugin、5 个 JSON Schema 和真实运行记录校验通过。
+- 分析器 135 项测试通过，Ruff、格式和 Python 语法检查通过。
+- Skill、Plugin、9 个 JSON Schema 和真实运行记录校验通过。
 - 真实 `target-check` 返回 `ready`，稳定编号为
   `load/GPU/ALL_LAYOUT/float/paddle/phi/kernels/gpu/load_kernel.cu:17`。
-- 真实 `run-source-read` 返回 `ok`，记录 1107 个 AST 节点和 15 行 Clang 诊断；重复执行得到相同证据编号。当前事件和证据均为 7 条。
+- 真实 `run-source-read` 返回 `ok`，记录 1107 个 AST 节点和 15 行 Clang 诊断；重复执行得到相同证据编号。
+- 真实 `run-input-describe` 记录 6 个入口参数、5 个边界相关参数和 9 条条件。`file_path`、`shape`、`load_as_fp16` 没有发现直接函数条件，保留为 3 个未确认项。
+- 真实 `run-dependency-list` 列出 4 类候选和 5 个调用位置：文件流构造、两处反序列化、输出类型读取和类型转换。候选原始状态均为 `unreviewed`。
+- `run-dependency-select` 已校验并保存 4 项 `follow` 决定及理由，没有排除候选。当前事件和证据均为 11 条，完整性为 `verified`。
 
 ## 6. 仍需解决的问题
 
-1. 新运行接口目前只到 `SOURCE_READY`；输入和后续步骤尚未接入。
-2. AST 尚未接入边界步骤、路径检查和分类。
-3. 输入条件只支持固定 Tensor 条件，不适合 `LoadKernel` 的参数。
-4. 普通函数调用没有跟进实现，当前默认直接“无法判断”。
+1. 输入描述已接入，但 `file_path` 的文件可读条件以及 `shape`、`load_as_fp16` 在被调用函数中的限制仍未确认。
+2. 依赖候选和范围选择已接入，但依赖源码跟进工具尚未实现。
+3. AST 尚未接入边界步骤、路径检查和分类。
+4. 普通函数调用没有跟进实现，当前必须保留为“无法判断”。
 5. 分类和执行结果是分散 JSON，没有统一报告和证据引用校验。
 6. 当前测试仍主要验证独立组件和 fixture，不是实际 Paddle 完整分析测试。
 
@@ -122,7 +128,7 @@ source evidence: 0c503ef4be771bce1044ceef464951bf65d66610c67be9a9521871ddf13bee9
 
 ### 阶段 C：输入与公共函数
 
-为 `file_path`、`seek`、`shape`、`load_as_fp16` 和 `out` 建立输入模型，跟进 `DeserializeFromStream`、`CastKernel` 等相关调用。
+已为 `file_path`、`seek`、`shape`、`load_as_fp16` 和 `out` 建立可复核的输入描述，并确定性列出 `std::ifstream`、`DeserializeFromStream`、`DenseTensor::dtype` 和 `CastKernel`。受控选择工具已记录 4 项跟进决定和理由。下一步为被选依赖建立只读源码资料：小函数可受限展开，复杂调用必须产生明确缺口。
 
 ### 阶段 D：规则与统一报告
 

@@ -32,6 +32,15 @@ from typing import Any
 
 from . import __version__
 from .build_bundle import load_build_bundle, prepare_build_bundle
+from .dependency_bundle import (
+    load_dependency_bundle,
+    prepare_dependency_bundle,
+)
+from .dependency_selection import (
+    load_dependency_selection,
+    prepare_dependency_selection,
+)
+from .input_bundle import load_input_bundle, prepare_input_bundle
 from .profile import load_locked_header_profile
 from .source_bundle import load_source_bundle, prepare_source_bundle
 from .workspace import (
@@ -91,6 +100,9 @@ class RunState(str, Enum):
     TARGET_VERIFIED = 'TARGET_VERIFIED'
     BUILD_READY = 'BUILD_READY'
     SOURCE_READY = 'SOURCE_READY'
+    INPUT_MODEL_READY = 'INPUT_MODEL_READY'
+    DEPENDENCIES_LISTED = 'DEPENDENCIES_LISTED'
+    DEPENDENCIES_SELECTED = 'DEPENDENCIES_SELECTED'
 
 
 def _now() -> str:
@@ -407,9 +419,27 @@ class RunStore:
         event_count = self._audit_events(record, evidence_by_id)
         if record.state == RunState.BUILD_READY:
             self._audit_build_state(record, evidence_by_id)
-        if record.state == RunState.SOURCE_READY:
+        if record.state in {
+            RunState.SOURCE_READY,
+            RunState.INPUT_MODEL_READY,
+            RunState.DEPENDENCIES_LISTED,
+            RunState.DEPENDENCIES_SELECTED,
+        }:
             self._audit_build_state(record, evidence_by_id)
             self._audit_source_state(record, evidence_by_id)
+        if record.state in {
+            RunState.INPUT_MODEL_READY,
+            RunState.DEPENDENCIES_LISTED,
+            RunState.DEPENDENCIES_SELECTED,
+        }:
+            self._audit_input_state(record, evidence_by_id)
+            if record.state != RunState.INPUT_MODEL_READY or any(
+                evidence_by_id[item].get('tool') == 'run-dependency-list'
+                for item in record.evidence_ids
+            ):
+                self._audit_dependency_state(record, evidence_by_id)
+        if record.state == RunState.DEPENDENCIES_SELECTED:
+            self._audit_selection_state(record, evidence_by_id)
         return {
             'integrity': 'verified',
             'evidence_count': len(evidence_by_id),
@@ -492,6 +522,159 @@ class RunStore:
         )
         if data != source_bundle.to_dict(self.project_root):
             raise RunStateError('source 资料与状态证据不一致')
+
+    def _audit_input_state(
+        self,
+        record: RunRecord,
+        evidence_by_id: dict[str, dict[str, Any]],
+    ) -> None:
+        evidence = next(
+            (
+                evidence_by_id[item]
+                for item in reversed(record.evidence_ids)
+                if evidence_by_id[item].get('tool') == 'run-input-describe'
+            ),
+            None,
+        )
+        if evidence is None:
+            raise RunStateError('INPUT_MODEL_READY 缺少 input 证据')
+        data = evidence.get('data')
+        assert isinstance(data, dict)
+        _, _, target, paddle_root, source_bundle = self._source_context(record)
+        input_bundle = load_input_bundle(
+            project_root=self.project_root,
+            directory=self._run_directory(record.run_id) / 'input-model',
+            paddle_root=paddle_root,
+            target=target,
+            paddle_commit=record.paddle_commit,
+            source_bundle=source_bundle,
+        )
+        if data != input_bundle.to_dict(self.project_root):
+            raise RunStateError('input 资料与状态证据不一致')
+
+    def _audit_dependency_state(
+        self,
+        record: RunRecord,
+        evidence_by_id: dict[str, dict[str, Any]],
+    ) -> None:
+        evidence = next(
+            (
+                evidence_by_id[item]
+                for item in reversed(record.evidence_ids)
+                if evidence_by_id[item].get('tool') == 'run-dependency-list'
+            ),
+            None,
+        )
+        assert evidence is not None
+        data = evidence.get('data')
+        assert isinstance(data, dict)
+        _, _, target, paddle_root, source_bundle = self._source_context(record)
+        input_bundle = load_input_bundle(
+            project_root=self.project_root,
+            directory=self._run_directory(record.run_id) / 'input-model',
+            paddle_root=paddle_root,
+            target=target,
+            paddle_commit=record.paddle_commit,
+            source_bundle=source_bundle,
+        )
+        dependency_bundle = load_dependency_bundle(
+            project_root=self.project_root,
+            directory=self._run_directory(record.run_id) / 'dependencies',
+            paddle_root=paddle_root,
+            target=target,
+            paddle_commit=record.paddle_commit,
+            source_bundle=source_bundle,
+            input_bundle=input_bundle,
+        )
+        if data != dependency_bundle.to_dict(self.project_root):
+            raise RunStateError('dependency 资料与状态证据不一致')
+
+    def _audit_selection_state(
+        self,
+        record: RunRecord,
+        evidence_by_id: dict[str, dict[str, Any]],
+    ) -> None:
+        evidence = next(
+            (
+                evidence_by_id[item]
+                for item in reversed(record.evidence_ids)
+                if evidence_by_id[item].get('tool') == 'run-dependency-select'
+            ),
+            None,
+        )
+        if evidence is None:
+            raise RunStateError('DEPENDENCIES_SELECTED 缺少 selection 证据')
+        dependency_evidence_id = next(
+            (
+                item
+                for item in reversed(record.evidence_ids)
+                if evidence_by_id[item].get('tool') == 'run-dependency-list'
+            ),
+            None,
+        )
+        if dependency_evidence_id is None:
+            raise RunStateError('依赖选择缺少 dependency 证据')
+        data = evidence.get('data')
+        assert isinstance(data, dict)
+        _, _, target, paddle_root, source_bundle = self._source_context(record)
+        input_bundle = load_input_bundle(
+            project_root=self.project_root,
+            directory=self._run_directory(record.run_id) / 'input-model',
+            paddle_root=paddle_root,
+            target=target,
+            paddle_commit=record.paddle_commit,
+            source_bundle=source_bundle,
+        )
+        dependency_bundle = load_dependency_bundle(
+            project_root=self.project_root,
+            directory=self._run_directory(record.run_id) / 'dependencies',
+            paddle_root=paddle_root,
+            target=target,
+            paddle_commit=record.paddle_commit,
+            source_bundle=source_bundle,
+            input_bundle=input_bundle,
+        )
+        selection_bundle = load_dependency_selection(
+            project_root=self.project_root,
+            directory=(
+                self._run_directory(record.run_id) / 'dependency-selection'
+            ),
+            target=target,
+            paddle_commit=record.paddle_commit,
+            dependency_bundle=dependency_bundle,
+            dependency_evidence_id=dependency_evidence_id,
+        )
+        if data != selection_bundle.to_dict(self.project_root):
+            raise RunStateError('selection 资料与状态证据不一致')
+
+    def _source_context(
+        self, record: RunRecord
+    ) -> tuple[Any, Any, AnalysisTarget, Path, Any]:
+        profile = load_locked_header_profile(
+            self.project_root / 'configs/header-profile.lock.json'
+        )
+        lock_path, target_path = self._verified_config_paths(record)
+        lock = load_source_lock(lock_path)
+        target = load_analysis_target(target_path)
+        paddle_root = (self.project_root / lock.workspace).resolve()
+        build_bundle = load_build_bundle(
+            directory=self._run_directory(record.run_id) / 'build',
+            paddle_root=paddle_root,
+            run_id=record.run_id,
+            target=target,
+            paddle_commit=record.paddle_commit,
+            profile=profile,
+        )
+        source_bundle = load_source_bundle(
+            project_root=self.project_root,
+            directory=self._run_directory(record.run_id) / 'source',
+            paddle_root=paddle_root,
+            target=target,
+            paddle_commit=record.paddle_commit,
+            profile=profile,
+            build_bundle=build_bundle,
+        )
+        return profile, lock, target, paddle_root, source_bundle
 
     def _audit_evidence(
         self,
@@ -637,6 +820,9 @@ class RunStore:
                 in {
                     RunState.BUILD_READY,
                     RunState.SOURCE_READY,
+                    RunState.INPUT_MODEL_READY,
+                    RunState.DEPENDENCIES_LISTED,
+                    RunState.DEPENDENCIES_SELECTED,
                 }
                 else RunState.TARGET_VERIFIED
             )
@@ -647,19 +833,79 @@ class RunStore:
                 RunState.TARGET_VERIFIED,
                 RunState.BUILD_READY,
                 RunState.SOURCE_READY,
+                RunState.INPUT_MODEL_READY,
+                RunState.DEPENDENCIES_LISTED,
+                RunState.DEPENDENCIES_SELECTED,
             } or to_state != (
-                RunState.SOURCE_READY
-                if current_state == RunState.SOURCE_READY
+                current_state
+                if current_state
+                in {
+                    RunState.SOURCE_READY,
+                    RunState.INPUT_MODEL_READY,
+                    RunState.DEPENDENCIES_LISTED,
+                    RunState.DEPENDENCIES_SELECTED,
+                }
                 else RunState.BUILD_READY
             ):
                 raise RunStateError('事件包含不允许的 build 状态转换')
         elif tool == 'run-source-read':
-            if (
+            if current_state not in {
+                RunState.BUILD_READY,
+                RunState.SOURCE_READY,
+                RunState.INPUT_MODEL_READY,
+                RunState.DEPENDENCIES_LISTED,
+                RunState.DEPENDENCIES_SELECTED,
+            } or to_state != (
                 current_state
-                not in {RunState.BUILD_READY, RunState.SOURCE_READY}
-                or to_state != RunState.SOURCE_READY
+                if current_state
+                in {
+                    RunState.INPUT_MODEL_READY,
+                    RunState.DEPENDENCIES_LISTED,
+                    RunState.DEPENDENCIES_SELECTED,
+                }
+                else RunState.SOURCE_READY
             ):
                 raise RunStateError('事件包含不允许的 source 状态转换')
+        elif tool == 'run-input-describe':
+            if current_state not in {
+                RunState.SOURCE_READY,
+                RunState.INPUT_MODEL_READY,
+                RunState.DEPENDENCIES_LISTED,
+                RunState.DEPENDENCIES_SELECTED,
+            } or to_state != (
+                current_state
+                if current_state
+                in {
+                    RunState.DEPENDENCIES_LISTED,
+                    RunState.DEPENDENCIES_SELECTED,
+                }
+                else RunState.INPUT_MODEL_READY
+            ):
+                raise RunStateError('事件包含不允许的 input 状态转换')
+        elif tool == 'run-dependency-list':
+            allowed = {
+                RunState.INPUT_MODEL_READY: {
+                    # 0.1.5 在引入独立候选状态前写出的兼容事件。
+                    RunState.INPUT_MODEL_READY,
+                    RunState.DEPENDENCIES_LISTED,
+                },
+                RunState.DEPENDENCIES_LISTED: {RunState.DEPENDENCIES_LISTED},
+                RunState.DEPENDENCIES_SELECTED: {
+                    RunState.DEPENDENCIES_SELECTED
+                },
+            }
+            if to_state not in allowed.get(current_state, set()):
+                raise RunStateError('事件包含不允许的 dependency 状态转换')
+        elif tool == 'run-dependency-select':
+            if (
+                current_state
+                not in {
+                    RunState.DEPENDENCIES_LISTED,
+                    RunState.DEPENDENCIES_SELECTED,
+                }
+                or to_state != RunState.DEPENDENCIES_SELECTED
+            ):
+                raise RunStateError('事件包含不允许的 selection 状态转换')
         else:
             raise RunStateError('事件包含当前状态机不允许的工具')
         return to_state
@@ -914,6 +1160,9 @@ class RunStore:
                 RunState.TARGET_VERIFIED,
                 RunState.BUILD_READY,
                 RunState.SOURCE_READY,
+                RunState.INPUT_MODEL_READY,
+                RunState.DEPENDENCIES_LISTED,
+                RunState.DEPENDENCIES_SELECTED,
             }:
                 raise RunStateError(
                     f'当前状态不能检查目标：{record.state.value}'
@@ -978,6 +1227,9 @@ class RunStore:
                 RunState.TARGET_VERIFIED,
                 RunState.BUILD_READY,
                 RunState.SOURCE_READY,
+                RunState.INPUT_MODEL_READY,
+                RunState.DEPENDENCIES_LISTED,
+                RunState.DEPENDENCIES_SELECTED,
             }:
                 raise RunStateError(
                     f'当前状态不能准备编译信息：{record.state.value}'
@@ -1004,8 +1256,14 @@ class RunStore:
                 profile=profile,
             )
             next_state = (
-                RunState.SOURCE_READY
-                if record.state == RunState.SOURCE_READY
+                record.state
+                if record.state
+                in {
+                    RunState.SOURCE_READY,
+                    RunState.INPUT_MODEL_READY,
+                    RunState.DEPENDENCIES_LISTED,
+                    RunState.DEPENDENCIES_SELECTED,
+                }
                 else RunState.BUILD_READY
             )
             result = ToolResult(
@@ -1044,6 +1302,9 @@ class RunStore:
             if record.state not in {
                 RunState.BUILD_READY,
                 RunState.SOURCE_READY,
+                RunState.INPUT_MODEL_READY,
+                RunState.DEPENDENCIES_LISTED,
+                RunState.DEPENDENCIES_SELECTED,
             }:
                 raise RunStateError(
                     f'当前状态不能读取入口源码：{record.state.value}'
@@ -1076,6 +1337,16 @@ class RunStore:
                 profile=profile,
                 build_bundle=build_bundle,
             )
+            next_state = (
+                record.state
+                if record.state
+                in {
+                    RunState.INPUT_MODEL_READY,
+                    RunState.DEPENDENCIES_LISTED,
+                    RunState.DEPENDENCIES_SELECTED,
+                }
+                else RunState.SOURCE_READY
+            )
             result = ToolResult(
                 tool='run-source-read',
                 run_id=record.run_id,
@@ -1083,7 +1354,7 @@ class RunStore:
                 paddle_commit=record.paddle_commit,
                 status='ok',
                 data=source_bundle.to_dict(self.project_root),
-                next_allowed_tools=self._next_tools(RunState.SOURCE_READY),
+                next_allowed_tools=self._next_tools(next_state),
             )
             result = self._write_evidence(run_id, result)
             assert result.evidence_id is not None
@@ -1091,7 +1362,7 @@ class RunStore:
                 return result
             updated = replace(
                 record,
-                state=RunState.SOURCE_READY,
+                state=next_state,
                 updated_at=_now(),
                 evidence_ids=(*record.evidence_ids, result.evidence_id),
             )
@@ -1104,6 +1375,223 @@ class RunStore:
                 evidence_id=result.evidence_id,
             )
             return result
+
+    def describe_inputs(self, run_id: str) -> ToolResult:
+        with self._lock(run_id):
+            record = self._load_unlocked(run_id)
+            self._audit_unlocked(record)
+            if record.state not in {
+                RunState.SOURCE_READY,
+                RunState.INPUT_MODEL_READY,
+                RunState.DEPENDENCIES_LISTED,
+                RunState.DEPENDENCIES_SELECTED,
+            }:
+                raise RunStateError(
+                    f'当前状态不能描述输入：{record.state.value}'
+                )
+            _, _, target, paddle_root, source_bundle = self._source_context(
+                record
+            )
+            bundle = prepare_input_bundle(
+                project_root=self.project_root,
+                run_directory=self._run_directory(run_id),
+                paddle_root=paddle_root,
+                target=target,
+                paddle_commit=record.paddle_commit,
+                source_bundle=source_bundle,
+            )
+            next_state = (
+                record.state
+                if record.state
+                in {
+                    RunState.DEPENDENCIES_LISTED,
+                    RunState.DEPENDENCIES_SELECTED,
+                }
+                else RunState.INPUT_MODEL_READY
+            )
+            result = ToolResult(
+                tool='run-input-describe',
+                run_id=record.run_id,
+                target_id=record.target_id,
+                paddle_commit=record.paddle_commit,
+                status='ok',
+                data=bundle.to_dict(self.project_root),
+                next_allowed_tools=self._next_tools(next_state),
+            )
+            return self._record_result(
+                record=record,
+                result=result,
+                next_state=next_state,
+            )
+
+    def list_dependencies(self, run_id: str) -> ToolResult:
+        with self._lock(run_id):
+            record = self._load_unlocked(run_id)
+            self._audit_unlocked(record)
+            if record.state not in {
+                RunState.INPUT_MODEL_READY,
+                RunState.DEPENDENCIES_LISTED,
+                RunState.DEPENDENCIES_SELECTED,
+            }:
+                raise RunStateError(
+                    f'当前状态不能列出依赖：{record.state.value}'
+                )
+            _, _, target, paddle_root, source_bundle = self._source_context(
+                record
+            )
+            input_bundle = load_input_bundle(
+                project_root=self.project_root,
+                directory=self._run_directory(run_id) / 'input-model',
+                paddle_root=paddle_root,
+                target=target,
+                paddle_commit=record.paddle_commit,
+                source_bundle=source_bundle,
+            )
+            bundle = prepare_dependency_bundle(
+                project_root=self.project_root,
+                run_directory=self._run_directory(run_id),
+                paddle_root=paddle_root,
+                target=target,
+                paddle_commit=record.paddle_commit,
+                source_bundle=source_bundle,
+                input_bundle=input_bundle,
+            )
+            next_state = (
+                RunState.DEPENDENCIES_SELECTED
+                if record.state == RunState.DEPENDENCIES_SELECTED
+                else RunState.DEPENDENCIES_LISTED
+            )
+            result = ToolResult(
+                tool='run-dependency-list',
+                run_id=record.run_id,
+                target_id=record.target_id,
+                paddle_commit=record.paddle_commit,
+                status='ok',
+                data=bundle.to_dict(self.project_root),
+                next_allowed_tools=self._next_tools(next_state),
+            )
+            return self._record_result(
+                record=record,
+                result=result,
+                next_state=next_state,
+            )
+
+    def select_dependencies(
+        self,
+        run_id: str,
+        selection_path: Path,
+    ) -> ToolResult:
+        with self._lock(run_id):
+            record = self._load_unlocked(run_id)
+            self._audit_unlocked(record)
+            if record.state not in {
+                RunState.DEPENDENCIES_LISTED,
+                RunState.DEPENDENCIES_SELECTED,
+            }:
+                raise RunStateError(
+                    f'当前状态不能提交依赖选择：{record.state.value}'
+                )
+            if not selection_path.is_absolute():
+                selection_path = self.project_root / selection_path
+            relative = _project_relative(
+                self.project_root,
+                selection_path,
+                '依赖选择请求',
+            )
+            try:
+                relative.relative_to(Path('.workspace/requests'))
+            except ValueError as error:
+                raise RunStateError(
+                    '依赖选择请求必须位于 .workspace/requests/'
+                ) from error
+            _, _, target, paddle_root, source_bundle = self._source_context(
+                record
+            )
+            input_bundle = load_input_bundle(
+                project_root=self.project_root,
+                directory=self._run_directory(run_id) / 'input-model',
+                paddle_root=paddle_root,
+                target=target,
+                paddle_commit=record.paddle_commit,
+                source_bundle=source_bundle,
+            )
+            dependency_bundle = load_dependency_bundle(
+                project_root=self.project_root,
+                directory=self._run_directory(run_id) / 'dependencies',
+                paddle_root=paddle_root,
+                target=target,
+                paddle_commit=record.paddle_commit,
+                source_bundle=source_bundle,
+                input_bundle=input_bundle,
+            )
+            dependency_evidence_id = self._latest_evidence_id(
+                record,
+                tool='run-dependency-list',
+            )
+            bundle = prepare_dependency_selection(
+                project_root=self.project_root,
+                run_directory=self._run_directory(run_id),
+                request_path=self.project_root / relative,
+                target=target,
+                paddle_commit=record.paddle_commit,
+                dependency_bundle=dependency_bundle,
+                dependency_evidence_id=dependency_evidence_id,
+            )
+            result = ToolResult(
+                tool='run-dependency-select',
+                run_id=record.run_id,
+                target_id=record.target_id,
+                paddle_commit=record.paddle_commit,
+                status='ok',
+                data=bundle.to_dict(self.project_root),
+                next_allowed_tools=self._next_tools(
+                    RunState.DEPENDENCIES_SELECTED
+                ),
+            )
+            return self._record_result(
+                record=record,
+                result=result,
+                next_state=RunState.DEPENDENCIES_SELECTED,
+            )
+
+    def _latest_evidence_id(self, record: RunRecord, *, tool: str) -> str:
+        for evidence_id in reversed(record.evidence_ids):
+            path = (
+                self._run_directory(record.run_id)
+                / 'evidence'
+                / f'{evidence_id}.json'
+            )
+            payload = _read_json_object(path, '证据文件')
+            if payload.get('tool') == tool:
+                return evidence_id
+        raise RunStateError(f'当前运行缺少工具证据：{tool}')
+
+    def _record_result(
+        self,
+        *,
+        record: RunRecord,
+        result: ToolResult,
+        next_state: RunState,
+    ) -> ToolResult:
+        result = self._write_evidence(record.run_id, result)
+        assert result.evidence_id is not None
+        if result.evidence_id in record.evidence_ids:
+            return result
+        updated = replace(
+            record,
+            state=next_state,
+            updated_at=_now(),
+            evidence_ids=(*record.evidence_ids, result.evidence_id),
+        )
+        _atomic_json(self._record_path(record.run_id), updated.to_dict())
+        self._append_event(
+            record.run_id,
+            tool=result.tool,
+            from_state=record.state,
+            to_state=updated.state,
+            evidence_id=result.evidence_id,
+        )
+        return result
 
     def _verified_config_paths(self, record: RunRecord) -> tuple[Path, Path]:
         lock_relative = _project_relative(
@@ -1144,7 +1632,38 @@ class RunStore:
         if state == RunState.BUILD_READY:
             return ('run-target-check', 'run-build-prepare', 'run-source-read')
         if state == RunState.SOURCE_READY:
-            return ('run-target-check', 'run-build-prepare', 'run-source-read')
+            return (
+                'run-target-check',
+                'run-build-prepare',
+                'run-source-read',
+                'run-input-describe',
+            )
+        if state == RunState.INPUT_MODEL_READY:
+            return (
+                'run-target-check',
+                'run-build-prepare',
+                'run-source-read',
+                'run-input-describe',
+                'run-dependency-list',
+            )
+        if state == RunState.DEPENDENCIES_LISTED:
+            return (
+                'run-target-check',
+                'run-build-prepare',
+                'run-source-read',
+                'run-input-describe',
+                'run-dependency-list',
+                'run-dependency-select',
+            )
+        if state == RunState.DEPENDENCIES_SELECTED:
+            return (
+                'run-target-check',
+                'run-build-prepare',
+                'run-source-read',
+                'run-input-describe',
+                'run-dependency-list',
+                'run-dependency-select',
+            )
         return ()
 
     @staticmethod

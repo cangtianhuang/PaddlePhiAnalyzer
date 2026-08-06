@@ -128,14 +128,38 @@ def _prepare_build_profile(tmp_path: Path, commit: str) -> None:
     profile_root = tmp_path / 'profile'
     clang = profile_root / 'bin/clang++-20'
     clang.parent.mkdir(parents=True)
+    source = (
+        tmp_path / '.workspace/paddle/paddle/phi/kernels/gpu/load_kernel.cu'
+    )
+    parameter_types = (
+        ('dev_ctx', 'const Context &'),
+        ('file_path', 'const std::string &'),
+        ('seek', 'int64_t'),
+        ('shape', 'const std::vector<int64_t> &'),
+        ('load_as_fp16', 'bool'),
+        ('out', 'DenseTensor *'),
+    )
+    ast = {
+        'kind': 'FunctionDecl',
+        'name': 'LoadKernel',
+        'type': {'qualType': 'void ()'},
+        'loc': {'file': str(source), 'line': 1, 'col': 1},
+        'inner': [
+            {
+                'kind': 'ParmVarDecl',
+                'name': name,
+                'type': {'qualType': type_name},
+                'loc': {'file': str(source), 'line': 1, 'col': index + 1},
+            }
+            for index, (name, type_name) in enumerate(parameter_types)
+        ],
+    }
     clang.write_text(
         '#!/bin/sh\n'
         'if [ "$1" = "--version" ]; then\n'
         '  echo "Ubuntu clang version 20.1.2"\n'
         'else\n'
-        '  echo \'{"kind":"FunctionDecl",'
-        '"name":"LoadKernel",'
-        '"type":{"qualType":"void ()"}}\'\n'
+        f"  echo '{json.dumps(ast)}'\n"
         'fi\n',
         encoding='utf-8',
     )
@@ -621,12 +645,13 @@ def test_source_read_advances_state_and_is_idempotent(tmp_path):
     second = store.read_source(created.run_id)
 
     assert first.to_dict() == second.to_dict()
-    assert first.data['ast_nodes'] == 1
+    assert first.data['ast_nodes'] == 7
     assert first.data['entry_type'] == 'void ()'
     assert first.next_allowed_tools == (
         'run-target-check',
         'run-build-prepare',
         'run-source-read',
+        'run-input-describe',
     )
     status = store.status(created.run_id)
     assert status.data['state'] == 'SOURCE_READY'
@@ -641,6 +666,92 @@ def test_source_read_rejects_unprepared_build(tmp_path):
 
     with pytest.raises(RunStateError, match='当前状态不能读取入口源码'):
         store.read_source(created.run_id)
+
+
+def test_input_and_dependency_tools_are_guarded_and_idempotent(tmp_path):
+    source_lock, target, commit = _prepare_project(tmp_path)
+    _prepare_build_profile(tmp_path, commit)
+    store = RunStore(tmp_path)
+    created = store.create(source_lock, target)
+    store.verify_target(created.run_id)
+
+    with pytest.raises(RunStateError, match='当前状态不能描述输入'):
+        store.describe_inputs(created.run_id)
+
+    store.prepare_build(created.run_id)
+    store.read_source(created.run_id)
+    first_input = store.describe_inputs(created.run_id)
+    second_input = store.describe_inputs(created.run_id)
+
+    assert first_input.to_dict() == second_input.to_dict()
+    assert first_input.data['parameter_count'] == 6
+    assert first_input.data['boundary_parameter_count'] == 5
+    assert store.status(created.run_id).data['state'] == 'INPUT_MODEL_READY'
+
+    first_dependencies = store.list_dependencies(created.run_id)
+    second_dependencies = store.list_dependencies(created.run_id)
+
+    assert first_dependencies.to_dict() == second_dependencies.to_dict()
+    assert first_dependencies.data['selection_status'] == (
+        'awaiting_agent_selection'
+    )
+    assert store.status(created.run_id).data['state'] == 'DEPENDENCIES_LISTED'
+    request = tmp_path / '.workspace/requests/selection.json'
+    request.parent.mkdir()
+    request.write_text(
+        json.dumps(
+            {
+                'schema_version': 1,
+                'run_id': created.run_id,
+                'target_id': 'load-gpu-float',
+                'paddle_commit': commit,
+                'dependency_evidence_id': first_dependencies.evidence_id,
+                'dependency_manifest_sha256': first_dependencies.data[
+                    'manifest_sha256'
+                ],
+                'decisions': [],
+            }
+        ),
+        encoding='utf-8',
+    )
+    with pytest.raises(RunStateError, match='必须位于 .workspace/requests'):
+        store.select_dependencies(created.run_id, tmp_path / 'selection.json')
+    first_selection = store.select_dependencies(created.run_id, request)
+    second_selection = store.select_dependencies(created.run_id, request)
+
+    assert first_selection.to_dict() == second_selection.to_dict()
+    assert first_selection.data['decision_count'] == 0
+    assert store.prepare_build(created.run_id).next_allowed_tools[-1] == (
+        'run-dependency-select'
+    )
+    assert store.read_source(created.run_id).next_allowed_tools[-1] == (
+        'run-dependency-select'
+    )
+    status = store.status(created.run_id)
+    assert status.data['state'] == 'DEPENDENCIES_SELECTED'
+    assert status.data['integrity'] == 'verified'
+    assert status.data['evidence_count'] == 9
+
+
+def test_status_rejects_modified_input_model(tmp_path):
+    source_lock, target, commit = _prepare_project(tmp_path)
+    _prepare_build_profile(tmp_path, commit)
+    store = RunStore(tmp_path)
+    created = store.create(source_lock, target)
+    store.verify_target(created.run_id)
+    store.prepare_build(created.run_id)
+    store.read_source(created.run_id)
+    store.describe_inputs(created.run_id)
+    model = (
+        tmp_path
+        / '.workspace/runs'
+        / created.run_id
+        / 'input-model/input-model.json'
+    )
+    model.write_text('{}\n', encoding='utf-8')
+
+    with pytest.raises(ValueError, match='输入描述文件缺失或发生变化'):
+        store.status(created.run_id)
 
 
 def test_status_rejects_modified_source_ast(tmp_path):
@@ -670,8 +781,8 @@ def test_prerequisite_rechecks_preserve_source_state(tmp_path):
     build_result = store.prepare_build(created.run_id)
     target_result = store.verify_target(created.run_id)
 
-    assert build_result.next_allowed_tools[-1] == 'run-source-read'
-    assert target_result.next_allowed_tools[-1] == 'run-source-read'
+    assert build_result.next_allowed_tools[-1] == 'run-input-describe'
+    assert target_result.next_allowed_tools[-1] == 'run-input-describe'
     assert store.status(created.run_id).data['state'] == 'SOURCE_READY'
 
 
@@ -810,7 +921,7 @@ def test_cli_run_flow_returns_stable_tool_envelopes(tmp_path):
     assert source.returncode == 0, source.stderr
     source_result = json.loads(source.stdout)
     assert source_result['tool'] == 'run-source-read'
-    assert source_result['data']['ast_nodes'] == 1
+    assert source_result['data']['ast_nodes'] == 7
     assert source_result['evidence_id']
 
     status = subprocess.run(
@@ -836,6 +947,7 @@ def test_cli_run_flow_returns_stable_tool_envelopes(tmp_path):
         'run-target-check',
         'run-build-prepare',
         'run-source-read',
+        'run-input-describe',
     ]
     assert state['evidence_id'] is None
 

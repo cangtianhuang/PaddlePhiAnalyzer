@@ -27,7 +27,10 @@
         "CREATED",
         "TARGET_VERIFIED",
         "BUILD_READY",
-        "SOURCE_READY"
+        "SOURCE_READY",
+        "INPUT_MODEL_READY",
+        "DEPENDENCIES_LISTED",
+        "DEPENDENCIES_SELECTED"
       ]
     },
     "source_lock": {

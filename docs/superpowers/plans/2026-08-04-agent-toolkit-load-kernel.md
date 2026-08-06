@@ -61,10 +61,10 @@ Paddle: develop@7b50774466bd4325e3e3bb77484c28fa898902ed
 
 `LoadKernel` 的主要输入不是 Tensor 参数，因此不能继续套用现有固定 Tensor 条件。
 
-- [ ] 建立 `file_path`、`seek`、`shape`、`load_as_fp16` 和 `out` 的输入模型。
-- [ ] 记录每项合法条件来自函数检查、接口定义还是人工确认。
-- [ ] 列出 `DeserializeFromStream`、`CastKernel` 等实际依赖。
-- [ ] 实现调用候选、相关性选择和 Agent 选择理由记录。
+- [x] 建立 `file_path`、`seek`、`shape`、`load_as_fp16` 和 `out` 的输入描述；没有直接条件的参数保留为未确认。
+- [x] 记录每项条件来自函数检查、接口定义还是人工确认；当前没有人工确认项。
+- [x] 列出 `std::ifstream`、`DeserializeFromStream`、`DenseTensor::dtype` 和 `CastKernel` 等实际依赖候选。
+- [x] 实现调用候选、相关性选择和 Agent 选择理由记录；4 类候选当前均选择跟进。
 - [ ] 对小型公共函数进行受限跟进，对复杂调用生成明确缺口。
 - [ ] 建立与文件偏移、shape 大小、反序列化和类型转换有关的边界条件。
 

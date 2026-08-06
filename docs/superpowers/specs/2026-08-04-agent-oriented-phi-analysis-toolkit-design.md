@@ -202,6 +202,8 @@ CREATED
   -> BUILD_READY
   -> SOURCE_READY
   -> INPUT_MODEL_READY
+  -> DEPENDENCIES_LISTED
+  -> DEPENDENCIES_SELECTED
   -> IR_READY
   -> PATHS_CHECKED
   -> CLASSIFIED
@@ -224,8 +226,9 @@ CREATED
 | `run-target-check` | `run_id` | commit、唯一注册、证据 | 已实现 |
 | `run-build-prepare` | `run_id` | 同版本生成文件、编译记录、profile 和哈希 | 已实现 |
 | `run-source-read` | `run_id` | AST、诊断、解析证据 | 已实现 |
-| 描述输入 | `run_id` | 参数、合法条件、来源 | 尚无 |
-| 列出依赖 | `run_id` | 调用候选、相关性、待确认项 | 尚无 |
+| `run-input-describe` | `run_id` | 参数、直接条件、来源、未确认项 | 已实现 |
+| `run-dependency-list` | `run_id` | 调用候选、位置、涉及参数 | 已实现 |
+| `run-dependency-select` | `run_id`、选择请求 | 每个候选的跟进决定和理由 | 已实现 |
 | 提取边界步骤 | `run_id`、入口 | IR、未支持节点 | 有 fixture 基础 |
 | 生成边界条件 | `run_id`、输入模型 | 合法条件集合 | 只有固定 Tensor 条件 |
 | 检查路径 | `run_id`、条件集合 | 路径、危险点、未完成原因 | 有 fixture 基础 |

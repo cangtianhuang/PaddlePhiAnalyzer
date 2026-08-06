@@ -226,6 +226,48 @@ def build_parser() -> argparse.ArgumentParser:
         default=Path('.'),
         help='分析器项目根目录',
     )
+    run_input_parser = subparsers.add_parser(
+        'run-input-describe',
+        help='描述当前 Kernel 的输入',
+        description='从固定入口 AST 和源码检查生成参数与条件资料',
+    )
+    run_input_parser.add_argument('--run-id', required=True)
+    run_input_parser.add_argument(
+        '--project-root',
+        type=Path,
+        default=Path('.'),
+        help='分析器项目根目录',
+    )
+    run_dependency_parser = subparsers.add_parser(
+        'run-dependency-list',
+        help='列出当前 Kernel 的调用候选',
+        description='列出入口中的直接调用，等待外部 Agent 选择相关项',
+    )
+    run_dependency_parser.add_argument('--run-id', required=True)
+    run_dependency_parser.add_argument(
+        '--project-root',
+        type=Path,
+        default=Path('.'),
+        help='分析器项目根目录',
+    )
+    run_selection_parser = subparsers.add_parser(
+        'run-dependency-select',
+        help='提交依赖候选的范围选择',
+        description='校验每个调用候选的跟进决定和理由并保存证据',
+    )
+    run_selection_parser.add_argument('--run-id', required=True)
+    run_selection_parser.add_argument(
+        '--selection-file',
+        required=True,
+        type=Path,
+        help='位于 .workspace/requests/ 的选择请求 JSON',
+    )
+    run_selection_parser.add_argument(
+        '--project-root',
+        type=Path,
+        default=Path('.'),
+        help='分析器项目根目录',
+    )
     return parser
 
 
@@ -314,6 +356,27 @@ def _run_build_prepare(args: argparse.Namespace) -> int:
 
 def _run_source_read(args: argparse.Namespace) -> int:
     result = RunStore(args.project_root).read_source(args.run_id)
+    print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
+    return 0
+
+
+def _run_input_describe(args: argparse.Namespace) -> int:
+    result = RunStore(args.project_root).describe_inputs(args.run_id)
+    print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
+    return 0
+
+
+def _run_dependency_list(args: argparse.Namespace) -> int:
+    result = RunStore(args.project_root).list_dependencies(args.run_id)
+    print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
+    return 0
+
+
+def _run_dependency_select(args: argparse.Namespace) -> int:
+    result = RunStore(args.project_root).select_dependencies(
+        args.run_id,
+        args.selection_file,
+    )
     print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
     return 0
 
@@ -478,6 +541,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _run_build_prepare(args)
         if args.command == 'run-source-read':
             return _run_source_read(args)
+        if args.command == 'run-input-describe':
+            return _run_input_describe(args)
+        if args.command == 'run-dependency-list':
+            return _run_dependency_list(args)
+        if args.command == 'run-dependency-select':
+            return _run_dependency_select(args)
     except (
         AstParseError,
         ParseRecipeError,

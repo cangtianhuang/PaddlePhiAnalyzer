@@ -20,7 +20,7 @@ plugins/paddle-phi-analyzer/scripts/phi-tool <command> [arguments]
 {
   "schema_version": 1,
   "tool": "run-status",
-  "tool_version": "0.1.4",
+  "tool_version": "0.1.5",
   "run_id": "...",
   "target_id": "load-gpu-float",
   "paddle_commit": "...",
@@ -39,6 +39,10 @@ plugins/paddle-phi-analyzer/scripts/phi-tool <command> [arguments]
 - `schemas/phi-boundary/header-profile-lock-v1.schema.json`
 - `schemas/phi-boundary/build-manifest-v1.schema.json`
 - `schemas/phi-boundary/source-manifest-v1.schema.json`
+- `schemas/phi-boundary/input-manifest-v1.schema.json`
+- `schemas/phi-boundary/dependency-manifest-v1.schema.json`
+- `schemas/phi-boundary/dependency-selection-request-v1.schema.json`
+- `schemas/phi-boundary/dependency-selection-manifest-v1.schema.json`
 
 只有跨运行查询，或在读取运行前发生错误时，`run_id`、`target_id` 和 `paddle_commit` 才能为 null。
 
@@ -110,7 +114,7 @@ plugins/paddle-phi-analyzer/scripts/phi-tool run-build-prepare \
   --project-root .
 ```
 
-该命令在 `TARGET_VERIFIED`、`BUILD_READY` 或 `SOURCE_READY` 状态运行。它从固定 commit 的 `framework.proto` 生成当前目标缺少的头文件，并在运行目录写入最小编译记录、profile 信息和输入/产物哈希。它不调用 Clang、NVCC、CMake 或 Ninja，不生成目标文件，也不修改 Paddle。
+该命令在 `TARGET_VERIFIED` 之后的已开放状态运行。它从固定 commit 的 `framework.proto` 生成当前目标缺少的头文件，并在运行目录写入最小编译记录、profile 信息和输入/产物哈希。它不调用 Clang、NVCC、CMake 或 Ninja，不生成目标文件，也不修改 Paddle。复查不会让已经到达的后续状态倒退。
 
 成功后进入 `BUILD_READY`。重复执行会重新核对已有资料；文件、源码、proto、profile 或 commit 发生变化时返回错误，不会覆盖旧资料。
 
@@ -133,17 +137,56 @@ plugins/paddle-phi-analyzer/scripts/phi-tool run-source-read \
   --project-root .
 ```
 
-该命令只在 `BUILD_READY` 或 `SOURCE_READY` 状态运行。它使用构建资料中的规范化 Clang 命令，读取目标入口的结构化 AST；同时保存解析记录、Clang 诊断和所有输入/产物哈希。它不生成目标文件、不链接、不运行 GPU。
+该命令在 `BUILD_READY` 之后的已开放状态运行。它使用构建资料中的规范化 Clang 命令，读取目标入口的结构化 AST；同时保存解析记录、Clang 诊断和所有输入/产物哈希。它不生成目标文件、不链接、不运行 GPU。复查不会让已经到达的后续状态倒退。
 
 成功后进入 `SOURCE_READY`。旧 `parse` 命令仍不是正式运行工具，不能替代该命令。
+
+### 描述输入
+
+```bash
+plugins/paddle-phi-analyzer/scripts/phi-tool run-input-describe \
+  --run-id <run-id> \
+  --project-root .
+```
+
+该命令在 `SOURCE_READY` 或 `INPUT_MODEL_READY` 状态运行。它只读取已经保存的入口 AST 和固定 Paddle 源码，记录参数名称、类型、用途、源码位置、直接条件和使用位置。条件来源分为接口定义、函数分支和函数检查；工具没有发现直接条件时会保留未确认项，不会自行补成合法输入。
+
+成功后进入 `INPUT_MODEL_READY`，资料位于 `.workspace/runs/<run-id>/input-model/`。当前真实目标记录 6 个参数，其中 5 个与边界输入直接有关；`file_path`、`shape` 和 `load_as_fp16` 仍有未确认条件。
+
+### 列出依赖候选
+
+```bash
+plugins/paddle-phi-analyzer/scripts/phi-tool run-dependency-list \
+  --run-id <run-id> \
+  --project-root .
+```
+
+该命令只在 `INPUT_MODEL_READY` 状态运行。它从同一入口 AST 列出直接构造和调用，合并同名调用位置，并记录涉及的入口参数。宏展开产生的错误处理内部调用不会作为依赖候选。
+
+输出中的候选一律为 `relevance=unreviewed`，并返回 `selection_status=awaiting_agent_selection`。成功后进入 `DEPENDENCIES_LISTED`。候选事实和范围选择分开保存，列出候选本身不表示已经决定相关性。
+
+### 提交依赖范围
+
+先在 `.workspace/requests/` 中准备符合 `dependency-selection-request-v1.schema.json` 的 JSON。请求必须绑定当前 `run_id`、目标、commit、最近一次 `run-dependency-list` 的 `evidence_id` 和依赖 manifest 哈希；`decisions` 必须恰好覆盖全部候选。每项使用 `follow` 或 `exclude`，并填写非空理由。
+
+```bash
+plugins/paddle-phi-analyzer/scripts/phi-tool run-dependency-select \
+  --run-id <run-id> \
+  --selection-file .workspace/requests/<name>.json \
+  --project-root .
+```
+
+工具拒绝其他目录中的请求、未知或重复候选、漏选、空理由、跨运行证据和变化后的 manifest。成功后进入 `DEPENDENCIES_SELECTED`，并在运行目录保存规范化选择及请求内容哈希。该状态只表示分析范围已经记录，不表示被选依赖已完成分析。
 
 ## 当前状态机
 
 ```text
 CREATED -> TARGET_VERIFIED -> BUILD_READY -> SOURCE_READY
+        -> INPUT_MODEL_READY -> DEPENDENCIES_LISTED
+        -> DEPENDENCIES_SELECTED
 ```
 
-创建运行后只允许 `run-target-check`。到达 `TARGET_VERIFIED` 后允许目标复查和 `run-build-prepare`。到达 `BUILD_READY` 后允许 `run-source-read`。到达 `SOURCE_READY` 后可以复查前置资料，但输入、路径、分类和报告工具尚未开放，外部 Agent 必须停止。
+创建运行后只允许 `run-target-check`。到达 `TARGET_VERIFIED` 后允许 `run-build-prepare`，到达 `BUILD_READY` 后允许 `run-source-read`，到达 `SOURCE_READY` 后允许 `run-input-describe`。到达 `INPUT_MODEL_READY` 后允许 `run-dependency-list`，到达 `DEPENDENCIES_LISTED` 后允许 `run-dependency-select`。到达 `DEPENDENCIES_SELECTED` 后必须停止；依赖源码跟进、路径、分类和报告尚未开放。
 
 ## 旧命令
 

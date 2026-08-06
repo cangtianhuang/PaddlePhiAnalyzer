@@ -13,12 +13,13 @@ description: 使用 PaddlePhiAnalyzer 的运行状态工具和不可变证据，
 2. 有相同目标和 commit 的运行时执行 `run-status`；否则使用 `configs/paddle-source.lock.json` 和 `configs/analysis-target.json` 创建运行。
 3. 只调用 `next_allowed_tools` 返回的工具。
 4. 目标检查通过后，调用 `run-build-prepare` 生成固定版本的分析资料；不要自行运行 CMake、Ninja、Clang 或 NVCC 代替它。
-5. 把工具 JSON 作为状态和证据来源，不能根据退出文字或源码阅读自行判断成功。
-6. 遇到 `status=error` 时停止，解释诊断但不绕过门禁。
-7. 最终报告必须保留所有尚未解决的相关路径。
-8. 除非人工显式修改仓库目标，否则不开始其他 Kernel，也不更新 Paddle。
+5. 到达 `SOURCE_READY` 后调用 `run-input-describe`；到达 `INPUT_MODEL_READY` 后调用 `run-dependency-list`；到达 `DEPENDENCIES_LISTED` 后按接口文件提交每个候选的选择和理由。
+6. 把工具 JSON 作为状态和证据来源，不能根据退出文字或源码阅读自行判断成功。
+7. 遇到 `status=error` 时停止，解释诊断但不绕过门禁。
+8. 最终报告必须保留所有尚未解决的相关路径。
+9. 除非人工显式修改仓库目标，否则不开始其他 Kernel，也不更新 Paddle。
 
-当前实现到 `SOURCE_READY` 为止。达到该状态后停止；不能用旧 `parse` 命令模拟后续状态或宣称分析已完成。
+当前实现到 `DEPENDENCIES_SELECTED` 为止。选择工具只保存分析范围，不代表依赖已分析；到达该状态后停止。不能直接修改运行资料，也不能用旧 `parse` 命令模拟后续状态或宣称分析已完成。
 
 ## 按需参考
 

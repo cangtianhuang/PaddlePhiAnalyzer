@@ -66,6 +66,9 @@ def test_help_lists_inventory_command_in_chinese():
     assert 'run-status' in result.stdout
     assert 'run-target-check' in result.stdout
     assert 'run-source-read' in result.stdout
+    assert 'run-input-describe' in result.stdout
+    assert 'run-dependency-list' in result.stdout
+    assert 'run-dependency-select' in result.stdout
 
 
 def test_unknown_command_returns_nonzero():
