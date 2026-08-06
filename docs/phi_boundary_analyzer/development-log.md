@@ -64,10 +64,11 @@ clone: 浅 clone，工作树干净
 
 ```text
 run_id: load-gpu-float-20260804T085124Z-73bfc151
-state: BUILD_READY
+state: SOURCE_READY
 integrity: verified
-tool_version: 0.1.3
+tool_version: 0.1.4
 build evidence: d4a02595b237c108ed7935e9f0bd2d363371e0ce47184e8e0c1d24d1ce7c9f34
+source evidence: 0c503ef4be771bce1044ceef464951bf65d66610c67be9a9521871ddf13bee90
 ```
 
 ## 4. 已有基础
@@ -80,7 +81,7 @@ build evidence: d4a02595b237c108ed7935e9f0bd2d363371e0ce47184e8e0c1d24d1ce7c9f34
 - 检查 grid/block 为 0 和相关整数变小问题。
 - 无法理解的相关源码会得到“无法判断”，不会被当作通过。
 
-当前真实 Paddle 已有可恢复运行、版本、目标、注册检查和同版本编译资料。运行目录中保存了当前 proto 生成的头文件、最小编译记录、固定 profile 和输入/产物哈希，`run-status` 会复核这些内容。Clang 源码读取、边界步骤、路径检查和分类的闭环仍只在小型 fixture 中验证，尚未连接到真实 `LoadKernel`。
+当前真实 Paddle 已有可恢复运行、版本、目标、注册检查、同版本编译资料和入口 AST。`run-source-read` 保存了规范化 AST、解析记录、Clang 诊断和各项哈希；`run-status` 会同时复核源码、构建资料和这些产物。边界步骤、路径检查和分类的闭环仍只在小型 fixture 中验证。
 
 外部 Agent 入口、项目内 Plugin、`analyze-phi-kernel` Skill、运行发现/创建/状态查询和目标门禁已经建立。项目内没有 Agent 实现。
 
@@ -92,21 +93,20 @@ build evidence: d4a02595b237c108ed7935e9f0bd2d363371e0ce47184e8e0c1d24d1ce7c9f34
 - 分析专用 CUDA 12.8 头文件校验通过。
 - 当前镜像原本缺少 profile 指定的 `/usr/bin/clang++-20`；已从 Ubuntu 仓库安装 Clang 20.1.2 及其运行库。安装未改动 NVIDIA/CUDA 包，CUDA 软链接仍为 13.2，驱动仍为 580.126.09。
 - 已增加 `scripts/bootstrap-analysis-environment.sh`，固定安装 Clang、`protoc` 和项目 `.venv`，并在安装前后保护 CUDA 与驱动状态。
-- 分析器 116 项测试通过，Ruff、格式和 Python 语法检查通过。
-- Skill、Plugin、4 个 JSON Schema 和真实运行记录校验通过。
+- 分析器 127 项测试通过，Ruff、格式和 Python 语法检查通过。
+- Skill、Plugin、5 个 JSON Schema 和真实运行记录校验通过。
 - 真实 `target-check` 返回 `ready`，稳定编号为
   `load/GPU/ALL_LAYOUT/float/paddle/phi/kernels/gpu/load_kernel.cu:17`。
-- 真实 `run-build-prepare` 返回 `ok`；重复执行得到相同证据编号，事件和证据均保持 6 条。
+- 真实 `run-source-read` 返回 `ok`，记录 1107 个 AST 节点和 15 行 Clang 诊断；重复执行得到相同证据编号。当前事件和证据均为 7 条。
 
 ## 6. 仍需解决的问题
 
-1. 新运行接口目前只到 `BUILD_READY`；AST 和后续步骤尚未接入。
-2. 旧 `parse` 接受独立路径，不能作为正式运行证据。
-3. `parse` 没有继续调用边界步骤、路径检查和分类。
-4. 输入条件只支持固定 Tensor 条件，不适合 `LoadKernel` 的参数。
-5. 普通函数调用没有跟进实现，当前默认直接“无法判断”。
-6. 分类和执行结果是分散 JSON，没有统一报告和证据引用校验。
-7. 当前测试仍主要验证独立组件和 fixture，不是实际 Paddle 完整分析测试。
+1. 新运行接口目前只到 `SOURCE_READY`；输入和后续步骤尚未接入。
+2. AST 尚未接入边界步骤、路径检查和分类。
+3. 输入条件只支持固定 Tensor 条件，不适合 `LoadKernel` 的参数。
+4. 普通函数调用没有跟进实现，当前默认直接“无法判断”。
+5. 分类和执行结果是分散 JSON，没有统一报告和证据引用校验。
+6. 当前测试仍主要验证独立组件和 fixture，不是实际 Paddle 完整分析测试。
 
 这些缺口都必须在报告中显示为“无法判断”，不能降低为通过。
 
@@ -118,7 +118,7 @@ build evidence: d4a02595b237c108ed7935e9f0bd2d363371e0ce47184e8e0c1d24d1ce7c9f34
 
 ### 阶段 B：真实 `LoadKernel` 纵向闭环
 
-已确认当前目标不需要初始化第三方子模块。`run-build-prepare` 已从当前 commit 的 `framework.proto` 生成头文件，并把最小编译记录和固定 profile 接入 `run_id`；所有文件都在分析运行目录中，不修改 Paddle。旧 commit profile、被改动的输入或产物都会被硬门禁拒绝。下一步用这些固定资料读取真实 `LoadKernel`，并保存 AST 和诊断证据。
+已确认当前目标不需要初始化第三方子模块。`run-build-prepare` 已从当前 commit 的 `framework.proto` 生成头文件，并把最小编译记录和固定 profile 接入 `run_id`。`run-source-read` 已使用这些资料读取真实 `LoadKernel`，保存 1107 个规范化 AST 节点和完整诊断。所有文件都在分析运行目录中，不修改 Paddle。旧 commit profile、被改动的输入或产物都会被硬门禁拒绝。
 
 ### 阶段 C：输入与公共函数
 

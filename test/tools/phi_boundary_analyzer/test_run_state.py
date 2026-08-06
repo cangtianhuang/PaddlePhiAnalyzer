@@ -128,7 +128,18 @@ def _prepare_build_profile(tmp_path: Path, commit: str) -> None:
     profile_root = tmp_path / 'profile'
     clang = profile_root / 'bin/clang++-20'
     clang.parent.mkdir(parents=True)
-    clang.write_text('', encoding='utf-8')
+    clang.write_text(
+        '#!/bin/sh\n'
+        'if [ "$1" = "--version" ]; then\n'
+        '  echo "Ubuntu clang version 20.1.2"\n'
+        'else\n'
+        '  echo \'{"kind":"FunctionDecl",'
+        '"name":"LoadKernel",'
+        '"type":{"qualType":"void ()"}}\'\n'
+        'fi\n',
+        encoding='utf-8',
+    )
+    clang.chmod(0o755)
     cuda_root = profile_root / 'sysroot/usr/local/cuda-12.8'
     include = cuda_root / 'include'
     (include / 'crt').mkdir(parents=True)
@@ -542,6 +553,7 @@ def test_build_prepare_advances_state_and_is_idempotent(tmp_path):
     assert first.next_allowed_tools == (
         'run-target-check',
         'run-build-prepare',
+        'run-source-read',
     )
     status = store.status(created.run_id)
     assert status.data['state'] == 'BUILD_READY'
@@ -593,7 +605,74 @@ def test_target_recheck_preserves_build_state(tmp_path):
     assert result.next_allowed_tools == (
         'run-target-check',
         'run-build-prepare',
+        'run-source-read',
     )
+
+
+def test_source_read_advances_state_and_is_idempotent(tmp_path):
+    source_lock, target, commit = _prepare_project(tmp_path)
+    _prepare_build_profile(tmp_path, commit)
+    store = RunStore(tmp_path)
+    created = store.create(source_lock, target)
+    store.verify_target(created.run_id)
+    store.prepare_build(created.run_id)
+
+    first = store.read_source(created.run_id)
+    second = store.read_source(created.run_id)
+
+    assert first.to_dict() == second.to_dict()
+    assert first.data['ast_nodes'] == 1
+    assert first.data['entry_type'] == 'void ()'
+    assert first.next_allowed_tools == (
+        'run-target-check',
+        'run-build-prepare',
+        'run-source-read',
+    )
+    status = store.status(created.run_id)
+    assert status.data['state'] == 'SOURCE_READY'
+    assert status.data['integrity'] == 'verified'
+    run_directory = tmp_path / '.workspace/runs' / created.run_id
+    assert len((run_directory / 'events.jsonl').read_text().splitlines()) == 4
+
+
+def test_source_read_rejects_unprepared_build(tmp_path):
+    store, created = _create_run(tmp_path)
+    store.verify_target(created.run_id)
+
+    with pytest.raises(RunStateError, match='当前状态不能读取入口源码'):
+        store.read_source(created.run_id)
+
+
+def test_status_rejects_modified_source_ast(tmp_path):
+    source_lock, target, commit = _prepare_project(tmp_path)
+    _prepare_build_profile(tmp_path, commit)
+    store = RunStore(tmp_path)
+    created = store.create(source_lock, target)
+    store.verify_target(created.run_id)
+    store.prepare_build(created.run_id)
+    store.read_source(created.run_id)
+    ast = tmp_path / '.workspace/runs' / created.run_id / 'source/ast.json'
+    ast.write_text('{}\n', encoding='utf-8')
+
+    with pytest.raises(ValueError, match='AST文件缺失或发生变化'):
+        store.status(created.run_id)
+
+
+def test_prerequisite_rechecks_preserve_source_state(tmp_path):
+    source_lock, target, commit = _prepare_project(tmp_path)
+    _prepare_build_profile(tmp_path, commit)
+    store = RunStore(tmp_path)
+    created = store.create(source_lock, target)
+    store.verify_target(created.run_id)
+    store.prepare_build(created.run_id)
+    store.read_source(created.run_id)
+
+    build_result = store.prepare_build(created.run_id)
+    target_result = store.verify_target(created.run_id)
+
+    assert build_result.next_allowed_tools[-1] == 'run-source-read'
+    assert target_result.next_allowed_tools[-1] == 'run-source-read'
+    assert store.status(created.run_id).data['state'] == 'SOURCE_READY'
 
 
 def test_concurrent_target_check_writes_one_transition(tmp_path):
@@ -713,6 +792,27 @@ def test_cli_run_flow_returns_stable_tool_envelopes(tmp_path):
     assert prepared['data']['protoc_version'].startswith('libprotoc ')
     assert prepared['evidence_id']
 
+    source = subprocess.run(
+        [
+            sys.executable,
+            '-m',
+            'tools.phi_boundary_analyzer.cli',
+            'run-source-read',
+            '--run-id',
+            created['run_id'],
+            '--project-root',
+            str(tmp_path),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert source.returncode == 0, source.stderr
+    source_result = json.loads(source.stdout)
+    assert source_result['tool'] == 'run-source-read'
+    assert source_result['data']['ast_nodes'] == 1
+    assert source_result['evidence_id']
+
     status = subprocess.run(
         [
             sys.executable,
@@ -730,11 +830,12 @@ def test_cli_run_flow_returns_stable_tool_envelopes(tmp_path):
     )
     assert status.returncode == 0, status.stderr
     state = json.loads(status.stdout)
-    assert state['data']['state'] == 'BUILD_READY'
+    assert state['data']['state'] == 'SOURCE_READY'
     assert state['data']['integrity'] == 'verified'
     assert state['next_allowed_tools'] == [
         'run-target-check',
         'run-build-prepare',
+        'run-source-read',
     ]
     assert state['evidence_id'] is None
 

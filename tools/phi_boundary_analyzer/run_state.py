@@ -33,6 +33,7 @@ from typing import Any
 from . import __version__
 from .build_bundle import load_build_bundle, prepare_build_bundle
 from .profile import load_locked_header_profile
+from .source_bundle import load_source_bundle, prepare_source_bundle
 from .workspace import (
     AnalysisTarget,
     PaddleSourceLock,
@@ -89,6 +90,7 @@ class RunState(str, Enum):
     CREATED = 'CREATED'
     TARGET_VERIFIED = 'TARGET_VERIFIED'
     BUILD_READY = 'BUILD_READY'
+    SOURCE_READY = 'SOURCE_READY'
 
 
 def _now() -> str:
@@ -405,6 +407,9 @@ class RunStore:
         event_count = self._audit_events(record, evidence_by_id)
         if record.state == RunState.BUILD_READY:
             self._audit_build_state(record, evidence_by_id)
+        if record.state == RunState.SOURCE_READY:
+            self._audit_build_state(record, evidence_by_id)
+            self._audit_source_state(record, evidence_by_id)
         return {
             'integrity': 'verified',
             'evidence_count': len(evidence_by_id),
@@ -444,6 +449,49 @@ class RunStore:
         )
         if data != bundle.to_dict(self.project_root):
             raise RunStateError('build 资料与状态证据不一致')
+
+    def _audit_source_state(
+        self,
+        record: RunRecord,
+        evidence_by_id: dict[str, dict[str, Any]],
+    ) -> None:
+        evidence = next(
+            (
+                evidence_by_id[item]
+                for item in reversed(record.evidence_ids)
+                if evidence_by_id[item].get('tool') == 'run-source-read'
+            ),
+            None,
+        )
+        if evidence is None:
+            raise RunStateError('SOURCE_READY 缺少 source 证据')
+        data = evidence.get('data')
+        assert isinstance(data, dict)
+        profile = load_locked_header_profile(
+            self.project_root / 'configs/header-profile.lock.json'
+        )
+        lock_path, target_path = self._verified_config_paths(record)
+        lock = load_source_lock(lock_path)
+        target = load_analysis_target(target_path)
+        build_bundle = load_build_bundle(
+            directory=self._run_directory(record.run_id) / 'build',
+            paddle_root=(self.project_root / lock.workspace).resolve(),
+            run_id=record.run_id,
+            target=target,
+            paddle_commit=record.paddle_commit,
+            profile=profile,
+        )
+        source_bundle = load_source_bundle(
+            project_root=self.project_root,
+            directory=self._run_directory(record.run_id) / 'source',
+            paddle_root=(self.project_root / lock.workspace).resolve(),
+            target=target,
+            paddle_commit=record.paddle_commit,
+            profile=profile,
+            build_bundle=build_bundle,
+        )
+        if data != source_bundle.to_dict(self.project_root):
+            raise RunStateError('source 资料与状态证据不一致')
 
     def _audit_evidence(
         self,
@@ -584,22 +632,34 @@ class RunStore:
                 raise RunStateError('首个事件必须创建运行')
         elif tool == 'run-target-check':
             expected = (
-                RunState.BUILD_READY
-                if current_state == RunState.BUILD_READY
+                current_state
+                if current_state
+                in {
+                    RunState.BUILD_READY,
+                    RunState.SOURCE_READY,
+                }
                 else RunState.TARGET_VERIFIED
             )
             if to_state != expected:
                 raise RunStateError('目标复查不能改变已完成的后续状态')
         elif tool == 'run-build-prepare':
-            if (
-                current_state
-                not in {
-                    RunState.TARGET_VERIFIED,
-                    RunState.BUILD_READY,
-                }
-                or to_state != RunState.BUILD_READY
+            if current_state not in {
+                RunState.TARGET_VERIFIED,
+                RunState.BUILD_READY,
+                RunState.SOURCE_READY,
+            } or to_state != (
+                RunState.SOURCE_READY
+                if current_state == RunState.SOURCE_READY
+                else RunState.BUILD_READY
             ):
                 raise RunStateError('事件包含不允许的 build 状态转换')
+        elif tool == 'run-source-read':
+            if (
+                current_state
+                not in {RunState.BUILD_READY, RunState.SOURCE_READY}
+                or to_state != RunState.SOURCE_READY
+            ):
+                raise RunStateError('事件包含不允许的 source 状态转换')
         else:
             raise RunStateError('事件包含当前状态机不允许的工具')
         return to_state
@@ -853,6 +913,7 @@ class RunStore:
                 RunState.CREATED,
                 RunState.TARGET_VERIFIED,
                 RunState.BUILD_READY,
+                RunState.SOURCE_READY,
             }:
                 raise RunStateError(
                     f'当前状态不能检查目标：{record.state.value}'
@@ -916,6 +977,7 @@ class RunStore:
             if record.state not in {
                 RunState.TARGET_VERIFIED,
                 RunState.BUILD_READY,
+                RunState.SOURCE_READY,
             }:
                 raise RunStateError(
                     f'当前状态不能准备编译信息：{record.state.value}'
@@ -941,6 +1003,11 @@ class RunStore:
                 paddle_commit=record.paddle_commit,
                 profile=profile,
             )
+            next_state = (
+                RunState.SOURCE_READY
+                if record.state == RunState.SOURCE_READY
+                else RunState.BUILD_READY
+            )
             result = ToolResult(
                 tool='run-build-prepare',
                 run_id=record.run_id,
@@ -948,7 +1015,7 @@ class RunStore:
                 paddle_commit=record.paddle_commit,
                 status='ok',
                 data=bundle.to_dict(self.project_root),
-                next_allowed_tools=self._next_tools(RunState.BUILD_READY),
+                next_allowed_tools=self._next_tools(next_state),
             )
             result = self._write_evidence(run_id, result)
             assert result.evidence_id is not None
@@ -956,7 +1023,75 @@ class RunStore:
                 return result
             updated = replace(
                 record,
-                state=RunState.BUILD_READY,
+                state=next_state,
+                updated_at=_now(),
+                evidence_ids=(*record.evidence_ids, result.evidence_id),
+            )
+            _atomic_json(self._record_path(run_id), updated.to_dict())
+            self._append_event(
+                run_id,
+                tool=result.tool,
+                from_state=record.state,
+                to_state=updated.state,
+                evidence_id=result.evidence_id,
+            )
+            return result
+
+    def read_source(self, run_id: str) -> ToolResult:
+        with self._lock(run_id):
+            record = self._load_unlocked(run_id)
+            self._audit_unlocked(record)
+            if record.state not in {
+                RunState.BUILD_READY,
+                RunState.SOURCE_READY,
+            }:
+                raise RunStateError(
+                    f'当前状态不能读取入口源码：{record.state.value}'
+                )
+            lock_path, target_path = self._verified_config_paths(record)
+            lock = load_source_lock(lock_path)
+            target = load_analysis_target(target_path)
+            verify_analysis_target(
+                lock,
+                target,
+                project_root=self.project_root,
+            )
+            profile = load_locked_header_profile(
+                self.project_root / 'configs/header-profile.lock.json'
+            )
+            build_bundle = load_build_bundle(
+                directory=self._run_directory(run_id) / 'build',
+                paddle_root=(self.project_root / lock.workspace).resolve(),
+                run_id=run_id,
+                target=target,
+                paddle_commit=record.paddle_commit,
+                profile=profile,
+            )
+            source_bundle = prepare_source_bundle(
+                project_root=self.project_root,
+                run_directory=self._run_directory(run_id),
+                paddle_root=(self.project_root / lock.workspace).resolve(),
+                target=target,
+                paddle_commit=record.paddle_commit,
+                profile=profile,
+                build_bundle=build_bundle,
+            )
+            result = ToolResult(
+                tool='run-source-read',
+                run_id=record.run_id,
+                target_id=record.target_id,
+                paddle_commit=record.paddle_commit,
+                status='ok',
+                data=source_bundle.to_dict(self.project_root),
+                next_allowed_tools=self._next_tools(RunState.SOURCE_READY),
+            )
+            result = self._write_evidence(run_id, result)
+            assert result.evidence_id is not None
+            if result.evidence_id in record.evidence_ids:
+                return result
+            updated = replace(
+                record,
+                state=RunState.SOURCE_READY,
                 updated_at=_now(),
                 evidence_ids=(*record.evidence_ids, result.evidence_id),
             )
@@ -1007,7 +1142,9 @@ class RunStore:
         if state == RunState.TARGET_VERIFIED:
             return ('run-target-check', 'run-build-prepare')
         if state == RunState.BUILD_READY:
-            return ('run-target-check', 'run-build-prepare')
+            return ('run-target-check', 'run-build-prepare', 'run-source-read')
+        if state == RunState.SOURCE_READY:
+            return ('run-target-check', 'run-build-prepare', 'run-source-read')
         return ()
 
     @staticmethod

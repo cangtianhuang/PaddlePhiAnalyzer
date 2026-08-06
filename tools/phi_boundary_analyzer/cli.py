@@ -214,6 +214,18 @@ def build_parser() -> argparse.ArgumentParser:
         default=Path('.'),
         help='分析器项目根目录',
     )
+    run_source_parser = subparsers.add_parser(
+        'run-source-read',
+        help='读取当前 Kernel 的 Clang AST',
+        description='使用固定编译资料读取当前入口的结构化源码信息',
+    )
+    run_source_parser.add_argument('--run-id', required=True)
+    run_source_parser.add_argument(
+        '--project-root',
+        type=Path,
+        default=Path('.'),
+        help='分析器项目根目录',
+    )
     return parser
 
 
@@ -296,6 +308,12 @@ def _run_target_from_run(args: argparse.Namespace) -> int:
 
 def _run_build_prepare(args: argparse.Namespace) -> int:
     result = RunStore(args.project_root).prepare_build(args.run_id)
+    print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
+    return 0
+
+
+def _run_source_read(args: argparse.Namespace) -> int:
+    result = RunStore(args.project_root).read_source(args.run_id)
     print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
     return 0
 
@@ -458,6 +476,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _run_target_from_run(args)
         if args.command == 'run-build-prepare':
             return _run_build_prepare(args)
+        if args.command == 'run-source-read':
+            return _run_source_read(args)
     except (
         AstParseError,
         ParseRecipeError,

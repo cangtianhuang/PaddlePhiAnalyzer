@@ -65,6 +65,7 @@ def test_help_lists_inventory_command_in_chinese():
     assert '列出可恢复的单 Kernel 分析运行' in result.stdout
     assert 'run-status' in result.stdout
     assert 'run-target-check' in result.stdout
+    assert 'run-source-read' in result.stdout
 
 
 def test_unknown_command_returns_nonzero():

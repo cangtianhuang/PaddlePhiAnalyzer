@@ -51,8 +51,8 @@ Paddle: develop@7b50774466bd4325e3e3bb77484c28fa898902ed
 - [x] 确认 `LoadKernel` 无需第三方子模块，只缺少当前 proto 的生成头文件。
 - [x] 为锁定 commit 生成必要头文件和最小编译信息，并接入 `run_id`。
 - [x] 将 profile、源码和 build commit 校验改为硬门禁。
-- [ ] 用真实 Clang 读取 `phi::LoadKernel`，不使用旧 build 或假入口。
-- [ ] 保存 AST 和诊断证据；编译命令与头文件环境证据已保存。
+- [x] 用真实 Clang 读取 `phi::LoadKernel`，不使用旧 build 或假入口。
+- [x] 保存 AST、解析记录、命令、头文件环境和诊断证据。
 - [ ] 将 `parse`、`lower_function`、路径执行和分类接入同一运行。
 
 完成条件：一次运行可以从固定目标到达分类步骤；即使结果为“无法判断”，也要有完整、可重复的证据。

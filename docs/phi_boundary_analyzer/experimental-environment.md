@@ -40,6 +40,7 @@ Python: /usr/local/bin/python 3.12.13
 pytest: 9.1.1
 Ruff: 0.16.1
 z3-solver: 4.15.4.0
+jsonschema: 4.26.0
 ```
 
 Python 包安装在项目 `.venv`，不修改系统 Python。APT 安装前先模拟完整事务；只要出现 NVIDIA 或 CUDA 包变化，脚本就停止。安装前后还会比较 `/usr/local/cuda` 和驱动版本，并加载固定 Header profile 进行最终检查。
@@ -172,6 +173,7 @@ Clang 子进程只保留 locale 变量。分析器会移除可能改变头文件
 2. 用 `run-build-prepare` 为锁定 commit 生成头文件和最小编译记录。
 3. 将生成步骤限制为系统 `protoc`，没有调用编译器或构建工具。
 4. 在运行目录记录命令、输入版本和产物摘要，并在状态查询时复核。
+5. 用 `run-source-read` 执行固定的 Clang 只读命令，保存规范化 AST、解析记录和完整诊断。
 
 不得复用其他 commit 的 build，不得编译或链接 Paddle 库，也不得运行 GPU Kernel。
 

@@ -204,6 +204,14 @@ def test_ast_frontend_filters_dump_to_named_function(tmp_path):
     assert len(unit.root.walk()) < 100
 
 
+def test_ast_unit_accepts_qualified_entry_after_filtered_dump(tmp_path):
+    frontend = ClangAstFrontend(clang=CLANG, cache_dir=tmp_path / 'cache')
+
+    unit = frontend.parse(syntax_command(FIXTURE), filter_name='SafeKernel')
+
+    assert unit.require_function('phi::SafeKernel').name == 'SafeKernel'
+
+
 def test_ast_parse_error_keeps_command_and_diagnostics(tmp_path):
     source = tmp_path / 'invalid.cu'
     source.write_text('void Broken( {', encoding='utf-8')
@@ -214,6 +222,17 @@ def test_ast_parse_error_keeps_command_and_diagnostics(tmp_path):
 
     assert error.value.command[-1] == str(source)
     assert 'error:' in error.value.stderr
+
+
+def test_ast_frontend_reports_unusable_clang_as_parse_error(tmp_path):
+    clang = tmp_path / 'clang++'
+    clang.write_text('', encoding='utf-8')
+
+    with pytest.raises(AstParseError) as error:
+        ClangAstFrontend(clang=clang, cache_dir=tmp_path / 'cache')
+
+    assert error.value.command == (str(clang), '--version')
+    assert error.value.returncode is None
 
 
 def test_ast_parse_error_keeps_filter_in_executed_command(tmp_path):

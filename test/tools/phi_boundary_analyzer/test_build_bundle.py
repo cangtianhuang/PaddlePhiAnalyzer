@@ -24,7 +24,17 @@ from tools.phi_boundary_analyzer.build_bundle import (
     load_build_bundle,
     prepare_build_bundle,
 )
+from tools.phi_boundary_analyzer.clang_ast import (
+    AstNode,
+    AstUnit,
+    SourceLocation,
+)
 from tools.phi_boundary_analyzer.profile import HeaderProfile
+from tools.phi_boundary_analyzer.source_bundle import (
+    SourceBundleError,
+    load_source_bundle,
+    prepare_source_bundle,
+)
 from tools.phi_boundary_analyzer.workspace import AnalysisTarget
 
 COMMIT = '1' * 40
@@ -74,6 +84,7 @@ def _fixture(
         fingerprint='2' * 64,
         include_dirs=(),
     )
+    profile.manifest_path.write_text('{}\n', encoding='utf-8')
     run_directory = project_root / '.workspace/runs/test-run'
     run_directory.mkdir(parents=True)
     return paddle_root, run_directory, target, profile
@@ -208,4 +219,163 @@ def test_load_build_bundle_rejects_unexpected_manifest_field(tmp_path):
             target=target,
             paddle_commit=COMMIT,
             profile=profile,
+        )
+
+
+def test_source_bundle_records_ast_recipe_and_diagnostics(
+    tmp_path, monkeypatch
+):
+    paddle_root, run_directory, target, profile, build_bundle = _prepare(
+        tmp_path
+    )
+
+    class FakeFrontend:
+        clang_version = 'Ubuntu clang version 20.1.2'
+        environment = {'LANG': 'C.UTF-8'}
+
+        def __init__(self, *, clang, cache_dir):
+            self.clang = clang
+            self.cache_dir = cache_dir
+
+        def parse(self, command, *, filter_name, recipe):
+            assert filter_name == 'phi::LoadKernel'
+            arguments = (
+                *command.arguments[:-1],
+                '-Xclang',
+                '-ast-dump-filter',
+                '-Xclang',
+                filter_name,
+                command.arguments[-1],
+            )
+            return AstUnit(
+                root=AstNode(
+                    kind='FunctionDecl',
+                    node_id='unstable-id',
+                    name='LoadKernel',
+                    type_name='void ()',
+                    value=None,
+                    opcode=None,
+                    cast_kind=None,
+                    value_category=None,
+                    referenced_name=None,
+                    referenced_kind=None,
+                    has_else=False,
+                    location=SourceLocation(
+                        file=str(paddle_root / SOURCE), line=1, column=1
+                    ),
+                    children=(),
+                ),
+                source=command.source,
+                command=arguments,
+                from_cache=False,
+                diagnostics='warning: fixture diagnostic\n',
+            )
+
+    monkeypatch.setattr(
+        'tools.phi_boundary_analyzer.source_bundle.ClangAstFrontend',
+        FakeFrontend,
+    )
+    bundle = prepare_source_bundle(
+        project_root=tmp_path,
+        run_directory=run_directory,
+        paddle_root=paddle_root,
+        target=target,
+        paddle_commit=COMMIT,
+        profile=profile,
+        build_bundle=build_bundle,
+    )
+
+    source_dir = run_directory / 'source'
+    manifest = json.loads(bundle.manifest.read_text(encoding='utf-8'))
+    schema = json.loads(
+        Path('schemas/phi-boundary/source-manifest-v1.schema.json').read_text(
+            encoding='utf-8'
+        )
+    )
+    assert bundle.ast_nodes == 1
+    assert bundle.entry_type == 'void ()'
+    assert set(manifest) == set(schema['required'])
+    assert (source_dir / 'ast.json').is_file()
+    assert (source_dir / 'parse-recipe.json').is_file()
+    assert (source_dir / 'clang-diagnostics.txt').read_text(
+        encoding='utf-8'
+    ) == 'warning: fixture diagnostic\n'
+    loaded = load_source_bundle(
+        project_root=tmp_path,
+        directory=source_dir,
+        paddle_root=paddle_root,
+        target=target,
+        paddle_commit=COMMIT,
+        profile=profile,
+        build_bundle=build_bundle,
+    )
+    assert loaded == bundle
+
+
+def test_source_bundle_rejects_modified_ast(tmp_path, monkeypatch):
+    paddle_root, run_directory, target, profile, build_bundle = _prepare(
+        tmp_path
+    )
+
+    class FakeFrontend:
+        clang_version = 'Ubuntu clang version 20.1.2'
+        environment = {}
+
+        def __init__(self, *, clang, cache_dir):
+            pass
+
+        def parse(self, command, *, filter_name, recipe):
+            arguments = (
+                *command.arguments[:-1],
+                '-Xclang',
+                '-ast-dump-filter',
+                '-Xclang',
+                filter_name,
+                command.arguments[-1],
+            )
+            return AstUnit(
+                root=AstNode(
+                    kind='FunctionDecl',
+                    node_id=None,
+                    name='LoadKernel',
+                    type_name='void ()',
+                    value=None,
+                    opcode=None,
+                    cast_kind=None,
+                    value_category=None,
+                    referenced_name=None,
+                    referenced_kind=None,
+                    has_else=False,
+                    location=None,
+                    children=(),
+                ),
+                source=command.source,
+                command=arguments,
+                from_cache=False,
+            )
+
+    monkeypatch.setattr(
+        'tools.phi_boundary_analyzer.source_bundle.ClangAstFrontend',
+        FakeFrontend,
+    )
+    prepare_source_bundle(
+        project_root=tmp_path,
+        run_directory=run_directory,
+        paddle_root=paddle_root,
+        target=target,
+        paddle_commit=COMMIT,
+        profile=profile,
+        build_bundle=build_bundle,
+    )
+    (run_directory / 'source/ast.json').write_text('{}\n', encoding='utf-8')
+
+    with pytest.raises(SourceBundleError, match='AST文件缺失或发生变化'):
+        load_source_bundle(
+            project_root=tmp_path,
+            directory=run_directory / 'source',
+            paddle_root=paddle_root,
+            target=target,
+            paddle_commit=COMMIT,
+            profile=profile,
+            build_bundle=build_bundle,
         )

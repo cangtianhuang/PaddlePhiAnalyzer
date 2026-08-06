@@ -89,7 +89,7 @@ plugins/paddle-phi-analyzer/scripts/phi-tool run-create \
   --project-root .
 ```
 
-然后根据返回的 `run_id` 和 `next_allowed_tools` 继续。首步 `run-target-check` 会确认官方仓库地址、分支、commit、浅 clone 状态、干净工作树和唯一注册入口。检查通过后，`run-build-prepare` 会在该运行目录生成当前 commit 的必要头文件和最小编译记录，不编译 Paddle。
+然后根据返回的 `run_id` 和 `next_allowed_tools` 继续。首步 `run-target-check` 会确认官方仓库地址、分支、commit、浅 clone 状态、干净工作树和唯一注册入口。检查通过后，`run-build-prepare` 会在该运行目录生成当前 commit 的必要头文件和最小编译记录，不编译 Paddle；随后 `run-source-read` 才会使用这些资料读取入口 AST。
 
 ## 当前进度
 
@@ -99,8 +99,8 @@ plugins/paddle-phi-analyzer/scripts/phi-tool run-create \
 - 已固定首个目标 `phi::LoadKernel`，并确认注册唯一匹配。
 - 已建立 `AGENTS.md`、项目内 Skill/Plugin、运行发现、创建、完整性审计、状态查询和目标门禁接口。
 - 已将同版本生成头文件、最小编译记录和固定 profile 接入运行状态，资料被改动时完整性检查会停止。
-- 真实 Paddle 目前贯通到 `BUILD_READY`；分析组件的完整闭环仍只在 fixture 中成立。
-- 阶段 A 已完成，阶段 B 的编译资料步骤已完成；下一步把真实 `LoadKernel` 的 Clang 源码读取接入运行状态。
+- 真实 Paddle 目前贯通到 `SOURCE_READY`；输入、路径、分类和报告的完整闭环仍只在 fixture 中成立。
+- 阶段 A 已完成，阶段 B 的编译资料和入口源码读取步骤已完成；下一步建立 `LoadKernel` 输入模型和相关依赖选择工具。
 
 当前状态和后续步骤见[开发状态](docs/phi_boundary_analyzer/development-log.md)与[Agent 工具集和 `LoadKernel` 计划](docs/superpowers/plans/2026-08-04-agent-toolkit-load-kernel.md)。
 

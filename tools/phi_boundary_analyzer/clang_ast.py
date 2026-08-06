@@ -48,6 +48,13 @@ class SourceLocation:
     line: int | None
     column: int | None
 
+    def to_dict(self) -> dict[str, object]:
+        return {
+            'file': self.file,
+            'line': self.line,
+            'column': self.column,
+        }
+
 
 @dataclass(frozen=True)
 class AstNode:
@@ -64,6 +71,24 @@ class AstNode:
     has_else: bool
     location: SourceLocation | None
     children: tuple['AstNode', ...]
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            'kind': self.kind,
+            'name': self.name,
+            'type_name': self.type_name,
+            'value': self.value,
+            'opcode': self.opcode,
+            'cast_kind': self.cast_kind,
+            'value_category': self.value_category,
+            'referenced_name': self.referenced_name,
+            'referenced_kind': self.referenced_kind,
+            'has_else': self.has_else,
+            'location': (
+                self.location.to_dict() if self.location is not None else None
+            ),
+            'children': [child.to_dict() for child in self.children],
+        }
 
     def walk(self) -> tuple['AstNode', ...]:
         nodes = []
@@ -84,12 +109,25 @@ class AstUnit:
     source: Path
     command: tuple[str, ...]
     from_cache: bool
+    diagnostics: str = ''
 
     def require_function(self, name: str) -> AstNode:
         for node in self.root.walk():
             if node.kind == 'FunctionDecl' and node.name == name:
                 return node
+        short_name = name.rsplit('::', 1)[-1]
+        if short_name != name:
+            for node in self.root.walk():
+                if node.kind == 'FunctionDecl' and node.name == short_name:
+                    return node
         raise KeyError(f'AST 中不存在函数：{name}')
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            'source': str(self.source),
+            'command': list(self.command),
+            'root': self.root.to_dict(),
+        }
 
 
 class AstParseError(RuntimeError):
@@ -192,14 +230,27 @@ class ClangAstFrontend:
         self.clang_version = self._read_clang_version()
 
     def _read_clang_version(self) -> str:
-        result = subprocess.run(
-            [str(self.clang), '--version'],
-            check=True,
-            capture_output=True,
-            text=True,
-            env=self.environment,
-        )
-        return result.stdout.splitlines()[0]
+        arguments = (str(self.clang), '--version')
+        try:
+            result = subprocess.run(
+                list(arguments),
+                check=True,
+                capture_output=True,
+                text=True,
+                env=self.environment,
+            )
+        except subprocess.CalledProcessError as error:
+            raise AstParseError(
+                arguments,
+                error.stderr or '',
+                error.returncode,
+            ) from error
+        except OSError as error:
+            raise AstParseError(arguments, str(error), None) from error
+        lines = result.stdout.splitlines()
+        if not lines:
+            raise AstParseError(arguments, 'Clang 没有返回版本信息', 0)
+        return lines[0]
 
     def _cache_path(
         self,
@@ -308,5 +359,6 @@ class ClangAstFrontend:
             source=command.source,
             command=arguments,
             from_cache=False,
+            diagnostics=result.stderr,
         )
         return unit

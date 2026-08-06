@@ -27,7 +27,7 @@ implementation: paddle/phi/kernels/impl/load_kernel_impl.h
 
 入口参数为 `file_path`、`seek`、`shape`、`load_as_fp16` 和 `out`。已有固定 Tensor 边界条件没有覆盖这些参数，不能把它们当作 `LoadKernel` 输入覆盖。
 
-当前直接调用包括 `DeserializeFromStream` 和 `CastKernel`。跟进它们需要后续依赖和输入模型运行工具。源码阅读可以发现候选，但不能推进运行状态或生成分类。
+当前入口 AST 已由 `run-source-read` 保存。直接调用包括 `DeserializeFromStream` 和 `CastKernel`；跟进它们仍需要后续依赖和输入模型运行工具。源码阅读可以发现候选，但不能推进运行状态或生成分类。
 
 ## 安全边界
 

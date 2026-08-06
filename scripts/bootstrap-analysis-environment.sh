@@ -70,6 +70,7 @@ expected_packages = {
     'pytest': '9.1.1',
     'ruff': '0.16.1',
     'z3-solver': '4.15.4.0',
+    'jsonschema': '4.26.0',
 }
 actual_python = '.'.join(str(item) for item in sys.version_info[:3])
 if actual_python != expected_python:

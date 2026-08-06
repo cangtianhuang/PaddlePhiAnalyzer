@@ -20,7 +20,7 @@ plugins/paddle-phi-analyzer/scripts/phi-tool <command> [arguments]
 {
   "schema_version": 1,
   "tool": "run-status",
-  "tool_version": "0.1.3",
+  "tool_version": "0.1.4",
   "run_id": "...",
   "target_id": "load-gpu-float",
   "paddle_commit": "...",
@@ -38,6 +38,7 @@ plugins/paddle-phi-analyzer/scripts/phi-tool <command> [arguments]
 - `schemas/phi-boundary/run-record-v1.schema.json`
 - `schemas/phi-boundary/header-profile-lock-v1.schema.json`
 - `schemas/phi-boundary/build-manifest-v1.schema.json`
+- `schemas/phi-boundary/source-manifest-v1.schema.json`
 
 只有跨运行查询，或在读取运行前发生错误时，`run_id`、`target_id` 和 `paddle_commit` 才能为 null。
 
@@ -109,7 +110,7 @@ plugins/paddle-phi-analyzer/scripts/phi-tool run-build-prepare \
   --project-root .
 ```
 
-该命令只在 `TARGET_VERIFIED` 或 `BUILD_READY` 状态运行。它从固定 commit 的 `framework.proto` 生成当前目标缺少的头文件，并在运行目录写入最小编译记录、profile 信息和输入/产物哈希。它不调用 Clang、NVCC、CMake 或 Ninja，不生成目标文件，也不修改 Paddle。
+该命令在 `TARGET_VERIFIED`、`BUILD_READY` 或 `SOURCE_READY` 状态运行。它从固定 commit 的 `framework.proto` 生成当前目标缺少的头文件，并在运行目录写入最小编译记录、profile 信息和输入/产物哈希。它不调用 Clang、NVCC、CMake 或 Ninja，不生成目标文件，也不修改 Paddle。
 
 成功后进入 `BUILD_READY`。重复执行会重新核对已有资料；文件、源码、proto、profile 或 commit 发生变化时返回错误，不会覆盖旧资料。
 
@@ -124,13 +125,25 @@ plugins/paddle-phi-analyzer/scripts/phi-tool run-build-prepare \
   build-manifest.json
 ```
 
+### 读取入口源码
+
+```bash
+plugins/paddle-phi-analyzer/scripts/phi-tool run-source-read \
+  --run-id <run-id> \
+  --project-root .
+```
+
+该命令只在 `BUILD_READY` 或 `SOURCE_READY` 状态运行。它使用构建资料中的规范化 Clang 命令，读取目标入口的结构化 AST；同时保存解析记录、Clang 诊断和所有输入/产物哈希。它不生成目标文件、不链接、不运行 GPU。
+
+成功后进入 `SOURCE_READY`。旧 `parse` 命令仍不是正式运行工具，不能替代该命令。
+
 ## 当前状态机
 
 ```text
-CREATED -> TARGET_VERIFIED -> BUILD_READY
+CREATED -> TARGET_VERIFIED -> BUILD_READY -> SOURCE_READY
 ```
 
-创建运行后只允许 `run-target-check`。到达 `TARGET_VERIFIED` 后允许目标复查和 `run-build-prepare`。到达 `BUILD_READY` 后这两个工具仍可用于复查，但 AST 和后续分析工具尚未开放，外部 Agent 必须停止。
+创建运行后只允许 `run-target-check`。到达 `TARGET_VERIFIED` 后允许目标复查和 `run-build-prepare`。到达 `BUILD_READY` 后允许 `run-source-read`。到达 `SOURCE_READY` 后可以复查前置资料，但输入、路径、分类和报告工具尚未开放，外部 Agent 必须停止。
 
 ## 旧命令
 
