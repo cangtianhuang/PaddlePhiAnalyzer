@@ -390,6 +390,18 @@ def build_parser() -> argparse.ArgumentParser:
         default=Path('.'),
         help='分析器项目根目录',
     )
+    run_path_parser = subparsers.add_parser(
+        'run-path-check',
+        help='检查 LoadKernel 的主要路径',
+        description='用已有条件列出入口拒绝、读取和转换路径，保留未解决缺口',
+    )
+    run_path_parser.add_argument('--run-id', required=True)
+    run_path_parser.add_argument(
+        '--project-root',
+        type=Path,
+        default=Path('.'),
+        help='分析器项目根目录',
+    )
     return parser
 
 
@@ -562,6 +574,12 @@ def _run_boundary_compose(args: argparse.Namespace) -> int:
 
 def _run_boundary_condition_build(args: argparse.Namespace) -> int:
     result = RunStore(args.project_root).build_boundary_conditions(args.run_id)
+    print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
+    return 0
+
+
+def _run_path_check(args: argparse.Namespace) -> int:
+    result = RunStore(args.project_root).check_paths(args.run_id)
     print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
     return 0
 
@@ -748,6 +766,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _run_boundary_compose(args)
         if args.command == 'run-boundary-condition-build':
             return _run_boundary_condition_build(args)
+        if args.command == 'run-path-check':
+            return _run_path_check(args)
     except (
         AstParseError,
         ParseRecipeError,

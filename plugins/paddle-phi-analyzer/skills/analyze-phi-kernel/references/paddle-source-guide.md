@@ -43,6 +43,8 @@ implementation: paddle/phi/kernels/impl/load_kernel_impl.h
 
 `run-boundary-condition-build` 进一步读取已有 AST。它完整对应了 `DeserializeFromStream`、`dtype`、`CastKernel`、`TensorFromStream` 和 `Copy` 的实参与函数参数。标准库构造、`read`、`resize`、`CastCUDAKernel` 和 `IsSharedWith` 只能恢复实参，缺少完整函数模型；`Convert` 在同一宏位置有两种不同实参，保留为歧义。文件偏移、shape、字节数、输出和类型转换都有已确认事实，但大小乘法、文件范围和底层 GPU 转换等限制仍未确认。该资料没有安全分类。
 
+`run-path-check` 使用 `load-kernel-v1` 列出 7 条主要场景。空输出和非法负偏移两条路径在入口提前拒绝；文件打开失败缺少完整条件记录；完整记录读取和带 shape 读取各分为转换与不转换两条路径，均受文件长度、大小计算、调用模型或 GPU 转换缺口阻塞。全部 46 个上游缺口被保留，并新增 1 个路径规则输入缺口。该资料仍没有安全分类。
+
 ## 安全边界
 
 - Paddle clone 保持只读。

@@ -76,6 +76,8 @@ def test_help_lists_inventory_command_in_chinese():
     assert 'run-model-call-source-read' in result.stdout
     assert 'run-model-call-model' in result.stdout
     assert 'run-boundary-compose' in result.stdout
+    assert 'run-boundary-condition-build' in result.stdout
+    assert 'run-path-check' in result.stdout
 
 
 def test_unknown_command_returns_nonzero():

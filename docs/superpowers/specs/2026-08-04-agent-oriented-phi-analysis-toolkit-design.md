@@ -244,7 +244,7 @@ CREATED
 | `run-model-call-model` | `run_id`、候选编号 | 已选调用的参数、条件、调用、读写和缺口 | 已实现 |
 | `run-boundary-compose` | `run_id` | 入口、两层调用、边界步骤和缺口 | 已实现 |
 | `run-boundary-condition-build` | `run_id`、统一边界资料 | 参数对应、确认条件和未确认限制 | 已用 `LoadKernel` 验收；其他 Kernel 仍需增加对应规则 |
-| 检查路径 | `run_id`、条件集合 | 路径、危险点、未完成原因 | 有 fixture 基础 |
+| `run-path-check` | `run_id`、条件集合 | 主要路径、入口拒绝和未完成原因 | 已用 `LoadKernel` 验收；规则明确限定为 `load-kernel-v1` |
 | 执行规则 | `run_id` | 问题与通过证据 | 现有规则很少 |
 | 生成报告 | `run_id` | JSON、Markdown、校验结果 | 尚无统一报告 |
 

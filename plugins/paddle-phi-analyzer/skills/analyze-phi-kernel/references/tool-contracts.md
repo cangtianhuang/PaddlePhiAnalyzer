@@ -20,7 +20,7 @@ plugins/paddle-phi-analyzer/scripts/phi-tool <command> [arguments]
 {
   "schema_version": 1,
   "tool": "run-status",
-  "tool_version": "0.1.14",
+  "tool_version": "0.1.15",
   "run_id": "...",
   "target_id": "load-gpu-float",
   "paddle_commit": "...",
@@ -52,6 +52,7 @@ plugins/paddle-phi-analyzer/scripts/phi-tool <command> [arguments]
 - `schemas/phi-boundary/model-call-model-manifest-v1.schema.json`
 - `schemas/phi-boundary/boundary-manifest-v1.schema.json`
 - `schemas/phi-boundary/boundary-conditions-manifest-v1.schema.json`
+- `schemas/phi-boundary/path-manifest-v1.schema.json`
 
 只有跨运行查询，或在读取运行前发生错误时，`run_id`、`target_id` 和 `paddle_commit` 才能为 null。
 
@@ -306,6 +307,18 @@ plugins/paddle-phi-analyzer/scripts/phi-tool run-boundary-condition-build \
 
 产物位于 `.workspace/runs/<run-id>/boundary-conditions/`。`boundary-conditions.json` 保留原始 45 个缺口，另列已经解决的参数对应缺口、当前剩余缺口，以及文件路径、偏移、shape、字节数、输出和类型转换六类条件。`confirmed` 只表示源码中的数据流或检查已确认；`unresolved` 表示所需限制尚未证明，并继续阻止安全分类。`classification` 固定为 `null`。
 
+### 检查主要路径
+
+```bash
+plugins/paddle-phi-analyzer/scripts/phi-tool run-path-check \
+  --run-id <run-id> \
+  --project-root .
+```
+
+工具只接受 `BOUNDARY_CONDITIONS_READY`，规则名称为 `load-kernel-v1`，不能用于其他目标。产物位于 `.workspace/runs/<run-id>/paths/`。它使用 Z3 检查 7 个预设场景的条件能否同时成立，并按真实入口顺序记录文件打开、输出检查、偏移分支、反序列化和可选类型转换。
+
+`solver_result=sat` 只表示该场景的条件不互相冲突，不表示读取成功或路径安全。`outcome=rejected` 只说明这一条路径在入口提前结束，不能直接写成 `CLEAN_REJECT`。`outcome=unknown` 必须带 `blocking_gap_ids`。资料原样保留边界条件阶段的全部缺口；规则所需条件缺失时新增 `path-rule-input-missing`，不会自行补成通过。`classification` 固定为 `null`。
+
 ## 当前状态机
 
 ```text
@@ -315,10 +328,10 @@ CREATED -> TARGET_VERIFIED -> BUILD_READY -> SOURCE_READY
         -> DEPENDENCY_MODELS_READY -> MODEL_CALLS_LISTED
         -> MODEL_CALLS_SELECTED -> MODEL_CALL_SOURCES_READY
         -> MODEL_CALL_MODELS_READY -> IR_READY
-        -> BOUNDARY_CONDITIONS_READY
+        -> BOUNDARY_CONDITIONS_READY -> PATHS_CHECKED
 ```
 
-创建运行后只允许 `run-target-check`，后续只调用 `next_allowed_tools`。到达 `DEPENDENCIES_SELECTED` 后允许 `run-dependency-source-read`；到达 `DEPENDENCY_SOURCES_READY` 后允许 `run-dependency-model`；到达 `DEPENDENCY_MODELS_READY` 后允许列出并选择模型调用；到达 `MODEL_CALLS_SELECTED` 后允许逐项读取已选调用源码；到达 `MODEL_CALL_SOURCES_READY` 后允许逐项建立函数模型；到达 `MODEL_CALL_MODELS_READY` 后只允许连接统一边界资料；到达 `IR_READY` 后只允许建立边界条件资料。到达 `BOUNDARY_CONDITIONS_READY` 后必须停止，路径、分类和报告尚未开放。首轮没有 `follow` 候选时，仍会生成空的模型调用候选，并要求提交空选择以形成完整证据。
+创建运行后只允许 `run-target-check`，后续只调用 `next_allowed_tools`。到达 `DEPENDENCIES_SELECTED` 后允许 `run-dependency-source-read`；到达 `DEPENDENCY_SOURCES_READY` 后允许 `run-dependency-model`；到达 `DEPENDENCY_MODELS_READY` 后允许列出并选择模型调用；到达 `MODEL_CALLS_SELECTED` 后允许逐项读取已选调用源码；到达 `MODEL_CALL_SOURCES_READY` 后允许逐项建立函数模型；到达 `MODEL_CALL_MODELS_READY` 后只允许连接统一边界资料；到达 `IR_READY` 后只允许建立边界条件资料；到达 `BOUNDARY_CONDITIONS_READY` 后只允许检查路径。到达 `PATHS_CHECKED` 后必须停止，分类和报告尚未开放。首轮没有 `follow` 候选时，仍会生成空的模型调用候选，并要求提交空选择以形成完整证据。
 
 ## 旧命令
 

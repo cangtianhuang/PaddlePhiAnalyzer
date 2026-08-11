@@ -21,11 +21,12 @@ description: 使用 PaddlePhiAnalyzer 的运行状态工具和不可变证据，
 10. 到达 `MODEL_CALL_SOURCES_READY` 后，对相同的 7 个编号分别调用 `run-model-call-model --candidate-id <id>`。新列出的调用只保留记录，不继续展开。
 11. 到达 `MODEL_CALL_MODELS_READY` 后调用一次 `run-boundary-compose`。统一资料中的缺口必须全部保留。
 12. 到达 `IR_READY` 后调用一次 `run-boundary-condition-build`。只接受工具从固定 AST 恢复的参数对应；不要根据函数名自行补全歧义或缺失模型。
-13. 把工具 JSON 作为状态和证据来源，不能根据退出文字或源码阅读自行判断成功。
-14. 遇到 `status=error` 时停止，解释诊断但不绕过门禁。
-15. 最终报告必须保留所有尚未解决的相关路径。除非人工显式修改仓库目标，否则不开始其他 Kernel，也不更新 Paddle。
+13. 到达 `BOUNDARY_CONDITIONS_READY` 后调用一次 `run-path-check`。只解释资料中的路径、条件和缺口；不能把单条 `outcome=rejected` 路径说成整个目标已通过。
+14. 把工具 JSON 作为状态和证据来源，不能根据退出文字或源码阅读自行判断成功。
+15. 遇到 `status=error` 时停止，解释诊断但不绕过门禁。
+16. 最终报告必须保留所有尚未解决的相关路径。除非人工显式修改仓库目标，否则不开始其他 Kernel，也不更新 Paddle。
 
-当前实现到 `BOUNDARY_CONDITIONS_READY` 为止。条件资料会逐项保存实参、函数参数、已确认源码事实和仍未解决的限制；它不检查路径，也不提供安全分类。到达该状态后停止。不能直接修改运行资料，也不能用旧 `parse` 命令模拟后续状态或宣称分析已完成。
+当前实现到 `PATHS_CHECKED` 为止。路径资料使用 `load-kernel-v1` 规则列出 7 条主要场景，保留上游缺口和每条路径的阻塞原因，但不提供安全分类。到达该状态后停止。不能直接修改运行资料，也不能用旧 `parse` 命令模拟后续状态或宣称分析已完成。
 
 ## 按需参考
 

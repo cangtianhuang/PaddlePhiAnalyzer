@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://paddlepaddle.org/schemas/phi-boundary/path-manifest-v1.schema.json",
+  "title": "PaddlePhiAnalyzer path manifest v1",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "run_id",
+    "target_id",
+    "paddle_commit",
+    "rule_set",
+    "boundary_condition_evidence_id",
+    "boundary_condition_manifest_sha256",
+    "boundary_condition_record_sha256",
+    "record"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "run_id": {"$ref": "#/$defs/id"},
+    "target_id": {"type": "string", "minLength": 1, "maxLength": 102},
+    "paddle_commit": {"$ref": "#/$defs/commit"},
+    "rule_set": {"const": "load-kernel-v1"},
+    "boundary_condition_evidence_id": {"$ref": "#/$defs/sha256"},
+    "boundary_condition_manifest_sha256": {"$ref": "#/$defs/sha256"},
+    "boundary_condition_record_sha256": {"$ref": "#/$defs/sha256"},
+    "record": {
+      "type": "object",
+      "required": [
+        "path",
+        "sha256",
+        "readiness",
+        "solver_engine",
+        "path_count",
+        "rejected_path_count",
+        "unknown_path_count",
+        "upstream_gap_count",
+        "new_gap_count",
+        "gap_count"
+      ],
+      "properties": {
+        "path": {"const": "paths.json"},
+        "sha256": {"$ref": "#/$defs/sha256"},
+        "readiness": {"enum": ["complete", "with_gaps"]},
+        "solver_engine": {"const": "z3"},
+        "path_count": {"type": "integer", "minimum": 1},
+        "rejected_path_count": {"type": "integer", "minimum": 0},
+        "unknown_path_count": {"type": "integer", "minimum": 0},
+        "upstream_gap_count": {"type": "integer", "minimum": 0},
+        "new_gap_count": {"type": "integer", "minimum": 0},
+        "gap_count": {"type": "integer", "minimum": 0}
+      },
+      "additionalProperties": false
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$"
+    },
+    "commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  },
+  "additionalProperties": false
+}
