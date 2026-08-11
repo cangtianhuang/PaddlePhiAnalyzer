@@ -20,7 +20,7 @@ plugins/paddle-phi-analyzer/scripts/phi-tool <command> [arguments]
 {
   "schema_version": 1,
   "tool": "run-status",
-  "tool_version": "0.1.5",
+  "tool_version": "0.1.7",
   "run_id": "...",
   "target_id": "load-gpu-float",
   "paddle_commit": "...",
@@ -43,6 +43,7 @@ plugins/paddle-phi-analyzer/scripts/phi-tool <command> [arguments]
 - `schemas/phi-boundary/dependency-manifest-v1.schema.json`
 - `schemas/phi-boundary/dependency-selection-request-v1.schema.json`
 - `schemas/phi-boundary/dependency-selection-manifest-v1.schema.json`
+- `schemas/phi-boundary/dependency-source-manifest-v1.schema.json`
 
 只有跨运行查询，或在读取运行前发生错误时，`run_id`、`target_id` 和 `paddle_commit` 才能为 null。
 
@@ -178,15 +179,36 @@ plugins/paddle-phi-analyzer/scripts/phi-tool run-dependency-select \
 
 工具拒绝其他目录中的请求、未知或重复候选、漏选、空理由、跨运行证据和变化后的 manifest。成功后进入 `DEPENDENCIES_SELECTED`，并在运行目录保存规范化选择及请求内容哈希。该状态只表示分析范围已经记录，不表示被选依赖已完成分析。
 
+### 读取一个依赖的源码资料
+
+从 `dependency-selection.json` 中取得选择为 `follow` 的候选编号，每次只提交一个：
+
+```bash
+plugins/paddle-phi-analyzer/scripts/phi-tool run-dependency-source-read \
+  --run-id <run-id> \
+  --candidate-id <dep-id> \
+  --project-root .
+```
+
+工具只接受当前运行中已选择为 `follow` 的编号。它从调用位置开始，逐层检查本地 include；找到同名声明后停止扩大范围，再检查同名实现文件和当前后端目录。工具不会全仓库搜索、编译 Paddle 或读取其他 commit。
+
+每项资料记录原文件路径、行号、完整文件哈希、保存片段哈希和查找方法。结果含义：
+
+- `source_captured`：已保存声明或定义；是否允许有限展开由 `dependency-source.json` 的 `expansion.mode` 决定。
+- `external_boundary`：实现不在 Paddle 中，只记录该调用承担的边界职责和缺口。
+- `unresolved`：受限范围内没有找到定义，必须保留明确缺口。
+
+`inline_allowed` 只表示定义足够小，可以进入后续分析，不表示逻辑已通过。`separate_analysis_required` 表示源码已固定，但必须由后续工具单独提取条件和调用。所有 `follow` 候选完成后进入 `DEPENDENCY_SOURCES_READY`。
+
 ## 当前状态机
 
 ```text
 CREATED -> TARGET_VERIFIED -> BUILD_READY -> SOURCE_READY
         -> INPUT_MODEL_READY -> DEPENDENCIES_LISTED
-        -> DEPENDENCIES_SELECTED
+        -> DEPENDENCIES_SELECTED -> DEPENDENCY_SOURCES_READY
 ```
 
-创建运行后只允许 `run-target-check`。到达 `TARGET_VERIFIED` 后允许 `run-build-prepare`，到达 `BUILD_READY` 后允许 `run-source-read`，到达 `SOURCE_READY` 后允许 `run-input-describe`。到达 `INPUT_MODEL_READY` 后允许 `run-dependency-list`，到达 `DEPENDENCIES_LISTED` 后允许 `run-dependency-select`。到达 `DEPENDENCIES_SELECTED` 后必须停止；依赖源码跟进、路径、分类和报告尚未开放。
+创建运行后只允许 `run-target-check`。到达 `TARGET_VERIFIED` 后允许 `run-build-prepare`，到达 `BUILD_READY` 后允许 `run-source-read`，到达 `SOURCE_READY` 后允许 `run-input-describe`。到达 `INPUT_MODEL_READY` 后允许 `run-dependency-list`，到达 `DEPENDENCIES_LISTED` 后允许 `run-dependency-select`，到达 `DEPENDENCIES_SELECTED` 后允许 `run-dependency-source-read`。到达 `DEPENDENCY_SOURCES_READY` 后必须停止；依赖内部条件、路径、分类和报告尚未开放。没有 `follow` 候选时，提交选择后可直接进入该状态。
 
 ## 旧命令
 

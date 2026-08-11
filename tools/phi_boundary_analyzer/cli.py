@@ -268,6 +268,23 @@ def build_parser() -> argparse.ArgumentParser:
         default=Path('.'),
         help='分析器项目根目录',
     )
+    run_dependency_source_parser = subparsers.add_parser(
+        'run-dependency-source-read',
+        help='读取一个已选依赖的受限源码',
+        description='只沿受限 include 和当前后端实现路径保存依赖源码资料',
+    )
+    run_dependency_source_parser.add_argument('--run-id', required=True)
+    run_dependency_source_parser.add_argument(
+        '--candidate-id',
+        required=True,
+        help='依赖候选编号，例如 dep-0123456789abcdef',
+    )
+    run_dependency_source_parser.add_argument(
+        '--project-root',
+        type=Path,
+        default=Path('.'),
+        help='分析器项目根目录',
+    )
     return parser
 
 
@@ -376,6 +393,15 @@ def _run_dependency_select(args: argparse.Namespace) -> int:
     result = RunStore(args.project_root).select_dependencies(
         args.run_id,
         args.selection_file,
+    )
+    print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
+    return 0
+
+
+def _run_dependency_source_read(args: argparse.Namespace) -> int:
+    result = RunStore(args.project_root).read_dependency_source(
+        args.run_id,
+        args.candidate_id,
     )
     print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
     return 0
@@ -547,6 +573,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _run_dependency_list(args)
         if args.command == 'run-dependency-select':
             return _run_dependency_select(args)
+        if args.command == 'run-dependency-source-read':
+            return _run_dependency_source_read(args)
     except (
         AstParseError,
         ParseRecipeError,

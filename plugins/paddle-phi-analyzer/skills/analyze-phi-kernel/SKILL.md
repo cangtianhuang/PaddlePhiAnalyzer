@@ -14,12 +14,13 @@ description: 使用 PaddlePhiAnalyzer 的运行状态工具和不可变证据，
 3. 只调用 `next_allowed_tools` 返回的工具。
 4. 目标检查通过后，调用 `run-build-prepare` 生成固定版本的分析资料；不要自行运行 CMake、Ninja、Clang 或 NVCC 代替它。
 5. 到达 `SOURCE_READY` 后调用 `run-input-describe`；到达 `INPUT_MODEL_READY` 后调用 `run-dependency-list`；到达 `DEPENDENCIES_LISTED` 后按接口文件提交每个候选的选择和理由。
-6. 把工具 JSON 作为状态和证据来源，不能根据退出文字或源码阅读自行判断成功。
-7. 遇到 `status=error` 时停止，解释诊断但不绕过门禁。
-8. 最终报告必须保留所有尚未解决的相关路径。
-9. 除非人工显式修改仓库目标，否则不开始其他 Kernel，也不更新 Paddle。
+6. 到达 `DEPENDENCIES_SELECTED` 后，对每个 `follow` 候选分别调用 `run-dependency-source-read --candidate-id <id>`。只能使用候选文件给出的编号。
+7. 把工具 JSON 作为状态和证据来源，不能根据退出文字或源码阅读自行判断成功。
+8. 遇到 `status=error` 时停止，解释诊断但不绕过门禁。
+9. 最终报告必须保留所有尚未解决的相关路径。
+10. 除非人工显式修改仓库目标，否则不开始其他 Kernel，也不更新 Paddle。
 
-当前实现到 `DEPENDENCIES_SELECTED` 为止。选择工具只保存分析范围，不代表依赖已分析；到达该状态后停止。不能直接修改运行资料，也不能用旧 `parse` 命令模拟后续状态或宣称分析已完成。
+当前实现到 `DEPENDENCY_SOURCES_READY` 为止。源码工具只保存有限片段或明确缺口，不代表复杂依赖已经分析；到达该状态后停止。不能直接修改运行资料，也不能用旧 `parse` 命令模拟后续状态或宣称分析已完成。
 
 ## 按需参考
 

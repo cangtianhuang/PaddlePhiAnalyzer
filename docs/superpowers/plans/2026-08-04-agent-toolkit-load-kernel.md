@@ -65,7 +65,8 @@ Paddle: develop@7b50774466bd4325e3e3bb77484c28fa898902ed
 - [x] 记录每项条件来自函数检查、接口定义还是人工确认；当前没有人工确认项。
 - [x] 列出 `std::ifstream`、`DeserializeFromStream`、`DenseTensor::dtype` 和 `CastKernel` 等实际依赖候选。
 - [x] 实现调用候选、相关性选择和 Agent 选择理由记录；4 类候选当前均选择跟进。
-- [ ] 对小型公共函数进行受限跟进，对复杂调用生成明确缺口。
+- [x] 对小型公共函数进行受限跟进，对复杂调用生成明确缺口。
+- [ ] 单独提取 `DeserializeFromStream` 和 GPU `CastKernel` 内部与边界值有关的条件和调用。
 - [ ] 建立与文件偏移、shape 大小、反序列化和类型转换有关的边界条件。
 
 完成条件：每个相关参数和调用都有已分析证据或具体“无法判断”原因。

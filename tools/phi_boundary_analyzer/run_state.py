@@ -40,6 +40,12 @@ from .dependency_selection import (
     load_dependency_selection,
     prepare_dependency_selection,
 )
+from .dependency_source_bundle import (
+    completed_candidate_ids,
+    followed_candidate_ids,
+    load_dependency_source_bundle,
+    prepare_dependency_source_bundle,
+)
 from .input_bundle import load_input_bundle, prepare_input_bundle
 from .profile import load_locked_header_profile
 from .source_bundle import load_source_bundle, prepare_source_bundle
@@ -103,6 +109,7 @@ class RunState(str, Enum):
     INPUT_MODEL_READY = 'INPUT_MODEL_READY'
     DEPENDENCIES_LISTED = 'DEPENDENCIES_LISTED'
     DEPENDENCIES_SELECTED = 'DEPENDENCIES_SELECTED'
+    DEPENDENCY_SOURCES_READY = 'DEPENDENCY_SOURCES_READY'
 
 
 def _now() -> str:
@@ -424,6 +431,7 @@ class RunStore:
             RunState.INPUT_MODEL_READY,
             RunState.DEPENDENCIES_LISTED,
             RunState.DEPENDENCIES_SELECTED,
+            RunState.DEPENDENCY_SOURCES_READY,
         }:
             self._audit_build_state(record, evidence_by_id)
             self._audit_source_state(record, evidence_by_id)
@@ -431,6 +439,7 @@ class RunStore:
             RunState.INPUT_MODEL_READY,
             RunState.DEPENDENCIES_LISTED,
             RunState.DEPENDENCIES_SELECTED,
+            RunState.DEPENDENCY_SOURCES_READY,
         }:
             self._audit_input_state(record, evidence_by_id)
             if record.state != RunState.INPUT_MODEL_READY or any(
@@ -438,8 +447,16 @@ class RunStore:
                 for item in record.evidence_ids
             ):
                 self._audit_dependency_state(record, evidence_by_id)
-        if record.state == RunState.DEPENDENCIES_SELECTED:
+        if record.state in {
+            RunState.DEPENDENCIES_SELECTED,
+            RunState.DEPENDENCY_SOURCES_READY,
+        }:
             self._audit_selection_state(record, evidence_by_id)
+            if record.state == RunState.DEPENDENCY_SOURCES_READY or any(
+                evidence_by_id[item].get('tool') == 'run-dependency-source-read'
+                for item in record.evidence_ids
+            ):
+                self._audit_dependency_source_state(record, evidence_by_id)
         return {
             'integrity': 'verified',
             'evidence_count': len(evidence_by_id),
@@ -604,16 +621,9 @@ class RunStore:
         )
         if evidence is None:
             raise RunStateError('DEPENDENCIES_SELECTED 缺少 selection 证据')
-        dependency_evidence_id = next(
-            (
-                item
-                for item in reversed(record.evidence_ids)
-                if evidence_by_id[item].get('tool') == 'run-dependency-list'
-            ),
-            None,
+        dependency_evidence_id = self._selection_dependency_evidence_id(
+            record, evidence_by_id
         )
-        if dependency_evidence_id is None:
-            raise RunStateError('依赖选择缺少 dependency 证据')
         data = evidence.get('data')
         assert isinstance(data, dict)
         _, _, target, paddle_root, source_bundle = self._source_context(record)
@@ -646,6 +656,143 @@ class RunStore:
         )
         if data != selection_bundle.to_dict(self.project_root):
             raise RunStateError('selection 资料与状态证据不一致')
+
+    def _audit_dependency_source_state(
+        self,
+        record: RunRecord,
+        evidence_by_id: dict[str, dict[str, Any]],
+    ) -> None:
+        (
+            target,
+            paddle_root,
+            input_bundle,
+            dependency_bundle,
+            selection_bundle,
+        ) = self._dependency_context(record)
+        followed = set(followed_candidate_ids(selection_bundle))
+        root = self._run_directory(record.run_id) / 'dependency-sources'
+        completed = set(completed_candidate_ids(root))
+        if not completed.issubset(followed):
+            raise RunStateError('依赖源码目录包含未选择的候选')
+        if (
+            record.state == RunState.DEPENDENCY_SOURCES_READY
+            and completed != followed
+        ):
+            raise RunStateError('DEPENDENCY_SOURCES_READY 缺少依赖源码资料')
+        source_evidence: list[tuple[str, dict[str, object]]] = []
+        for evidence_id in record.evidence_ids:
+            evidence = evidence_by_id[evidence_id]
+            if evidence.get('tool') != 'run-dependency-source-read':
+                continue
+            data = evidence.get('data')
+            if not isinstance(data, dict):
+                raise RunStateError('依赖源码证据 data 无效')
+            candidate_id = data.get('candidate_id')
+            if not isinstance(candidate_id, str):
+                raise RunStateError('依赖源码证据缺少候选编号')
+            source_evidence.append((candidate_id, data))
+        if {item[0] for item in source_evidence} != completed:
+            raise RunStateError('依赖源码目录与证据不一致')
+        for candidate_id, evidence_data in source_evidence:
+            directory_value = evidence_data.get('directory')
+            if not isinstance(directory_value, str):
+                raise RunStateError('依赖源码证据缺少资料目录')
+            relative = _project_relative(
+                self.project_root,
+                self.project_root / directory_value,
+                '依赖源码资料目录',
+            )
+            allowed_directories = {
+                self._run_directory(record.run_id)
+                / 'dependency-sources'
+                / candidate_id,
+                self._run_directory(record.run_id)
+                / 'dependency-source-corrections'
+                / candidate_id,
+            }
+            directory = self.project_root / relative
+            if directory not in allowed_directories:
+                raise RunStateError('依赖源码证据指向了不允许的目录')
+            bundle = load_dependency_source_bundle(
+                project_root=self.project_root,
+                directory=directory,
+                paddle_root=paddle_root,
+                target=target,
+                paddle_commit=record.paddle_commit,
+                candidate_id=candidate_id,
+                dependency_bundle=dependency_bundle,
+                selection_bundle=selection_bundle,
+                input_bundle=input_bundle,
+            )
+            if evidence_data != bundle.to_dict(self.project_root):
+                raise RunStateError('依赖源码资料与状态证据不一致')
+
+    def _dependency_context(self, record: RunRecord) -> tuple[Any, ...]:
+        _, _, target, paddle_root, source_bundle = self._source_context(record)
+        input_bundle = load_input_bundle(
+            project_root=self.project_root,
+            directory=self._run_directory(record.run_id) / 'input-model',
+            paddle_root=paddle_root,
+            target=target,
+            paddle_commit=record.paddle_commit,
+            source_bundle=source_bundle,
+        )
+        dependency_bundle = load_dependency_bundle(
+            project_root=self.project_root,
+            directory=self._run_directory(record.run_id) / 'dependencies',
+            paddle_root=paddle_root,
+            target=target,
+            paddle_commit=record.paddle_commit,
+            source_bundle=source_bundle,
+            input_bundle=input_bundle,
+        )
+        dependency_evidence_id = self._selection_dependency_evidence_id(record)
+        selection_bundle = load_dependency_selection(
+            project_root=self.project_root,
+            directory=self._run_directory(record.run_id)
+            / 'dependency-selection',
+            target=target,
+            paddle_commit=record.paddle_commit,
+            dependency_bundle=dependency_bundle,
+            dependency_evidence_id=dependency_evidence_id,
+        )
+        return (
+            target,
+            paddle_root,
+            input_bundle,
+            dependency_bundle,
+            selection_bundle,
+        )
+
+    def _selection_dependency_evidence_id(
+        self,
+        record: RunRecord,
+        evidence_by_id: dict[str, dict[str, Any]] | None = None,
+    ) -> str:
+        manifest = _read_json_object(
+            self._run_directory(record.run_id)
+            / 'dependency-selection'
+            / 'selection-manifest.json',
+            'selection manifest',
+        )
+        evidence_id = _validate_sha256(
+            manifest.get('dependency_evidence_id'),
+            'dependency_evidence_id',
+        )
+        if evidence_id not in record.evidence_ids:
+            raise RunStateError('依赖选择引用了当前运行之外的证据')
+        if evidence_by_id is None:
+            evidence = _read_json_object(
+                self._run_directory(record.run_id)
+                / 'evidence'
+                / f'{evidence_id}.json',
+                'dependency 证据',
+            )
+        else:
+            evidence = evidence_by_id[evidence_id]
+        if evidence.get('tool') != 'run-dependency-list':
+            raise RunStateError('依赖选择引用的不是 dependency 证据')
+        return evidence_id
 
     def _source_context(
         self, record: RunRecord
@@ -823,6 +970,7 @@ class RunStore:
                     RunState.INPUT_MODEL_READY,
                     RunState.DEPENDENCIES_LISTED,
                     RunState.DEPENDENCIES_SELECTED,
+                    RunState.DEPENDENCY_SOURCES_READY,
                 }
                 else RunState.TARGET_VERIFIED
             )
@@ -836,6 +984,7 @@ class RunStore:
                 RunState.INPUT_MODEL_READY,
                 RunState.DEPENDENCIES_LISTED,
                 RunState.DEPENDENCIES_SELECTED,
+                RunState.DEPENDENCY_SOURCES_READY,
             } or to_state != (
                 current_state
                 if current_state
@@ -844,6 +993,7 @@ class RunStore:
                     RunState.INPUT_MODEL_READY,
                     RunState.DEPENDENCIES_LISTED,
                     RunState.DEPENDENCIES_SELECTED,
+                    RunState.DEPENDENCY_SOURCES_READY,
                 }
                 else RunState.BUILD_READY
             ):
@@ -855,6 +1005,7 @@ class RunStore:
                 RunState.INPUT_MODEL_READY,
                 RunState.DEPENDENCIES_LISTED,
                 RunState.DEPENDENCIES_SELECTED,
+                RunState.DEPENDENCY_SOURCES_READY,
             } or to_state != (
                 current_state
                 if current_state
@@ -862,6 +1013,7 @@ class RunStore:
                     RunState.INPUT_MODEL_READY,
                     RunState.DEPENDENCIES_LISTED,
                     RunState.DEPENDENCIES_SELECTED,
+                    RunState.DEPENDENCY_SOURCES_READY,
                 }
                 else RunState.SOURCE_READY
             ):
@@ -872,12 +1024,14 @@ class RunStore:
                 RunState.INPUT_MODEL_READY,
                 RunState.DEPENDENCIES_LISTED,
                 RunState.DEPENDENCIES_SELECTED,
+                RunState.DEPENDENCY_SOURCES_READY,
             } or to_state != (
                 current_state
                 if current_state
                 in {
                     RunState.DEPENDENCIES_LISTED,
                     RunState.DEPENDENCIES_SELECTED,
+                    RunState.DEPENDENCY_SOURCES_READY,
                 }
                 else RunState.INPUT_MODEL_READY
             ):
@@ -893,19 +1047,37 @@ class RunStore:
                 RunState.DEPENDENCIES_SELECTED: {
                     RunState.DEPENDENCIES_SELECTED
                 },
+                RunState.DEPENDENCY_SOURCES_READY: {
+                    RunState.DEPENDENCY_SOURCES_READY
+                },
             }
             if to_state not in allowed.get(current_state, set()):
                 raise RunStateError('事件包含不允许的 dependency 状态转换')
         elif tool == 'run-dependency-select':
-            if (
-                current_state
-                not in {
-                    RunState.DEPENDENCIES_LISTED,
+            if current_state not in {
+                RunState.DEPENDENCIES_LISTED,
+                RunState.DEPENDENCIES_SELECTED,
+                RunState.DEPENDENCY_SOURCES_READY,
+            } or to_state not in (
+                {RunState.DEPENDENCY_SOURCES_READY}
+                if current_state == RunState.DEPENDENCY_SOURCES_READY
+                else {
                     RunState.DEPENDENCIES_SELECTED,
+                    RunState.DEPENDENCY_SOURCES_READY,
                 }
-                or to_state != RunState.DEPENDENCIES_SELECTED
             ):
                 raise RunStateError('事件包含不允许的 selection 状态转换')
+        elif tool == 'run-dependency-source-read':
+            if current_state not in {
+                RunState.DEPENDENCIES_SELECTED,
+                RunState.DEPENDENCY_SOURCES_READY,
+            } or to_state not in {
+                current_state,
+                RunState.DEPENDENCY_SOURCES_READY,
+            }:
+                raise RunStateError(
+                    '事件包含不允许的 dependency source 状态转换'
+                )
         else:
             raise RunStateError('事件包含当前状态机不允许的工具')
         return to_state
@@ -1163,6 +1335,7 @@ class RunStore:
                 RunState.INPUT_MODEL_READY,
                 RunState.DEPENDENCIES_LISTED,
                 RunState.DEPENDENCIES_SELECTED,
+                RunState.DEPENDENCY_SOURCES_READY,
             }:
                 raise RunStateError(
                     f'当前状态不能检查目标：{record.state.value}'
@@ -1230,6 +1403,7 @@ class RunStore:
                 RunState.INPUT_MODEL_READY,
                 RunState.DEPENDENCIES_LISTED,
                 RunState.DEPENDENCIES_SELECTED,
+                RunState.DEPENDENCY_SOURCES_READY,
             }:
                 raise RunStateError(
                     f'当前状态不能准备编译信息：{record.state.value}'
@@ -1263,6 +1437,7 @@ class RunStore:
                     RunState.INPUT_MODEL_READY,
                     RunState.DEPENDENCIES_LISTED,
                     RunState.DEPENDENCIES_SELECTED,
+                    RunState.DEPENDENCY_SOURCES_READY,
                 }
                 else RunState.BUILD_READY
             )
@@ -1305,6 +1480,7 @@ class RunStore:
                 RunState.INPUT_MODEL_READY,
                 RunState.DEPENDENCIES_LISTED,
                 RunState.DEPENDENCIES_SELECTED,
+                RunState.DEPENDENCY_SOURCES_READY,
             }:
                 raise RunStateError(
                     f'当前状态不能读取入口源码：{record.state.value}'
@@ -1344,6 +1520,7 @@ class RunStore:
                     RunState.INPUT_MODEL_READY,
                     RunState.DEPENDENCIES_LISTED,
                     RunState.DEPENDENCIES_SELECTED,
+                    RunState.DEPENDENCY_SOURCES_READY,
                 }
                 else RunState.SOURCE_READY
             )
@@ -1385,6 +1562,7 @@ class RunStore:
                 RunState.INPUT_MODEL_READY,
                 RunState.DEPENDENCIES_LISTED,
                 RunState.DEPENDENCIES_SELECTED,
+                RunState.DEPENDENCY_SOURCES_READY,
             }:
                 raise RunStateError(
                     f'当前状态不能描述输入：{record.state.value}'
@@ -1406,6 +1584,7 @@ class RunStore:
                 in {
                     RunState.DEPENDENCIES_LISTED,
                     RunState.DEPENDENCIES_SELECTED,
+                    RunState.DEPENDENCY_SOURCES_READY,
                 }
                 else RunState.INPUT_MODEL_READY
             )
@@ -1432,6 +1611,7 @@ class RunStore:
                 RunState.INPUT_MODEL_READY,
                 RunState.DEPENDENCIES_LISTED,
                 RunState.DEPENDENCIES_SELECTED,
+                RunState.DEPENDENCY_SOURCES_READY,
             }:
                 raise RunStateError(
                     f'当前状态不能列出依赖：{record.state.value}'
@@ -1457,8 +1637,12 @@ class RunStore:
                 input_bundle=input_bundle,
             )
             next_state = (
-                RunState.DEPENDENCIES_SELECTED
-                if record.state == RunState.DEPENDENCIES_SELECTED
+                record.state
+                if record.state
+                in {
+                    RunState.DEPENDENCIES_SELECTED,
+                    RunState.DEPENDENCY_SOURCES_READY,
+                }
                 else RunState.DEPENDENCIES_LISTED
             )
             result = ToolResult(
@@ -1487,6 +1671,7 @@ class RunStore:
             if record.state not in {
                 RunState.DEPENDENCIES_LISTED,
                 RunState.DEPENDENCIES_SELECTED,
+                RunState.DEPENDENCY_SOURCES_READY,
             }:
                 raise RunStateError(
                     f'当前状态不能提交依赖选择：{record.state.value}'
@@ -1524,9 +1709,18 @@ class RunStore:
                 source_bundle=source_bundle,
                 input_bundle=input_bundle,
             )
-            dependency_evidence_id = self._latest_evidence_id(
-                record,
-                tool='run-dependency-list',
+            selection_manifest = (
+                self._run_directory(run_id)
+                / 'dependency-selection'
+                / 'selection-manifest.json'
+            )
+            dependency_evidence_id = (
+                self._selection_dependency_evidence_id(record)
+                if selection_manifest.is_file()
+                else self._latest_evidence_id(
+                    record,
+                    tool='run-dependency-list',
+                )
             )
             bundle = prepare_dependency_selection(
                 project_root=self.project_root,
@@ -1537,6 +1731,12 @@ class RunStore:
                 dependency_bundle=dependency_bundle,
                 dependency_evidence_id=dependency_evidence_id,
             )
+            next_state = (
+                RunState.DEPENDENCY_SOURCES_READY
+                if record.state == RunState.DEPENDENCY_SOURCES_READY
+                or bundle.follow_count == 0
+                else RunState.DEPENDENCIES_SELECTED
+            )
             result = ToolResult(
                 tool='run-dependency-select',
                 run_id=record.run_id,
@@ -1544,14 +1744,72 @@ class RunStore:
                 paddle_commit=record.paddle_commit,
                 status='ok',
                 data=bundle.to_dict(self.project_root),
-                next_allowed_tools=self._next_tools(
-                    RunState.DEPENDENCIES_SELECTED
-                ),
+                next_allowed_tools=self._next_tools(next_state),
             )
             return self._record_result(
                 record=record,
                 result=result,
-                next_state=RunState.DEPENDENCIES_SELECTED,
+                next_state=next_state,
+            )
+
+    def read_dependency_source(
+        self,
+        run_id: str,
+        candidate_id: str,
+    ) -> ToolResult:
+        with self._lock(run_id):
+            record = self._load_unlocked(run_id)
+            self._audit_unlocked(record)
+            if record.state not in {
+                RunState.DEPENDENCIES_SELECTED,
+                RunState.DEPENDENCY_SOURCES_READY,
+            }:
+                raise RunStateError(
+                    f'当前状态不能读取依赖源码：{record.state.value}'
+                )
+            _validate_id(candidate_id, 'candidate_id')
+            (
+                target,
+                paddle_root,
+                input_bundle,
+                dependency_bundle,
+                selection_bundle,
+            ) = self._dependency_context(record)
+            bundle = prepare_dependency_source_bundle(
+                project_root=self.project_root,
+                run_directory=self._run_directory(run_id),
+                paddle_root=paddle_root,
+                target=target,
+                paddle_commit=record.paddle_commit,
+                candidate_id=candidate_id,
+                dependency_bundle=dependency_bundle,
+                selection_bundle=selection_bundle,
+                input_bundle=input_bundle,
+            )
+            followed = set(followed_candidate_ids(selection_bundle))
+            completed = set(
+                completed_candidate_ids(
+                    self._run_directory(run_id) / 'dependency-sources'
+                )
+            )
+            next_state = (
+                RunState.DEPENDENCY_SOURCES_READY
+                if completed == followed
+                else RunState.DEPENDENCIES_SELECTED
+            )
+            result = ToolResult(
+                tool='run-dependency-source-read',
+                run_id=record.run_id,
+                target_id=record.target_id,
+                paddle_commit=record.paddle_commit,
+                status='ok',
+                data=bundle.to_dict(self.project_root),
+                next_allowed_tools=self._next_tools(next_state),
+            )
+            return self._record_result(
+                record=record,
+                result=result,
+                next_state=next_state,
             )
 
     def _latest_evidence_id(self, record: RunRecord, *, tool: str) -> str:
@@ -1663,6 +1921,17 @@ class RunStore:
                 'run-input-describe',
                 'run-dependency-list',
                 'run-dependency-select',
+                'run-dependency-source-read',
+            )
+        if state == RunState.DEPENDENCY_SOURCES_READY:
+            return (
+                'run-target-check',
+                'run-build-prepare',
+                'run-source-read',
+                'run-input-describe',
+                'run-dependency-list',
+                'run-dependency-select',
+                'run-dependency-source-read',
             )
         return ()
 

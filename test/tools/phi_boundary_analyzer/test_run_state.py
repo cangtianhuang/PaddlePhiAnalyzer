@@ -722,13 +722,13 @@ def test_input_and_dependency_tools_are_guarded_and_idempotent(tmp_path):
     assert first_selection.to_dict() == second_selection.to_dict()
     assert first_selection.data['decision_count'] == 0
     assert store.prepare_build(created.run_id).next_allowed_tools[-1] == (
-        'run-dependency-select'
+        'run-dependency-source-read'
     )
     assert store.read_source(created.run_id).next_allowed_tools[-1] == (
-        'run-dependency-select'
+        'run-dependency-source-read'
     )
     status = store.status(created.run_id)
-    assert status.data['state'] == 'DEPENDENCIES_SELECTED'
+    assert status.data['state'] == 'DEPENDENCY_SOURCES_READY'
     assert status.data['integrity'] == 'verified'
     assert status.data['evidence_count'] == 9
 
