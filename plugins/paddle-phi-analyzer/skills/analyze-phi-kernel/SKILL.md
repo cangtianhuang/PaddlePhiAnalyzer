@@ -22,11 +22,12 @@ description: 使用 PaddlePhiAnalyzer 的运行状态工具和不可变证据，
 11. 到达 `MODEL_CALL_MODELS_READY` 后调用一次 `run-boundary-compose`。统一资料中的缺口必须全部保留。
 12. 到达 `IR_READY` 后调用一次 `run-boundary-condition-build`。只接受工具从固定 AST 恢复的参数对应；不要根据函数名自行补全歧义或缺失模型。
 13. 到达 `BOUNDARY_CONDITIONS_READY` 后调用一次 `run-path-check`。只解释资料中的路径、条件和缺口；不能把单条 `outcome=rejected` 路径说成整个目标已通过。
-14. 把工具 JSON 作为状态和证据来源，不能根据退出文字或源码阅读自行判断成功。
-15. 遇到 `status=error` 时停止，解释诊断但不绕过门禁。
-16. 最终报告必须保留所有尚未解决的相关路径。除非人工显式修改仓库目标，否则不开始其他 Kernel，也不更新 Paddle。
+14. 到达 `PATHS_CHECKED` 后调用一次 `run-classify`。只能解释分类工具给出的整体结果和逐路径结果，不能自行删除缺口或改写分类。
+15. 把工具 JSON 作为状态和证据来源，不能根据退出文字或源码阅读自行判断成功。
+16. 遇到 `status=error` 时停止，解释诊断但不绕过门禁。
+17. 最终报告必须保留所有尚未解决的相关路径。除非人工显式修改仓库目标，否则不开始其他 Kernel，也不更新 Paddle。
 
-当前实现到 `PATHS_CHECKED` 为止。路径资料使用 `load-kernel-v1` 规则列出 7 条主要场景，保留上游缺口和每条路径的阻塞原因，但不提供安全分类。到达该状态后停止。不能直接修改运行资料，也不能用旧 `parse` 命令模拟后续状态或宣称分析已完成。
+当前实现到 `CLASSIFIED` 为止。路径资料使用 `load-kernel-v1` 规则列出 7 条主要场景；分类资料使用 `path-classification-v1` 综合全部路径。当前固定运行的整体结果是 `UNKNOWN`：2 条路径为 `CLEAN_REJECT`，另外 5 条仍为 `UNKNOWN`。47 个原始缺口被归并为 7 类，表示资料未确认，不表示发现 47 个问题。到达该状态后停止；统一报告工具尚未开放。不能直接修改运行资料，也不能用旧 `parse` 命令模拟报告或宣称分析已完成。
 
 ## 按需参考
 

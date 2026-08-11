@@ -39,7 +39,8 @@
         "MODEL_CALL_MODELS_READY",
         "IR_READY",
         "BOUNDARY_CONDITIONS_READY",
-        "PATHS_CHECKED"
+        "PATHS_CHECKED",
+        "CLASSIFIED"
       ]
     },
     "source_lock": {

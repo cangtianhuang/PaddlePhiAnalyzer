@@ -64,9 +64,9 @@ clone: 浅 clone，工作树干净
 
 ```text
 run_id: load-gpu-float-20260804T085124Z-73bfc151
-state: PATHS_CHECKED
+state: CLASSIFIED
 integrity: verified
-tool_version: 0.1.15
+tool_version: 0.1.16
 build evidence: d4a02595b237c108ed7935e9f0bd2d363371e0ce47184e8e0c1d24d1ce7c9f34
 source evidence: 0c503ef4be771bce1044ceef464951bf65d66610c67be9a9521871ddf13bee90
 input evidence: 2492ff3cc717e7ebe415c22c45df081054eb435777897e888a8df06661142a8e
@@ -101,6 +101,7 @@ model call model evidence:
 boundary evidence: 70a72db01d37aa585e213927c7520f5d2ef11eeb408442cd541a9bdaf8be1dbc
 boundary condition evidence: 37c2777f7e11d65b339672e364c18939022a9d2ad487db797adee57a164d6420
 path evidence: f9c9242c2ccd4c56dc43b28d946108d84aca410f19cd671efee2b470704e4c69
+classification evidence: 45dda3f6566b18542006b7a2881cb1073803e5b77f5bd5be8749957a1788fec5
 ```
 
 ## 4. 已有基础
@@ -113,7 +114,7 @@ path evidence: f9c9242c2ccd4c56dc43b28d946108d84aca410f19cd671efee2b470704e4c69
 - 检查 grid/block 为 0 和相关整数变小问题。
 - 无法理解的相关源码会得到“无法判断”，不会被当作通过。
 
-当前真实 Paddle 已有可恢复运行、版本、目标、注册检查、同版本编译资料、入口 AST、输入描述、依赖候选、范围选择、统一边界资料、边界条件和路径资料。`run-status` 会复核这些资料、证据和事件链。输入工具不会把缺失条件补成合法输入；范围选择要求每个候选都有决定和理由，但不会把选择当作依赖分析结论。分类和统一报告的闭环仍只在小型 fixture 中验证。
+当前真实 Paddle 已有可恢复运行、版本、目标、注册检查、同版本编译资料、入口 AST、输入描述、依赖候选、范围选择、统一边界资料、边界条件、路径和分类资料。`run-status` 会复核这些资料、证据和事件链。输入工具不会把缺失条件补成合法输入；范围选择要求每个候选都有决定和理由，但不会把选择当作依赖分析结论。正式分类已经通过真实目标验收；统一报告仍只在小型 fixture 中形成过闭环。
 
 外部 Agent 入口、项目内 Plugin、`analyze-phi-kernel` Skill、运行发现/创建/状态查询和目标门禁已经建立。项目内没有 Agent 实现。
 
@@ -125,8 +126,8 @@ path evidence: f9c9242c2ccd4c56dc43b28d946108d84aca410f19cd671efee2b470704e4c69
 - 分析专用 CUDA 12.8 头文件校验通过。
 - 当前镜像原本缺少 profile 指定的 `/usr/bin/clang++-20`；已从 Ubuntu 仓库安装 Clang 20.1.2 及其运行库。安装未改动 NVIDIA/CUDA 包，CUDA 软链接仍为 13.2，驱动仍为 580.126.09。
 - 已增加 `scripts/bootstrap-analysis-environment.sh`，固定安装 Clang、`protoc` 和项目 `.venv`，并在安装前后保护 CUDA 与驱动状态。
-- 分析器 174 项测试通过，Ruff、格式和 Python 语法检查通过。
-- Skill、Plugin、19 个 JSON Schema 和真实运行记录校验通过。
+- 分析器 180 项测试通过，Ruff、格式和 Python 语法检查通过。
+- Skill、Plugin、20 个 JSON Schema、真实运行记录和分类清单校验通过。
 - 真实 `target-check` 返回 `ready`，稳定编号为
   `load/GPU/ALL_LAYOUT/float/paddle/phi/kernels/gpu/load_kernel.cu:17`。
 - 真实 `run-source-read` 返回 `ok`，记录 1107 个 AST 节点和 15 行 Clang 诊断；重复执行得到相同证据编号。
@@ -144,14 +145,15 @@ path evidence: f9c9242c2ccd4c56dc43b28d946108d84aca410f19cd671efee2b470704e4c69
 - `run-boundary-compose` 已把入口、4 个首轮依赖和 7 个模型调用连接成统一资料，共 12 个范围节点、11 条调用连接和 160 个步骤。调用实参与被调参数尚未逐项对应，连同输入、源码、解析和未展开调用问题，共保留 45 个缺口。当前事件和证据均为 55 条，完整性为 `verified`；资料没有分类字段。
 - `run-boundary-condition-build` 使用已有固定 AST 检查 11 条调用连接和 23 个调用位置。`DeserializeFromStream`、`dtype`、`CastKernel`、`TensorFromStream` 和 `Copy` 已完整对应；标准库构造、`read`、`resize`、`CastCUDAKernel` 和 `IsSharedWith` 只恢复到实参；`Convert` 保留同一宏位置的两种不同实参。工具记录 17 条条件，其中 11 条已确认、6 条未确认；5 个旧参数缺口已解决，当前剩余 46 个缺口。事件和证据均为 56 条，完整性为 `verified`，分类仍为空。
 - `run-path-check` 使用明确限定的 `load-kernel-v1` 规则列出 7 条主要路径，Z3 确认这些场景的条件均可同时成立。空输出和非法负偏移两条路径在入口提前拒绝；文件打开失败路径缺少完整检查条件；其余 4 条读取路径因文件长度、大小范围、调用模型或 GPU 转换缺口而无法判断。46 个上游缺口原样保留，并新增 1 个路径规则输入缺口。重复执行得到相同证据编号；当前事件和证据均为 57 条，完整性为 `verified`，分类仍为空。
+- `run-classify` 使用 `path-classification-v1` 综合全部路径。2 条入口拒绝路径得到 `CLEAN_REJECT`，另外 5 条仍为 `UNKNOWN`，所以整体结果为 `UNKNOWN`。全部 47 个原始缺口继续保留，并归并为 7 类：源码模型 25 项、调用参数对应 6 项、关键边界限制 6 项、入口参数限制 3 项、按计划停止展开 3 项、外部实现 3 项、路径规则输入 1 项。这些数字表示待确认资料，不是发现了 47 个问题。重复执行得到相同证据编号；当前事件和证据均为 58 条，完整性为 `verified`。
 
 ## 6. 仍需解决的问题
 
 1. 文件打开方式已记录，但文件打开失败检查没有完整进入边界条件资料；文件实际长度是否覆盖元数据、偏移和 Tensor 数据也未确认。
 2. 11 条调用连接中 5 条已完整对应；其余连接缺少函数模型或存在宏位置歧义，不能假定参数已完全对应。
-3. 文件偏移、shape、字节数、输出和类型转换条件已接入 7 条路径，但乘法范围、shape 合法范围、文件边界和底层 GPU 转换仍未确认，尚未执行分类规则。
+3. 文件偏移、shape、字节数、输出和类型转换条件已接入 7 条路径，但乘法范围、shape 合法范围、文件边界和底层 GPU 转换仍未确认，因此正式分类为“无法判断”。
 4. 模型仍有不支持的语法节点，当前必须保留为“无法判断”。
-5. 分类和执行结果是分散 JSON，没有统一报告和证据引用校验。
+5. 路径和分类已有同源 JSON 与哈希绑定，但还没有统一报告和报告级证据引用校验。
 6. 当前测试仍主要验证独立组件和 fixture，不是实际 Paddle 完整分析测试。
 
 这些缺口都必须在报告中显示为“无法判断”，不能降低为通过。
@@ -160,9 +162,9 @@ path evidence: f9c9242c2ccd4c56dc43b28d946108d84aca410f19cd671efee2b470704e4c69
 
 - 当前开发对象是 PaddlePhiAnalyzer 的通用工具、状态机和证据格式，不是修改或专项研究 Paddle PHI 实现。
 - `load-gpu-float` 是唯一验收目标；`DeserializeFromStream`、`DenseTensor::dtype` 和 `CastKernel` 都只是该目标调用图中的依赖节点。
-- 正式运行已到达 `PATHS_CHECKED`，表示 7 条主要路径已经生成并保留全部未确认项，不表示分类或报告已经完成。
+- 正式运行已到达 `CLASSIFIED`。整体结果是 `UNKNOWN`；2 条路径提前拒绝不能覆盖另外 5 条未知路径，也不表示报告已经完成。
 - `run-model-call-source-read` 一次只接受一个 `follow` 候选，保存查找路径、原文件哈希、源码片段和缺口。`read` 和 `resize` 被记录为外部边界；`Convert`、`TensorFromStream`、`CastCUDAKernel`、`Copy` 保存了受限定义，`IsSharedWith` 只保存到声明。
-- 下一项应让分类工具读取当前路径资料，优先得到 `UNKNOWN`，同时保留两条入口拒绝路径；不能跟进模型中新列出的调用，也不能默认递归展开。
+- 下一项应从分类资料生成同源的 `report.json` 和通俗 `report.md`，再校验其中的 commit、目标、源码位置和证据编号；不能跟进模型中新列出的调用，也不能默认递归展开。
 - `CastKernel` 被保留是因为它是 `LoadKernel` 的直接条件调用，并以同一个 `out` 读写转换结果，可用于验收后端定位和对象关系提取。`CastCUDAKernel` 已由新工具生成候选、选择跟进并固定源码；函数模型也已尝试建立，但固定解析失败，当前保留 2 个明确缺口，不能手工补成已完成结论。
 
 ## 7. 调整后的开发阶段
@@ -185,7 +187,7 @@ path evidence: f9c9242c2ccd4c56dc43b28d946108d84aca410f19cd671efee2b470704e4c69
 
 ### 阶段 E：规则与统一报告
 
-统一边界资料、边界条件和 7 条主要路径已经生成并绑定全部上游证据。下一步让规则和分类工具读取路径资料；因为仍有 47 个缺口，当前预期分类应为 `UNKNOWN`，同时保留两条入口拒绝路径。分类完成后再生成同源的 `report.json` 和 `report.md`，并验证所有结论引用同一 commit、目标和运行的证据。
+统一边界资料、边界条件、7 条主要路径和正式分类已经生成并绑定全部上游证据。当前整体结果为 `UNKNOWN`，同时保留 2 条入口拒绝路径、5 条未知路径和全部 47 个原始缺口。阶段 E 下一步生成同源的 `report.json` 和 `report.md`，并验证所有结论引用同一 commit、目标和运行的证据。
 
 ### 阶段 F：外部 Agent 接入稳定化
 

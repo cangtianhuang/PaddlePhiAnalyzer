@@ -45,6 +45,8 @@ implementation: paddle/phi/kernels/impl/load_kernel_impl.h
 
 `run-path-check` 使用 `load-kernel-v1` 列出 7 条主要场景。空输出和非法负偏移两条路径在入口提前拒绝；文件打开失败缺少完整条件记录；完整记录读取和带 shape 读取各分为转换与不转换两条路径，均受文件长度、大小计算、调用模型或 GPU 转换缺口阻塞。全部 46 个上游缺口被保留，并新增 1 个路径规则输入缺口。该资料仍没有安全分类。
 
+`run-classify` 使用 `path-classification-v1` 综合这 7 条路径。两条入口拒绝路径分别得到 `CLEAN_REJECT`，另外 5 条得到 `UNKNOWN`，所以整体结果是 `UNKNOWN`。分类资料原样保留 47 个缺口，并归并为源码模型、调用参数对应、关键边界限制、入口参数限制、停止继续展开、外部实现和路径规则输入 7 类。分类没有发现确定问题，也没有资格产生 `SUPPORTED_STATIC`。
+
 ## 安全边界
 
 - Paddle clone 保持只读。

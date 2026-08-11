@@ -402,6 +402,18 @@ def build_parser() -> argparse.ArgumentParser:
         default=Path('.'),
         help='分析器项目根目录',
     )
+    run_classify_parser = subparsers.add_parser(
+        'run-classify',
+        help='根据路径资料生成分类结果',
+        description='保留逐条路径和全部缺口，生成当前证据允许的总体分类',
+    )
+    run_classify_parser.add_argument('--run-id', required=True)
+    run_classify_parser.add_argument(
+        '--project-root',
+        type=Path,
+        default=Path('.'),
+        help='分析器项目根目录',
+    )
     return parser
 
 
@@ -580,6 +592,12 @@ def _run_boundary_condition_build(args: argparse.Namespace) -> int:
 
 def _run_path_check(args: argparse.Namespace) -> int:
     result = RunStore(args.project_root).check_paths(args.run_id)
+    print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
+    return 0
+
+
+def _run_classify(args: argparse.Namespace) -> int:
+    result = RunStore(args.project_root).classify_paths(args.run_id)
     print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
     return 0
 
@@ -768,6 +786,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _run_boundary_condition_build(args)
         if args.command == 'run-path-check':
             return _run_path_check(args)
+        if args.command == 'run-classify':
+            return _run_classify(args)
     except (
         AstParseError,
         ParseRecipeError,

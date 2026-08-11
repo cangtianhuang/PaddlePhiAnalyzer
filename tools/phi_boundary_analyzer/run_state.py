@@ -41,6 +41,10 @@ from .boundary_condition_bundle import (
     prepare_boundary_condition_bundle,
 )
 from .build_bundle import load_build_bundle, prepare_build_bundle
+from .classification_bundle import (
+    load_classification_bundle,
+    prepare_classification_bundle,
+)
 from .dependency_bundle import (
     load_dependency_bundle,
     prepare_dependency_bundle,
@@ -155,6 +159,7 @@ class RunState(str, Enum):
     IR_READY = 'IR_READY'
     BOUNDARY_CONDITIONS_READY = 'BOUNDARY_CONDITIONS_READY'
     PATHS_CHECKED = 'PATHS_CHECKED'
+    CLASSIFIED = 'CLASSIFIED'
 
 
 def _now() -> str:
@@ -485,6 +490,7 @@ class RunStore:
             RunState.IR_READY,
             RunState.BOUNDARY_CONDITIONS_READY,
             RunState.PATHS_CHECKED,
+            RunState.CLASSIFIED,
         }:
             self._audit_build_state(record, evidence_by_id)
             self._audit_source_state(record, evidence_by_id)
@@ -501,6 +507,7 @@ class RunStore:
             RunState.IR_READY,
             RunState.BOUNDARY_CONDITIONS_READY,
             RunState.PATHS_CHECKED,
+            RunState.CLASSIFIED,
         }:
             self._audit_input_state(record, evidence_by_id)
             if record.state != RunState.INPUT_MODEL_READY or any(
@@ -519,6 +526,7 @@ class RunStore:
             RunState.IR_READY,
             RunState.BOUNDARY_CONDITIONS_READY,
             RunState.PATHS_CHECKED,
+            RunState.CLASSIFIED,
         }:
             self._audit_selection_state(record, evidence_by_id)
             if record.state in {
@@ -531,6 +539,7 @@ class RunStore:
                 RunState.IR_READY,
                 RunState.BOUNDARY_CONDITIONS_READY,
                 RunState.PATHS_CHECKED,
+                RunState.CLASSIFIED,
             } or any(
                 evidence_by_id[item].get('tool') == 'run-dependency-source-read'
                 for item in record.evidence_ids
@@ -545,6 +554,7 @@ class RunStore:
             RunState.IR_READY,
             RunState.BOUNDARY_CONDITIONS_READY,
             RunState.PATHS_CHECKED,
+            RunState.CLASSIFIED,
         } or any(
             evidence_by_id[item].get('tool') == 'run-dependency-model'
             for item in record.evidence_ids
@@ -558,6 +568,7 @@ class RunStore:
             RunState.IR_READY,
             RunState.BOUNDARY_CONDITIONS_READY,
             RunState.PATHS_CHECKED,
+            RunState.CLASSIFIED,
         } or any(
             evidence_by_id[item].get('tool') == 'run-model-call-list'
             for item in record.evidence_ids
@@ -570,6 +581,7 @@ class RunStore:
             RunState.IR_READY,
             RunState.BOUNDARY_CONDITIONS_READY,
             RunState.PATHS_CHECKED,
+            RunState.CLASSIFIED,
         } or any(
             evidence_by_id[item].get('tool') == 'run-model-call-select'
             for item in record.evidence_ids
@@ -582,6 +594,7 @@ class RunStore:
             RunState.IR_READY,
             RunState.BOUNDARY_CONDITIONS_READY,
             RunState.PATHS_CHECKED,
+            RunState.CLASSIFIED,
         } or any(
             evidence_by_id[item].get('tool') == 'run-model-call-source-read'
             for item in record.evidence_ids
@@ -592,6 +605,7 @@ class RunStore:
             RunState.IR_READY,
             RunState.BOUNDARY_CONDITIONS_READY,
             RunState.PATHS_CHECKED,
+            RunState.CLASSIFIED,
         } or any(
             evidence_by_id[item].get('tool') == 'run-model-call-model'
             for item in record.evidence_ids
@@ -601,6 +615,7 @@ class RunStore:
             RunState.IR_READY,
             RunState.BOUNDARY_CONDITIONS_READY,
             RunState.PATHS_CHECKED,
+            RunState.CLASSIFIED,
         } or any(
             evidence_by_id[item].get('tool') == 'run-boundary-compose'
             for item in record.evidence_ids
@@ -609,16 +624,25 @@ class RunStore:
         if record.state in {
             RunState.BOUNDARY_CONDITIONS_READY,
             RunState.PATHS_CHECKED,
+            RunState.CLASSIFIED,
         } or any(
             evidence_by_id[item].get('tool') == 'run-boundary-condition-build'
             for item in record.evidence_ids
         ):
             self._audit_boundary_condition_state(record, evidence_by_id)
-        if record.state == RunState.PATHS_CHECKED or any(
+        if record.state in {
+            RunState.PATHS_CHECKED,
+            RunState.CLASSIFIED,
+        } or any(
             evidence_by_id[item].get('tool') == 'run-path-check'
             for item in record.evidence_ids
         ):
             self._audit_path_state(record, evidence_by_id)
+        if record.state == RunState.CLASSIFIED or any(
+            evidence_by_id[item].get('tool') == 'run-classify'
+            for item in record.evidence_ids
+        ):
+            self._audit_classification_state(record, evidence_by_id)
         return {
             'integrity': 'verified',
             'evidence_count': len(evidence_by_id),
@@ -848,6 +872,7 @@ class RunStore:
                 RunState.IR_READY,
                 RunState.BOUNDARY_CONDITIONS_READY,
                 RunState.PATHS_CHECKED,
+                RunState.CLASSIFIED,
             }
             and completed != followed
         ):
@@ -931,6 +956,7 @@ class RunStore:
                 RunState.IR_READY,
                 RunState.BOUNDARY_CONDITIONS_READY,
                 RunState.PATHS_CHECKED,
+                RunState.CLASSIFIED,
             }
             and completed != followed
         ):
@@ -1176,6 +1202,7 @@ class RunStore:
                 RunState.IR_READY,
                 RunState.BOUNDARY_CONDITIONS_READY,
                 RunState.PATHS_CHECKED,
+                RunState.CLASSIFIED,
             }
             and completed != followed
         ):
@@ -1246,6 +1273,7 @@ class RunStore:
                 RunState.IR_READY,
                 RunState.BOUNDARY_CONDITIONS_READY,
                 RunState.PATHS_CHECKED,
+                RunState.CLASSIFIED,
             }
             and completed != followed
         ):
@@ -1513,6 +1541,15 @@ class RunStore:
         data = evidence.get('data') if isinstance(evidence, dict) else None
         if not isinstance(data, dict):
             raise RunStateError('PATHS_CHECKED 缺少路径证据')
+        _, bundle = self._path_context(record, evidence_by_id)
+        if data != bundle.to_dict(self.project_root):
+            raise RunStateError('路径资料与状态证据不一致')
+
+    def _path_context(
+        self,
+        record: RunRecord,
+        evidence_by_id: dict[str, dict[str, Any]] | None = None,
+    ) -> tuple[AnalysisTarget, Any]:
         target, boundary_conditions = self._boundary_condition_context(
             record, evidence_by_id
         )
@@ -1528,8 +1565,33 @@ class RunStore:
             boundary_condition_bundle=boundary_conditions,
             boundary_condition_evidence_id=boundary_condition_evidence_id,
         )
+        return target, bundle
+
+    def _audit_classification_state(
+        self,
+        record: RunRecord,
+        evidence_by_id: dict[str, dict[str, Any]],
+    ) -> None:
+        evidence_id = self._latest_evidence_id(record, tool='run-classify')
+        evidence = evidence_by_id.get(evidence_id)
+        data = evidence.get('data') if isinstance(evidence, dict) else None
+        if not isinstance(data, dict):
+            raise RunStateError('CLASSIFIED 缺少分类证据')
+        target, paths = self._path_context(record, evidence_by_id)
+        path_evidence_id = self._latest_evidence_id(
+            record, tool='run-path-check'
+        )
+        bundle = load_classification_bundle(
+            project_root=self.project_root,
+            directory=self._run_directory(record.run_id) / 'classification',
+            run_directory=self._run_directory(record.run_id),
+            target=target,
+            paddle_commit=record.paddle_commit,
+            path_bundle=paths,
+            path_evidence_id=path_evidence_id,
+        )
         if data != bundle.to_dict(self.project_root):
-            raise RunStateError('路径资料与状态证据不一致')
+            raise RunStateError('分类资料与状态证据不一致')
 
     def _dependency_context(self, record: RunRecord) -> tuple[Any, ...]:
         _, _, target, paddle_root, source_bundle = self._source_context(record)
@@ -1984,6 +2046,12 @@ class RunStore:
                 or to_state != RunState.PATHS_CHECKED
             ):
                 raise RunStateError('事件包含不允许的 path 状态转换')
+        elif tool == 'run-classify':
+            if (
+                current_state != RunState.PATHS_CHECKED
+                or to_state != RunState.CLASSIFIED
+            ):
+                raise RunStateError('事件包含不允许的 classification 状态转换')
         else:
             raise RunStateError('事件包含当前状态机不允许的工具')
         return to_state
@@ -3219,6 +3287,45 @@ class RunStore:
                 next_state=next_state,
             )
 
+    def classify_paths(self, run_id: str) -> ToolResult:
+        with self._lock(run_id):
+            record = self._load_unlocked(run_id)
+            self._audit_unlocked(record)
+            if record.state not in {
+                RunState.PATHS_CHECKED,
+                RunState.CLASSIFIED,
+            }:
+                raise RunStateError(
+                    f'当前状态不能执行分类：{record.state.value}'
+                )
+            target, paths = self._path_context(record)
+            path_evidence_id = self._latest_evidence_id(
+                record, tool='run-path-check'
+            )
+            bundle = prepare_classification_bundle(
+                project_root=self.project_root,
+                run_directory=self._run_directory(run_id),
+                target=target,
+                paddle_commit=record.paddle_commit,
+                path_bundle=paths,
+                path_evidence_id=path_evidence_id,
+            )
+            next_state = RunState.CLASSIFIED
+            result = ToolResult(
+                tool='run-classify',
+                run_id=record.run_id,
+                target_id=record.target_id,
+                paddle_commit=record.paddle_commit,
+                status='ok',
+                data=bundle.to_dict(self.project_root),
+                next_allowed_tools=self._next_tools(next_state),
+            )
+            return self._record_result(
+                record=record,
+                result=result,
+                next_state=next_state,
+            )
+
     def _latest_model_call_source(
         self,
         record: RunRecord,
@@ -3400,6 +3507,8 @@ class RunStore:
         if state == RunState.BOUNDARY_CONDITIONS_READY:
             return ('run-path-check',)
         if state == RunState.PATHS_CHECKED:
+            return ('run-classify',)
+        if state == RunState.CLASSIFIED:
             return ()
         return ()
 
