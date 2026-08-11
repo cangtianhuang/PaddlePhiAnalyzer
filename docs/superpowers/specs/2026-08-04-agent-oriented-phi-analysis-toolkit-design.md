@@ -2,7 +2,7 @@
 
 **更新时间：** 2026-08-04
 
-**状态：** 已确定方向，等待按新阶段实现
+**状态：** 阶段 A、B 已完成，阶段 C 正在实现
 
 ## 1. 结论
 
@@ -204,6 +204,10 @@ CREATED
   -> INPUT_MODEL_READY
   -> DEPENDENCIES_LISTED
   -> DEPENDENCIES_SELECTED
+  -> DEPENDENCY_SOURCES_READY
+  -> DEPENDENCY_MODELS_READY
+  -> MODEL_CALLS_LISTED
+  -> MODEL_CALLS_SELECTED
   -> IR_READY
   -> PATHS_CHECKED
   -> CLASSIFIED
@@ -231,6 +235,8 @@ CREATED
 | `run-dependency-select` | `run_id`、选择请求 | 每个候选的跟进决定和理由 | 已实现 |
 | `run-dependency-source-read` | `run_id`、候选编号 | 受限源码、位置和缺口 | 已实现 |
 | `run-dependency-model` | `run_id`、候选编号 | 重载、条件、调用、读写关系和缺口 | 已实现 |
+| `run-model-call-list` | `run_id` | 模型中的新调用、过滤记录和位置 | 已实现 |
+| `run-model-call-select` | `run_id`、选择请求 | 每个模型调用的跟进决定和理由 | 已实现 |
 | 提取边界步骤 | `run_id`、入口 | IR、未支持节点 | 有 fixture 基础 |
 | 生成边界条件 | `run_id`、输入模型 | 合法条件集合 | 只有固定 Tensor 条件 |
 | 检查路径 | `run_id`、条件集合 | 路径、危险点、未完成原因 | 有 fixture 基础 |

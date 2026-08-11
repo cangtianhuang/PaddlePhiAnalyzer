@@ -22,6 +22,7 @@ from pathlib import Path
 import pytest
 
 from tools.phi_boundary_analyzer.build_bundle import BuildBundleError
+from tools.phi_boundary_analyzer.model_call_bundle import ModelCallBundleError
 from tools.phi_boundary_analyzer.run_state import (
     RunState,
     RunStateError,
@@ -218,6 +219,38 @@ def _prepare_build_profile(tmp_path: Path, commit: str) -> None:
         ),
         encoding='utf-8',
     )
+
+
+def _advance_empty_dependency_models(tmp_path: Path):
+    source_lock, target, commit = _prepare_project(tmp_path)
+    _prepare_build_profile(tmp_path, commit)
+    store = RunStore(tmp_path)
+    created = store.create(source_lock, target)
+    store.verify_target(created.run_id)
+    store.prepare_build(created.run_id)
+    store.read_source(created.run_id)
+    store.describe_inputs(created.run_id)
+    dependencies = store.list_dependencies(created.run_id)
+    request = tmp_path / '.workspace/requests/empty-dependencies.json'
+    request.parent.mkdir()
+    request.write_text(
+        json.dumps(
+            {
+                'schema_version': 1,
+                'run_id': created.run_id,
+                'target_id': 'load-gpu-float',
+                'paddle_commit': commit,
+                'dependency_evidence_id': dependencies.evidence_id,
+                'dependency_manifest_sha256': dependencies.data[
+                    'manifest_sha256'
+                ],
+                'decisions': [],
+            }
+        ),
+        encoding='utf-8',
+    )
+    store.select_dependencies(created.run_id, request)
+    return store, created
 
 
 def test_create_run_snapshots_configs_and_writes_evidence(tmp_path):
@@ -726,6 +759,46 @@ def test_input_and_dependency_tools_are_guarded_and_idempotent(tmp_path):
     assert status.data['integrity'] == 'verified'
     assert status.data['evidence_count'] == 7
 
+    first_calls = store.list_model_calls(created.run_id)
+    second_calls = store.list_model_calls(created.run_id)
+
+    assert first_calls.to_dict() == second_calls.to_dict()
+    assert first_calls.data['candidate_count'] == 0
+    assert store.status(created.run_id).data['state'] == 'MODEL_CALLS_LISTED'
+    model_request = tmp_path / '.workspace/requests/model-calls.json'
+    model_request.write_text(
+        json.dumps(
+            {
+                'schema_version': 1,
+                'run_id': created.run_id,
+                'target_id': 'load-gpu-float',
+                'paddle_commit': commit,
+                'model_call_evidence_id': first_calls.evidence_id,
+                'model_call_manifest_sha256': first_calls.data[
+                    'manifest_sha256'
+                ],
+                'decisions': [],
+            }
+        ),
+        encoding='utf-8',
+    )
+    first_model_selection = store.select_model_calls(
+        created.run_id,
+        model_request,
+    )
+    second_model_selection = store.select_model_calls(
+        created.run_id,
+        model_request,
+    )
+
+    assert first_model_selection.to_dict() == second_model_selection.to_dict()
+    assert first_model_selection.data['decision_count'] == 0
+    status = store.status(created.run_id)
+    assert status.data['state'] == 'MODEL_CALLS_SELECTED'
+    assert status.data['integrity'] == 'verified'
+    assert status.data['evidence_count'] == 9
+    assert status.next_allowed_tools == ()
+
 
 def test_status_rejects_modified_input_model(tmp_path):
     source_lock, target, commit = _prepare_project(tmp_path)
@@ -745,6 +818,21 @@ def test_status_rejects_modified_input_model(tmp_path):
     model.write_text('{}\n', encoding='utf-8')
 
     with pytest.raises(ValueError, match='输入描述文件缺失或发生变化'):
+        store.status(created.run_id)
+
+
+def test_status_rejects_modified_model_call_candidates(tmp_path):
+    store, created = _advance_empty_dependency_models(tmp_path)
+    store.list_model_calls(created.run_id)
+    candidates = (
+        tmp_path
+        / '.workspace/runs'
+        / created.run_id
+        / 'model-calls/model-call-candidates.json'
+    )
+    candidates.write_text('{}\n', encoding='utf-8')
+
+    with pytest.raises(ModelCallBundleError, match='发生变化'):
         store.status(created.run_id)
 
 

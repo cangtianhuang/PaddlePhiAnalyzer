@@ -20,7 +20,7 @@ plugins/paddle-phi-analyzer/scripts/phi-tool <command> [arguments]
 {
   "schema_version": 1,
   "tool": "run-status",
-  "tool_version": "0.1.9",
+  "tool_version": "0.1.10",
   "run_id": "...",
   "target_id": "load-gpu-float",
   "paddle_commit": "...",
@@ -222,16 +222,42 @@ plugins/paddle-phi-analyzer/scripts/phi-tool run-dependency-model \
 
 所有 `follow` 候选都有模型或明确缺口后进入 `DEPENDENCY_MODELS_READY`。该状态不是分析结论。
 
+### 列出模型中的新调用
+
+```bash
+plugins/paddle-phi-analyzer/scripts/phi-tool run-model-call-list \
+  --run-id <run-id> \
+  --project-root .
+```
+
+该命令汇总所有最新依赖模型的 `new_dependency_candidates`。同一父依赖中的同名调用合并为一个选择项，并保留全部源码位置、模型编号、调用次数和解析状态。编译器内建、错误文字处理、对象移动和语言运算符不会作为待选项，但会在 `filtered_calls` 中保存数量、分类和原因。
+
+输出同时绑定每个依赖模型的证据编号、manifest 和记录哈希。成功后进入 `MODEL_CALLS_LISTED`。`selection_status=awaiting_agent_selection` 表示还没有决定后续范围，不表示候选相关或无关。
+
+### 提交模型调用范围
+
+先按 `model-call-selection-request-v1.schema.json` 在 `.workspace/requests/` 中准备请求。请求必须绑定当前 `run_id`、目标、commit、最近一次 `run-model-call-list` 的 `evidence_id` 和候选 manifest 哈希；`decisions` 必须恰好覆盖全部 `mcall-...` 候选，并为 `follow` 或 `exclude` 填写非空理由。
+
+```bash
+plugins/paddle-phi-analyzer/scripts/phi-tool run-model-call-select \
+  --run-id <run-id> \
+  --selection-file .workspace/requests/<name>.json \
+  --project-root .
+```
+
+工具拒绝漏选、未知或重复编号、空理由、跨运行证据和变化后的候选资料。成功后进入 `MODEL_CALLS_SELECTED`。该状态只保存允许后续跟进的范围；当前不会读取 `follow` 项的源码，也不会自动递归展开调用。
+
 ## 当前状态机
 
 ```text
 CREATED -> TARGET_VERIFIED -> BUILD_READY -> SOURCE_READY
         -> INPUT_MODEL_READY -> DEPENDENCIES_LISTED
         -> DEPENDENCIES_SELECTED -> DEPENDENCY_SOURCES_READY
-        -> DEPENDENCY_MODELS_READY
+        -> DEPENDENCY_MODELS_READY -> MODEL_CALLS_LISTED
+        -> MODEL_CALLS_SELECTED
 ```
 
-创建运行后只允许 `run-target-check`，后续只调用 `next_allowed_tools`。到达 `DEPENDENCIES_SELECTED` 后允许 `run-dependency-source-read`；到达 `DEPENDENCY_SOURCES_READY` 后允许 `run-dependency-model`。到达 `DEPENDENCY_MODELS_READY` 后必须停止；新调用范围选择、路径、分类和报告尚未开放。没有 `follow` 候选时，提交选择后可直接进入最终状态。
+创建运行后只允许 `run-target-check`，后续只调用 `next_allowed_tools`。到达 `DEPENDENCIES_SELECTED` 后允许 `run-dependency-source-read`；到达 `DEPENDENCY_SOURCES_READY` 后允许 `run-dependency-model`；到达 `DEPENDENCY_MODELS_READY` 后允许列出并选择模型调用。到达 `MODEL_CALLS_SELECTED` 后必须停止；新调用源码跟进、路径、分类和报告尚未开放。首轮没有 `follow` 候选时，仍会生成空的模型调用候选，并要求提交空选择以形成完整证据。
 
 ## 旧命令
 

@@ -302,6 +302,36 @@ def build_parser() -> argparse.ArgumentParser:
         default=Path('.'),
         help='分析器项目根目录',
     )
+    run_model_call_parser = subparsers.add_parser(
+        'run-model-call-list',
+        help='列出依赖模型中的新调用候选',
+        description='合并并过滤模型调用，等待外部 Agent 选择相关项',
+    )
+    run_model_call_parser.add_argument('--run-id', required=True)
+    run_model_call_parser.add_argument(
+        '--project-root',
+        type=Path,
+        default=Path('.'),
+        help='分析器项目根目录',
+    )
+    run_model_call_selection_parser = subparsers.add_parser(
+        'run-model-call-select',
+        help='提交模型调用候选的范围选择',
+        description='校验每个模型调用的跟进决定和理由并保存证据',
+    )
+    run_model_call_selection_parser.add_argument('--run-id', required=True)
+    run_model_call_selection_parser.add_argument(
+        '--selection-file',
+        required=True,
+        type=Path,
+        help='位于 .workspace/requests/ 的模型调用选择请求 JSON',
+    )
+    run_model_call_selection_parser.add_argument(
+        '--project-root',
+        type=Path,
+        default=Path('.'),
+        help='分析器项目根目录',
+    )
     return parser
 
 
@@ -428,6 +458,21 @@ def _run_dependency_model(args: argparse.Namespace) -> int:
     result = RunStore(args.project_root).model_dependency(
         args.run_id,
         args.candidate_id,
+    )
+    print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
+    return 0
+
+
+def _run_model_call_list(args: argparse.Namespace) -> int:
+    result = RunStore(args.project_root).list_model_calls(args.run_id)
+    print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
+    return 0
+
+
+def _run_model_call_select(args: argparse.Namespace) -> int:
+    result = RunStore(args.project_root).select_model_calls(
+        args.run_id,
+        args.selection_file,
     )
     print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
     return 0
@@ -603,6 +648,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _run_dependency_source_read(args)
         if args.command == 'run-dependency-model':
             return _run_dependency_model(args)
+        if args.command == 'run-model-call-list':
+            return _run_model_call_list(args)
+        if args.command == 'run-model-call-select':
+            return _run_model_call_select(args)
     except (
         AstParseError,
         ParseRecipeError,

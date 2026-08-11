@@ -15,12 +15,13 @@ description: 使用 PaddlePhiAnalyzer 的运行状态工具和不可变证据，
 4. 目标检查通过后，调用 `run-build-prepare` 生成固定版本的分析资料；不要自行运行 CMake、Ninja、Clang 或 NVCC 代替它。
 5. 到达 `SOURCE_READY` 后调用 `run-input-describe`；到达 `INPUT_MODEL_READY` 后调用 `run-dependency-list`；到达 `DEPENDENCIES_LISTED` 后按接口文件提交每个候选的选择和理由。
 6. 到达 `DEPENDENCIES_SELECTED` 后，对每个 `follow` 候选分别调用 `run-dependency-source-read --candidate-id <id>`。只能使用候选文件给出的编号。
-7. 到达 `DEPENDENCY_SOURCES_READY` 后，对每个 `follow` 候选分别调用 `run-dependency-model --candidate-id <id>`。模型中的新调用只是下一阶段候选，不能自行递归展开。
-8. 把工具 JSON 作为状态和证据来源，不能根据退出文字或源码阅读自行判断成功。
-9. 遇到 `status=error` 时停止，解释诊断但不绕过门禁。
-10. 最终报告必须保留所有尚未解决的相关路径。除非人工显式修改仓库目标，否则不开始其他 Kernel，也不更新 Paddle。
+7. 到达 `DEPENDENCY_SOURCES_READY` 后，对每个 `follow` 候选分别调用 `run-dependency-model --candidate-id <id>`。
+8. 到达 `DEPENDENCY_MODELS_READY` 后调用 `run-model-call-list`；读取候选和过滤记录，按接口文件为全部候选提交 `run-model-call-select`。选择只记录范围，不能自行递归展开。
+9. 把工具 JSON 作为状态和证据来源，不能根据退出文字或源码阅读自行判断成功。
+10. 遇到 `status=error` 时停止，解释诊断但不绕过门禁。
+11. 最终报告必须保留所有尚未解决的相关路径。除非人工显式修改仓库目标，否则不开始其他 Kernel，也不更新 Paddle。
 
-当前实现到 `DEPENDENCY_MODELS_READY` 为止。模型只说明工具已经提取函数结构和缺口，不代表调用路径或边界行为已经证明；到达该状态后停止。不能直接修改运行资料，也不能用旧 `parse` 命令模拟后续状态或宣称分析已完成。
+当前实现到 `MODEL_CALLS_SELECTED` 为止。模型和范围选择只说明工具已经提取函数结构、记录缺口并保存后续范围，不代表新调用源码、路径或边界行为已经证明；到达该状态后停止。不能直接修改运行资料，也不能用旧 `parse` 命令模拟后续状态或宣称分析已完成。
 
 ## 按需参考
 

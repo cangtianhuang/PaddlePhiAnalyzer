@@ -33,6 +33,8 @@ implementation: paddle/phi/kernels/impl/load_kernel_impl.h
 
 `run-dependency-model` 已进一步保存一个 `dtype` 模型、三个 `DeserializeFromStream` 重载，以及 GPU `CastKernel` 的通用模板和本次 `float/GPUContext` 版本。`CastKernel` 模型确认 `out` 同时被读取和可能写入，并把 `CastCUDAKernel`、`Copy` 等调用列为后续候选；它没有自动展开这些调用。标准库文件构造继续作为明确外部缺口。
 
+`run-model-call-list` 已将这些模型中的 60 条调用记录合并为 16 个选择项，并为另外 24 条编译器内建、错误文字、对象移动和语言运算符调用保存过滤原因。当前范围选择继续跟进 `Convert`、`TensorFromStream`、流读取、尺寸调整、`CastCUDAKernel`、`Copy` 和 `IsSharedWith`；其余 9 项有逐项排除理由。该选择不会自动读取新源码。
+
 ## 安全边界
 
 - Paddle clone 保持只读。

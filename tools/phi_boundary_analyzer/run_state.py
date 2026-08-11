@@ -54,6 +54,15 @@ from .dependency_source_bundle import (
     prepare_dependency_source_bundle,
 )
 from .input_bundle import load_input_bundle, prepare_input_bundle
+from .model_call_bundle import (
+    DependencyModelInput,
+    load_model_call_bundle,
+    prepare_model_call_bundle,
+)
+from .model_call_selection import (
+    load_model_call_selection,
+    prepare_model_call_selection,
+)
 from .profile import load_locked_header_profile
 from .source_bundle import load_source_bundle, prepare_source_bundle
 from .workspace import (
@@ -118,6 +127,8 @@ class RunState(str, Enum):
     DEPENDENCIES_SELECTED = 'DEPENDENCIES_SELECTED'
     DEPENDENCY_SOURCES_READY = 'DEPENDENCY_SOURCES_READY'
     DEPENDENCY_MODELS_READY = 'DEPENDENCY_MODELS_READY'
+    MODEL_CALLS_LISTED = 'MODEL_CALLS_LISTED'
+    MODEL_CALLS_SELECTED = 'MODEL_CALLS_SELECTED'
 
 
 def _now() -> str:
@@ -441,6 +452,8 @@ class RunStore:
             RunState.DEPENDENCIES_SELECTED,
             RunState.DEPENDENCY_SOURCES_READY,
             RunState.DEPENDENCY_MODELS_READY,
+            RunState.MODEL_CALLS_LISTED,
+            RunState.MODEL_CALLS_SELECTED,
         }:
             self._audit_build_state(record, evidence_by_id)
             self._audit_source_state(record, evidence_by_id)
@@ -450,6 +463,8 @@ class RunStore:
             RunState.DEPENDENCIES_SELECTED,
             RunState.DEPENDENCY_SOURCES_READY,
             RunState.DEPENDENCY_MODELS_READY,
+            RunState.MODEL_CALLS_LISTED,
+            RunState.MODEL_CALLS_SELECTED,
         }:
             self._audit_input_state(record, evidence_by_id)
             if record.state != RunState.INPUT_MODEL_READY or any(
@@ -461,21 +476,42 @@ class RunStore:
             RunState.DEPENDENCIES_SELECTED,
             RunState.DEPENDENCY_SOURCES_READY,
             RunState.DEPENDENCY_MODELS_READY,
+            RunState.MODEL_CALLS_LISTED,
+            RunState.MODEL_CALLS_SELECTED,
         }:
             self._audit_selection_state(record, evidence_by_id)
             if record.state in {
                 RunState.DEPENDENCY_SOURCES_READY,
                 RunState.DEPENDENCY_MODELS_READY,
+                RunState.MODEL_CALLS_LISTED,
+                RunState.MODEL_CALLS_SELECTED,
             } or any(
                 evidence_by_id[item].get('tool') == 'run-dependency-source-read'
                 for item in record.evidence_ids
             ):
                 self._audit_dependency_source_state(record, evidence_by_id)
-        if record.state == RunState.DEPENDENCY_MODELS_READY or any(
+        if record.state in {
+            RunState.DEPENDENCY_MODELS_READY,
+            RunState.MODEL_CALLS_LISTED,
+            RunState.MODEL_CALLS_SELECTED,
+        } or any(
             evidence_by_id[item].get('tool') == 'run-dependency-model'
             for item in record.evidence_ids
         ):
             self._audit_dependency_model_state(record, evidence_by_id)
+        if record.state in {
+            RunState.MODEL_CALLS_LISTED,
+            RunState.MODEL_CALLS_SELECTED,
+        } or any(
+            evidence_by_id[item].get('tool') == 'run-model-call-list'
+            for item in record.evidence_ids
+        ):
+            self._audit_model_call_state(record, evidence_by_id)
+        if record.state == RunState.MODEL_CALLS_SELECTED or any(
+            evidence_by_id[item].get('tool') == 'run-model-call-select'
+            for item in record.evidence_ids
+        ):
+            self._audit_model_call_selection_state(record, evidence_by_id)
         return {
             'integrity': 'verified',
             'evidence_count': len(evidence_by_id),
@@ -698,6 +734,8 @@ class RunStore:
             in {
                 RunState.DEPENDENCY_SOURCES_READY,
                 RunState.DEPENDENCY_MODELS_READY,
+                RunState.MODEL_CALLS_LISTED,
+                RunState.MODEL_CALLS_SELECTED,
             }
             and completed != followed
         ):
@@ -771,7 +809,12 @@ class RunStore:
         if not completed.issubset(followed):
             raise RunStateError('依赖模型目录包含未选择的候选')
         if (
-            record.state == RunState.DEPENDENCY_MODELS_READY
+            record.state
+            in {
+                RunState.DEPENDENCY_MODELS_READY,
+                RunState.MODEL_CALLS_LISTED,
+                RunState.MODEL_CALLS_SELECTED,
+            }
             and completed != followed
         ):
             raise RunStateError('DEPENDENCY_MODELS_READY 缺少依赖模型资料')
@@ -860,6 +903,117 @@ class RunStore:
             )
             if data != bundle.to_dict(self.project_root):
                 raise RunStateError('依赖模型资料与状态证据不一致')
+
+    def _dependency_model_inputs(
+        self,
+        record: RunRecord,
+        evidence_by_id: dict[str, dict[str, Any]] | None = None,
+    ) -> tuple[DependencyModelInput, ...]:
+        latest: dict[str, DependencyModelInput] = {}
+        for evidence_id in reversed(record.evidence_ids):
+            evidence = (
+                evidence_by_id[evidence_id]
+                if evidence_by_id is not None
+                else _read_json_object(
+                    self._run_directory(record.run_id)
+                    / 'evidence'
+                    / f'{evidence_id}.json',
+                    '证据文件',
+                )
+            )
+            if evidence.get('tool') != 'run-dependency-model':
+                continue
+            data = evidence.get('data')
+            if not isinstance(data, dict):
+                raise RunStateError('依赖模型证据 data 无效')
+            candidate_id = data.get('candidate_id')
+            if not isinstance(candidate_id, str):
+                raise RunStateError('依赖模型证据缺少候选编号')
+            if candidate_id in latest:
+                continue
+            directory = data.get('directory')
+            manifest_sha256 = data.get('manifest_sha256')
+            record_sha256 = data.get('record_sha256')
+            if not all(
+                isinstance(value, str)
+                for value in (directory, manifest_sha256, record_sha256)
+            ):
+                raise RunStateError('依赖模型证据缺少文件身份')
+            latest[candidate_id] = DependencyModelInput(
+                candidate_id=candidate_id,
+                evidence_id=evidence_id,
+                directory=self.project_root / str(directory),
+                manifest_sha256=str(manifest_sha256),
+                record_sha256=str(record_sha256),
+            )
+        return tuple(latest[key] for key in sorted(latest))
+
+    def _model_call_context(
+        self,
+        record: RunRecord,
+        evidence_by_id: dict[str, dict[str, Any]] | None = None,
+    ) -> tuple[Any, ...]:
+        _, target_path = self._verified_config_paths(record)
+        target = load_analysis_target(target_path)
+        model_inputs = self._dependency_model_inputs(record, evidence_by_id)
+        model_call_evidence_id = self._latest_evidence_id(
+            record,
+            tool='run-model-call-list',
+        )
+        bundle = load_model_call_bundle(
+            project_root=self.project_root,
+            directory=self._run_directory(record.run_id) / 'model-calls',
+            run_directory=self._run_directory(record.run_id),
+            target=target,
+            paddle_commit=record.paddle_commit,
+            model_inputs=model_inputs,
+        )
+        return target, model_inputs, model_call_evidence_id, bundle
+
+    def _audit_model_call_state(
+        self,
+        record: RunRecord,
+        evidence_by_id: dict[str, dict[str, Any]],
+    ) -> None:
+        target, model_inputs, evidence_id, bundle = self._model_call_context(
+            record,
+            evidence_by_id,
+        )
+        del target, model_inputs
+        evidence = evidence_by_id.get(evidence_id)
+        data = evidence.get('data') if isinstance(evidence, dict) else None
+        if not isinstance(data, dict):
+            raise RunStateError('MODEL_CALLS_LISTED 缺少候选证据')
+        if data != bundle.to_dict(self.project_root):
+            raise RunStateError('模型调用候选资料与状态证据不一致')
+
+    def _audit_model_call_selection_state(
+        self,
+        record: RunRecord,
+        evidence_by_id: dict[str, dict[str, Any]],
+    ) -> None:
+        target, _, model_call_evidence_id, model_call_bundle = (
+            self._model_call_context(record, evidence_by_id)
+        )
+        selection_evidence_id = self._latest_evidence_id(
+            record,
+            tool='run-model-call-select',
+        )
+        evidence = evidence_by_id.get(selection_evidence_id)
+        data = evidence.get('data') if isinstance(evidence, dict) else None
+        if not isinstance(data, dict):
+            raise RunStateError('MODEL_CALLS_SELECTED 缺少选择证据')
+        bundle = load_model_call_selection(
+            project_root=self.project_root,
+            directory=self._run_directory(record.run_id)
+            / 'model-call-selection',
+            target=target,
+            paddle_commit=record.paddle_commit,
+            model_call_bundle=model_call_bundle,
+            model_call_evidence_id=model_call_evidence_id,
+        )
+        if data != bundle.to_dict(self.project_root):
+            raise RunStateError('模型调用选择资料与状态证据不一致')
 
     def _dependency_context(self, record: RunRecord) -> tuple[Any, ...]:
         _, _, target, paddle_root, source_bundle = self._source_context(record)
@@ -1240,6 +1394,28 @@ class RunStore:
             }:
                 raise RunStateError(
                     '事件包含不允许的 dependency model 状态转换'
+                )
+        elif tool == 'run-model-call-list':
+            if (
+                current_state
+                not in {
+                    RunState.DEPENDENCY_MODELS_READY,
+                    RunState.MODEL_CALLS_LISTED,
+                }
+                or to_state != RunState.MODEL_CALLS_LISTED
+            ):
+                raise RunStateError('事件包含不允许的 model call list 状态转换')
+        elif tool == 'run-model-call-select':
+            if (
+                current_state
+                not in {
+                    RunState.MODEL_CALLS_LISTED,
+                    RunState.MODEL_CALLS_SELECTED,
+                }
+                or to_state != RunState.MODEL_CALLS_SELECTED
+            ):
+                raise RunStateError(
+                    '事件包含不允许的 model call selection 状态转换'
                 )
         else:
             raise RunStateError('事件包含当前状态机不允许的工具')
@@ -2068,6 +2244,99 @@ class RunStore:
                 next_state=next_state,
             )
 
+    def list_model_calls(self, run_id: str) -> ToolResult:
+        with self._lock(run_id):
+            record = self._load_unlocked(run_id)
+            self._audit_unlocked(record)
+            if record.state not in {
+                RunState.DEPENDENCY_MODELS_READY,
+                RunState.MODEL_CALLS_LISTED,
+            }:
+                raise RunStateError(
+                    f'当前状态不能列出模型调用：{record.state.value}'
+                )
+            _, target_path = self._verified_config_paths(record)
+            target = load_analysis_target(target_path)
+            model_inputs = self._dependency_model_inputs(record)
+            bundle = prepare_model_call_bundle(
+                project_root=self.project_root,
+                run_directory=self._run_directory(run_id),
+                target=target,
+                paddle_commit=record.paddle_commit,
+                model_inputs=model_inputs,
+            )
+            next_state = RunState.MODEL_CALLS_LISTED
+            result = ToolResult(
+                tool='run-model-call-list',
+                run_id=record.run_id,
+                target_id=record.target_id,
+                paddle_commit=record.paddle_commit,
+                status='ok',
+                data=bundle.to_dict(self.project_root),
+                next_allowed_tools=self._next_tools(next_state),
+            )
+            return self._record_result(
+                record=record,
+                result=result,
+                next_state=next_state,
+            )
+
+    def select_model_calls(
+        self,
+        run_id: str,
+        selection_path: Path,
+    ) -> ToolResult:
+        with self._lock(run_id):
+            record = self._load_unlocked(run_id)
+            self._audit_unlocked(record)
+            if record.state not in {
+                RunState.MODEL_CALLS_LISTED,
+                RunState.MODEL_CALLS_SELECTED,
+            }:
+                raise RunStateError(
+                    f'当前状态不能提交模型调用选择：{record.state.value}'
+                )
+            if not selection_path.is_absolute():
+                selection_path = self.project_root / selection_path
+            relative = _project_relative(
+                self.project_root,
+                selection_path,
+                '模型调用选择请求',
+            )
+            try:
+                relative.relative_to(Path('.workspace/requests'))
+            except ValueError as error:
+                raise RunStateError(
+                    '模型调用选择请求必须位于 .workspace/requests/'
+                ) from error
+            target, _, model_call_evidence_id, model_call_bundle = (
+                self._model_call_context(record)
+            )
+            bundle = prepare_model_call_selection(
+                project_root=self.project_root,
+                run_directory=self._run_directory(run_id),
+                request_path=self.project_root / relative,
+                target=target,
+                paddle_commit=record.paddle_commit,
+                model_call_bundle=model_call_bundle,
+                model_call_evidence_id=model_call_evidence_id,
+            )
+            next_state = RunState.MODEL_CALLS_SELECTED
+            result = ToolResult(
+                tool='run-model-call-select',
+                run_id=record.run_id,
+                target_id=record.target_id,
+                paddle_commit=record.paddle_commit,
+                status='ok',
+                data=bundle.to_dict(self.project_root),
+                next_allowed_tools=self._next_tools(next_state),
+            )
+            return self._record_result(
+                record=record,
+                result=result,
+                next_state=next_state,
+            )
+
     def _latest_dependency_source(
         self,
         record: RunRecord,
@@ -2213,6 +2482,10 @@ class RunStore:
                 'run-dependency-model',
             )
         if state == RunState.DEPENDENCY_MODELS_READY:
+            return ('run-model-call-list',)
+        if state == RunState.MODEL_CALLS_LISTED:
+            return ('run-model-call-list', 'run-model-call-select')
+        if state == RunState.MODEL_CALLS_SELECTED:
             return ()
         return ()
 
