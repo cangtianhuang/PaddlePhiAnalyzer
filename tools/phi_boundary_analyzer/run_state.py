@@ -31,6 +31,11 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__
+from .boundary_bundle import (
+    BoundaryModelInput,
+    load_boundary_bundle,
+    prepare_boundary_bundle,
+)
 from .build_bundle import load_build_bundle, prepare_build_bundle
 from .dependency_bundle import (
     load_dependency_bundle,
@@ -142,6 +147,7 @@ class RunState(str, Enum):
     MODEL_CALLS_SELECTED = 'MODEL_CALLS_SELECTED'
     MODEL_CALL_SOURCES_READY = 'MODEL_CALL_SOURCES_READY'
     MODEL_CALL_MODELS_READY = 'MODEL_CALL_MODELS_READY'
+    IR_READY = 'IR_READY'
 
 
 def _now() -> str:
@@ -469,6 +475,7 @@ class RunStore:
             RunState.MODEL_CALLS_SELECTED,
             RunState.MODEL_CALL_SOURCES_READY,
             RunState.MODEL_CALL_MODELS_READY,
+            RunState.IR_READY,
         }:
             self._audit_build_state(record, evidence_by_id)
             self._audit_source_state(record, evidence_by_id)
@@ -482,6 +489,7 @@ class RunStore:
             RunState.MODEL_CALLS_SELECTED,
             RunState.MODEL_CALL_SOURCES_READY,
             RunState.MODEL_CALL_MODELS_READY,
+            RunState.IR_READY,
         }:
             self._audit_input_state(record, evidence_by_id)
             if record.state != RunState.INPUT_MODEL_READY or any(
@@ -497,6 +505,7 @@ class RunStore:
             RunState.MODEL_CALLS_SELECTED,
             RunState.MODEL_CALL_SOURCES_READY,
             RunState.MODEL_CALL_MODELS_READY,
+            RunState.IR_READY,
         }:
             self._audit_selection_state(record, evidence_by_id)
             if record.state in {
@@ -506,6 +515,7 @@ class RunStore:
                 RunState.MODEL_CALLS_SELECTED,
                 RunState.MODEL_CALL_SOURCES_READY,
                 RunState.MODEL_CALL_MODELS_READY,
+                RunState.IR_READY,
             } or any(
                 evidence_by_id[item].get('tool') == 'run-dependency-source-read'
                 for item in record.evidence_ids
@@ -517,6 +527,7 @@ class RunStore:
             RunState.MODEL_CALLS_SELECTED,
             RunState.MODEL_CALL_SOURCES_READY,
             RunState.MODEL_CALL_MODELS_READY,
+            RunState.IR_READY,
         } or any(
             evidence_by_id[item].get('tool') == 'run-dependency-model'
             for item in record.evidence_ids
@@ -527,6 +538,7 @@ class RunStore:
             RunState.MODEL_CALLS_SELECTED,
             RunState.MODEL_CALL_SOURCES_READY,
             RunState.MODEL_CALL_MODELS_READY,
+            RunState.IR_READY,
         } or any(
             evidence_by_id[item].get('tool') == 'run-model-call-list'
             for item in record.evidence_ids
@@ -536,6 +548,7 @@ class RunStore:
             RunState.MODEL_CALLS_SELECTED,
             RunState.MODEL_CALL_SOURCES_READY,
             RunState.MODEL_CALL_MODELS_READY,
+            RunState.IR_READY,
         } or any(
             evidence_by_id[item].get('tool') == 'run-model-call-select'
             for item in record.evidence_ids
@@ -545,16 +558,25 @@ class RunStore:
             RunState.MODEL_CALLS_SELECTED,
             RunState.MODEL_CALL_SOURCES_READY,
             RunState.MODEL_CALL_MODELS_READY,
+            RunState.IR_READY,
         } or any(
             evidence_by_id[item].get('tool') == 'run-model-call-source-read'
             for item in record.evidence_ids
         ):
             self._audit_model_call_source_state(record, evidence_by_id)
-        if record.state == RunState.MODEL_CALL_MODELS_READY or any(
+        if record.state in {
+            RunState.MODEL_CALL_MODELS_READY,
+            RunState.IR_READY,
+        } or any(
             evidence_by_id[item].get('tool') == 'run-model-call-model'
             for item in record.evidence_ids
         ):
             self._audit_model_call_model_state(record, evidence_by_id)
+        if record.state == RunState.IR_READY or any(
+            evidence_by_id[item].get('tool') == 'run-boundary-compose'
+            for item in record.evidence_ids
+        ):
+            self._audit_boundary_state(record, evidence_by_id)
         return {
             'integrity': 'verified',
             'evidence_count': len(evidence_by_id),
@@ -781,6 +803,7 @@ class RunStore:
                 RunState.MODEL_CALLS_SELECTED,
                 RunState.MODEL_CALL_SOURCES_READY,
                 RunState.MODEL_CALL_MODELS_READY,
+                RunState.IR_READY,
             }
             and completed != followed
         ):
@@ -861,6 +884,7 @@ class RunStore:
                 RunState.MODEL_CALLS_SELECTED,
                 RunState.MODEL_CALL_SOURCES_READY,
                 RunState.MODEL_CALL_MODELS_READY,
+                RunState.IR_READY,
             }
             and completed != followed
         ):
@@ -1103,6 +1127,7 @@ class RunStore:
             in {
                 RunState.MODEL_CALL_SOURCES_READY,
                 RunState.MODEL_CALL_MODELS_READY,
+                RunState.IR_READY,
             }
             and completed != followed
         ):
@@ -1167,7 +1192,11 @@ class RunStore:
         if not completed.issubset(followed):
             raise RunStateError('模型调用模型目录包含未选择的候选')
         if (
-            record.state == RunState.MODEL_CALL_MODELS_READY
+            record.state
+            in {
+                RunState.MODEL_CALL_MODELS_READY,
+                RunState.IR_READY,
+            }
             and completed != followed
         ):
             raise RunStateError('MODEL_CALL_MODELS_READY 缺少模型调用模型资料')
@@ -1241,6 +1270,131 @@ class RunStore:
             )
             if data != bundle.to_dict(self.project_root):
                 raise RunStateError('模型调用模型资料与状态证据不一致')
+
+    def _boundary_bundle_context(
+        self,
+        record: RunRecord,
+        evidence_by_id: dict[str, dict[str, Any]] | None = None,
+    ) -> tuple[Any, ...]:
+        (
+            target,
+            _,
+            input_bundle,
+            dependency_bundle,
+            dependency_selection,
+        ) = self._dependency_context(record)
+        _, _, _, model_call_bundle = self._model_call_context(
+            record, evidence_by_id
+        )
+        model_call_evidence_id = self._latest_evidence_id(
+            record,
+            tool='run-model-call-list',
+        )
+        model_call_selection = load_model_call_selection(
+            project_root=self.project_root,
+            directory=self._run_directory(record.run_id)
+            / 'model-call-selection',
+            target=target,
+            paddle_commit=record.paddle_commit,
+            model_call_bundle=model_call_bundle,
+            model_call_evidence_id=model_call_evidence_id,
+        )
+        input_evidence_id = self._latest_evidence_id(
+            record,
+            tool='run-input-describe',
+        )
+        dependency_models = tuple(
+            BoundaryModelInput(
+                candidate_id=item.candidate_id,
+                evidence_id=item.evidence_id,
+                directory=item.directory,
+                manifest_sha256=item.manifest_sha256,
+                record_sha256=item.record_sha256,
+            )
+            for item in self._dependency_model_inputs(record, evidence_by_id)
+        )
+        latest_model_calls: dict[str, BoundaryModelInput] = {}
+        for evidence_id in reversed(record.evidence_ids):
+            evidence = (
+                evidence_by_id[evidence_id]
+                if evidence_by_id is not None
+                else _read_json_object(
+                    self._run_directory(record.run_id)
+                    / 'evidence'
+                    / f'{evidence_id}.json',
+                    '证据文件',
+                )
+            )
+            if evidence.get('tool') != 'run-model-call-model':
+                continue
+            data = evidence.get('data')
+            if not isinstance(data, dict):
+                raise RunStateError('模型调用模型证据 data 无效')
+            candidate_id = data.get('candidate_id')
+            if not isinstance(candidate_id, str):
+                raise RunStateError('模型调用模型证据缺少候选编号')
+            if candidate_id in latest_model_calls:
+                continue
+            values = (
+                data.get('directory'),
+                data.get('manifest_sha256'),
+                data.get('record_sha256'),
+            )
+            if not all(isinstance(value, str) for value in values):
+                raise RunStateError('模型调用模型证据缺少文件身份')
+            latest_model_calls[candidate_id] = BoundaryModelInput(
+                candidate_id=candidate_id,
+                evidence_id=evidence_id,
+                directory=self.project_root / str(values[0]),
+                manifest_sha256=str(values[1]),
+                record_sha256=str(values[2]),
+            )
+        model_call_models = tuple(
+            latest_model_calls[key] for key in sorted(latest_model_calls)
+        )
+        return (
+            target,
+            input_bundle,
+            input_evidence_id,
+            dependency_bundle,
+            dependency_selection,
+            dependency_models,
+            model_call_bundle,
+            model_call_selection,
+            model_call_models,
+        )
+
+    def _audit_boundary_state(
+        self,
+        record: RunRecord,
+        evidence_by_id: dict[str, dict[str, Any]],
+    ) -> None:
+        evidence_id = self._latest_evidence_id(
+            record,
+            tool='run-boundary-compose',
+        )
+        evidence = evidence_by_id.get(evidence_id)
+        data = evidence.get('data') if isinstance(evidence, dict) else None
+        if not isinstance(data, dict):
+            raise RunStateError('IR_READY 缺少统一边界证据')
+        context = self._boundary_bundle_context(record, evidence_by_id)
+        bundle = load_boundary_bundle(
+            project_root=self.project_root,
+            directory=self._run_directory(record.run_id) / 'boundary-model',
+            run_directory=self._run_directory(record.run_id),
+            target=context[0],
+            paddle_commit=record.paddle_commit,
+            input_bundle=context[1],
+            input_evidence_id=context[2],
+            dependency_bundle=context[3],
+            dependency_selection=context[4],
+            dependency_models=context[5],
+            model_call_bundle=context[6],
+            model_call_selection=context[7],
+            model_call_models=context[8],
+        )
+        if data != bundle.to_dict(self.project_root):
+            raise RunStateError('统一边界资料与状态证据不一致')
 
     def _dependency_context(self, record: RunRecord) -> tuple[Any, ...]:
         _, _, target, paddle_root, source_bundle = self._source_context(record)
@@ -1675,6 +1829,12 @@ class RunStore:
                 raise RunStateError(
                     '事件包含不允许的 model call model 状态转换'
                 )
+        elif tool == 'run-boundary-compose':
+            if (
+                current_state != RunState.MODEL_CALL_MODELS_READY
+                or to_state != RunState.IR_READY
+            ):
+                raise RunStateError('事件包含不允许的 boundary 状态转换')
         else:
             raise RunStateError('事件包含当前状态机不允许的工具')
         return to_state
@@ -2766,6 +2926,48 @@ class RunStore:
                 next_state=next_state,
             )
 
+    def compose_boundary(self, run_id: str) -> ToolResult:
+        with self._lock(run_id):
+            record = self._load_unlocked(run_id)
+            self._audit_unlocked(record)
+            if record.state not in {
+                RunState.MODEL_CALL_MODELS_READY,
+                RunState.IR_READY,
+            }:
+                raise RunStateError(
+                    f'当前状态不能建立统一边界资料：{record.state.value}'
+                )
+            context = self._boundary_bundle_context(record)
+            bundle = prepare_boundary_bundle(
+                project_root=self.project_root,
+                run_directory=self._run_directory(run_id),
+                target=context[0],
+                paddle_commit=record.paddle_commit,
+                input_bundle=context[1],
+                input_evidence_id=context[2],
+                dependency_bundle=context[3],
+                dependency_selection=context[4],
+                dependency_models=context[5],
+                model_call_bundle=context[6],
+                model_call_selection=context[7],
+                model_call_models=context[8],
+            )
+            next_state = RunState.IR_READY
+            result = ToolResult(
+                tool='run-boundary-compose',
+                run_id=record.run_id,
+                target_id=record.target_id,
+                paddle_commit=record.paddle_commit,
+                status='ok',
+                data=bundle.to_dict(self.project_root),
+                next_allowed_tools=self._next_tools(next_state),
+            )
+            return self._record_result(
+                record=record,
+                result=result,
+                next_state=next_state,
+            )
+
     def _latest_model_call_source(
         self,
         record: RunRecord,
@@ -2941,6 +3143,8 @@ class RunStore:
         if state == RunState.MODEL_CALL_SOURCES_READY:
             return ('run-model-call-model',)
         if state == RunState.MODEL_CALL_MODELS_READY:
+            return ('run-boundary-compose',)
+        if state == RunState.IR_READY:
             return ()
         return ()
 

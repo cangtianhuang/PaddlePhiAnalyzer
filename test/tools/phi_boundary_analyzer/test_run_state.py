@@ -836,7 +836,7 @@ def test_status_rejects_modified_model_call_candidates(tmp_path):
         store.status(created.run_id)
 
 
-def test_model_call_model_event_reaches_ready_and_stops():
+def test_model_call_model_event_opens_boundary_compose():
     event = {
         'timestamp': '2026-08-11T00:00:00Z',
         'tool': 'run-model-call-model',
@@ -851,6 +851,24 @@ def test_model_call_model_event_reaches_ready_and_stops():
     )
 
     assert state == RunState.MODEL_CALL_MODELS_READY
+    assert RunStore._next_tools(state) == ('run-boundary-compose',)
+
+
+def test_boundary_compose_event_reaches_ir_ready_and_stops():
+    event = {
+        'timestamp': '2026-08-11T00:00:00Z',
+        'tool': 'run-boundary-compose',
+        'from_state': 'MODEL_CALL_MODELS_READY',
+        'to_state': 'IR_READY',
+    }
+
+    state = RunStore._validate_event_transition(
+        event,
+        current_state=RunState.MODEL_CALL_MODELS_READY,
+        index=1,
+    )
+
+    assert state == RunState.IR_READY
     assert RunStore._next_tools(state) == ()
 
 

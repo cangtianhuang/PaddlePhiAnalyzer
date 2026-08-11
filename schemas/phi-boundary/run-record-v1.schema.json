@@ -36,7 +36,8 @@
         "MODEL_CALLS_LISTED",
         "MODEL_CALLS_SELECTED",
         "MODEL_CALL_SOURCES_READY",
-        "MODEL_CALL_MODELS_READY"
+        "MODEL_CALL_MODELS_READY",
+        "IR_READY"
       ]
     },
     "source_lock": {

@@ -366,6 +366,18 @@ def build_parser() -> argparse.ArgumentParser:
         default=Path('.'),
         help='分析器项目根目录',
     )
+    run_boundary_parser = subparsers.add_parser(
+        'run-boundary-compose',
+        help='连接入口、依赖和已选调用的边界资料',
+        description='生成带来源和明确缺口的统一边界步骤，不执行分类',
+    )
+    run_boundary_parser.add_argument('--run-id', required=True)
+    run_boundary_parser.add_argument(
+        '--project-root',
+        type=Path,
+        default=Path('.'),
+        help='分析器项目根目录',
+    )
     return parser
 
 
@@ -526,6 +538,12 @@ def _run_model_call_model(args: argparse.Namespace) -> int:
         args.run_id,
         args.candidate_id,
     )
+    print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
+    return 0
+
+
+def _run_boundary_compose(args: argparse.Namespace) -> int:
+    result = RunStore(args.project_root).compose_boundary(args.run_id)
     print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
     return 0
 
@@ -708,6 +726,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _run_model_call_source_read(args)
         if args.command == 'run-model-call-model':
             return _run_model_call_model(args)
+        if args.command == 'run-boundary-compose':
+            return _run_boundary_compose(args)
     except (
         AstParseError,
         ParseRecipeError,

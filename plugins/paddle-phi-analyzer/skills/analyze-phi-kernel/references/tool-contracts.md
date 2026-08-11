@@ -20,7 +20,7 @@ plugins/paddle-phi-analyzer/scripts/phi-tool <command> [arguments]
 {
   "schema_version": 1,
   "tool": "run-status",
-  "tool_version": "0.1.12",
+  "tool_version": "0.1.13",
   "run_id": "...",
   "target_id": "load-gpu-float",
   "paddle_commit": "...",
@@ -50,6 +50,7 @@ plugins/paddle-phi-analyzer/scripts/phi-tool <command> [arguments]
 - `schemas/phi-boundary/model-call-selection-manifest-v1.schema.json`
 - `schemas/phi-boundary/model-call-source-manifest-v1.schema.json`
 - `schemas/phi-boundary/model-call-model-manifest-v1.schema.json`
+- `schemas/phi-boundary/boundary-manifest-v1.schema.json`
 
 只有跨运行查询，或在读取运行前发生错误时，`run_id`、`target_id` 和 `paddle_commit` 才能为 null。
 
@@ -280,6 +281,18 @@ plugins/paddle-phi-analyzer/scripts/phi-tool run-model-call-model \
 
 `modeled`、`modeled_with_gaps` 和 `gap_recorded` 的含义与首轮依赖模型相同。模型中的 `new_dependency_candidates` 只是后续资料，不允许在当前阶段自动跟进。所有 7 项完成后进入 `MODEL_CALL_MODELS_READY`。
 
+### 连接统一边界资料
+
+```bash
+plugins/paddle-phi-analyzer/scripts/phi-tool run-boundary-compose \
+  --run-id <run-id> \
+  --project-root .
+```
+
+工具只接受 `MODEL_CALL_MODELS_READY`。它连接入口、已选首轮依赖和已选模型调用，保存入口条件、函数条件、返回、参数读写、调用位置和全部已有缺口。每个范围节点及上游模型都绑定证据编号和文件哈希，重复执行会重新核对相同资料。
+
+`readiness=with_gaps` 表示资料已连接，但仍有未解决项。当前工具不会根据函数名猜测调用实参与被调参数的对应关系，也不会继续展开模型中的新调用。输出的 `classification` 固定为 `null`；到达 `IR_READY` 只表示统一资料就绪，不表示路径已检查或结果安全。
+
 ## 当前状态机
 
 ```text
@@ -288,10 +301,10 @@ CREATED -> TARGET_VERIFIED -> BUILD_READY -> SOURCE_READY
         -> DEPENDENCIES_SELECTED -> DEPENDENCY_SOURCES_READY
         -> DEPENDENCY_MODELS_READY -> MODEL_CALLS_LISTED
         -> MODEL_CALLS_SELECTED -> MODEL_CALL_SOURCES_READY
-        -> MODEL_CALL_MODELS_READY
+        -> MODEL_CALL_MODELS_READY -> IR_READY
 ```
 
-创建运行后只允许 `run-target-check`，后续只调用 `next_allowed_tools`。到达 `DEPENDENCIES_SELECTED` 后允许 `run-dependency-source-read`；到达 `DEPENDENCY_SOURCES_READY` 后允许 `run-dependency-model`；到达 `DEPENDENCY_MODELS_READY` 后允许列出并选择模型调用；到达 `MODEL_CALLS_SELECTED` 后允许逐项读取已选调用源码；到达 `MODEL_CALL_SOURCES_READY` 后允许逐项建立函数模型。到达 `MODEL_CALL_MODELS_READY` 后必须停止，路径、分类和报告尚未开放。首轮没有 `follow` 候选时，仍会生成空的模型调用候选，并要求提交空选择以形成完整证据。
+创建运行后只允许 `run-target-check`，后续只调用 `next_allowed_tools`。到达 `DEPENDENCIES_SELECTED` 后允许 `run-dependency-source-read`；到达 `DEPENDENCY_SOURCES_READY` 后允许 `run-dependency-model`；到达 `DEPENDENCY_MODELS_READY` 后允许列出并选择模型调用；到达 `MODEL_CALLS_SELECTED` 后允许逐项读取已选调用源码；到达 `MODEL_CALL_SOURCES_READY` 后允许逐项建立函数模型；到达 `MODEL_CALL_MODELS_READY` 后只允许连接统一边界资料。到达 `IR_READY` 后必须停止，边界条件、路径、分类和报告尚未开放。首轮没有 `follow` 候选时，仍会生成空的模型调用候选，并要求提交空选择以形成完整证据。
 
 ## 旧命令
 

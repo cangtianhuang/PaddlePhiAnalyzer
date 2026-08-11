@@ -39,6 +39,8 @@ implementation: paddle/phi/kernels/impl/load_kernel_impl.h
 
 `run-model-call-model` 已为 7 项建立函数模型或保存缺口。`Convert`、`TensorFromStream` 和 `Copy` 分别保存 6、2 和 10 个函数模型，但仍有未支持语法；`CastCUDAKernel` 的固定解析失败；`read`、`resize` 和 `IsSharedWith` 沿用源码缺口。模型中新出现的调用没有继续展开。
 
+`run-boundary-compose` 已把入口、4 个首轮依赖和 7 个模型调用连接成统一资料。当前有 12 个范围节点、11 条调用连接、160 个条件/返回/读写步骤和 45 个缺口。工具只知道入口调用涉及哪些入口参数，还不知道每个实参对应被调函数的哪个参数；这一点不能由 Agent 根据函数名补全。该资料没有安全分类。
+
 ## 安全边界
 
 - Paddle clone 保持只读。

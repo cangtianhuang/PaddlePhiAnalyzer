@@ -241,7 +241,7 @@ CREATED
 | `run-model-call-select` | `run_id`、选择请求 | 每个模型调用的跟进决定和理由 | 已实现 |
 | `run-model-call-source-read` | `run_id`、候选编号 | 已选调用的受限源码、位置和缺口 | 已实现 |
 | `run-model-call-model` | `run_id`、候选编号 | 已选调用的参数、条件、调用、读写和缺口 | 已实现 |
-| 提取边界步骤 | `run_id`、入口 | IR、未支持节点 | 有 fixture 基础 |
+| `run-boundary-compose` | `run_id` | 入口、两层调用、边界步骤和缺口 | 已实现 |
 | 生成边界条件 | `run_id`、输入模型 | 合法条件集合 | 只有固定 Tensor 条件 |
 | 检查路径 | `run_id`、条件集合 | 路径、危险点、未完成原因 | 有 fixture 基础 |
 | 执行规则 | `run_id` | 问题与通过证据 | 现有规则很少 |

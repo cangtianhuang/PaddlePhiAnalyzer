@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://paddlepaddle.org/schemas/phi-boundary/boundary-manifest-v1.schema.json",
+  "title": "PaddlePhiAnalyzer boundary manifest v1",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "run_id",
+    "target_id",
+    "paddle_commit",
+    "input_evidence_id",
+    "input_manifest_sha256",
+    "dependency_manifest_sha256",
+    "dependency_selection_manifest_sha256",
+    "model_call_manifest_sha256",
+    "model_call_selection_manifest_sha256",
+    "dependency_models",
+    "model_call_models",
+    "record"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "run_id": {"$ref": "#/$defs/id"},
+    "target_id": {"type": "string", "minLength": 1, "maxLength": 102},
+    "paddle_commit": {"$ref": "#/$defs/commit"},
+    "input_evidence_id": {"$ref": "#/$defs/sha256"},
+    "input_manifest_sha256": {"$ref": "#/$defs/sha256"},
+    "dependency_manifest_sha256": {"$ref": "#/$defs/sha256"},
+    "dependency_selection_manifest_sha256": {"$ref": "#/$defs/sha256"},
+    "model_call_manifest_sha256": {"$ref": "#/$defs/sha256"},
+    "model_call_selection_manifest_sha256": {"$ref": "#/$defs/sha256"},
+    "dependency_models": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/model_input"}
+    },
+    "model_call_models": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/model_input"}
+    },
+    "record": {
+      "type": "object",
+      "required": [
+        "path",
+        "sha256",
+        "readiness",
+        "scope_count",
+        "edge_count",
+        "step_count",
+        "gap_count"
+      ],
+      "properties": {
+        "path": {"const": "boundary-model.json"},
+        "sha256": {"$ref": "#/$defs/sha256"},
+        "readiness": {"enum": ["complete", "with_gaps"]},
+        "scope_count": {"type": "integer", "minimum": 1},
+        "edge_count": {"type": "integer", "minimum": 0},
+        "step_count": {"type": "integer", "minimum": 0},
+        "gap_count": {"type": "integer", "minimum": 0}
+      },
+      "additionalProperties": false
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$"
+    },
+    "commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "model_input": {
+      "type": "object",
+      "required": [
+        "candidate_id",
+        "evidence_id",
+        "manifest_sha256",
+        "record_sha256"
+      ],
+      "properties": {
+        "candidate_id": {
+          "type": "string",
+          "pattern": "^(dep|mcall)-[0-9a-f]{16}$"
+        },
+        "evidence_id": {"$ref": "#/$defs/sha256"},
+        "manifest_sha256": {"$ref": "#/$defs/sha256"},
+        "record_sha256": {"$ref": "#/$defs/sha256"}
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}
