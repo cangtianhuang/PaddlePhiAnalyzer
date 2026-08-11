@@ -53,7 +53,7 @@ Paddle: develop@7b50774466bd4325e3e3bb77484c28fa898902ed
 - [x] 将 profile、源码和 build commit 校验改为硬门禁。
 - [x] 用真实 Clang 读取 `phi::LoadKernel`，不使用旧 build 或假入口。
 - [x] 保存 AST、解析记录、命令、头文件环境和诊断证据。
-- [ ] 将 `parse`、`lower_function`、路径执行和分类接入同一运行。
+- [ ] 将入口和依赖模型接入边界步骤、路径执行和分类。
 
 完成条件：一次运行可以从固定目标到达分类步骤；即使结果为“无法判断”，也要有完整、可重复的证据。
 
@@ -70,8 +70,9 @@ Paddle: develop@7b50774466bd4325e3e3bb77484c28fa898902ed
 - [x] 列出 `std::ifstream`、`DeserializeFromStream`、`DenseTensor::dtype` 和 `CastKernel` 等实际依赖候选。
 - [x] 实现调用候选、相关性选择和 Agent 选择理由记录；4 类候选当前均选择跟进。
 - [x] 对小型公共函数进行受限跟进，对复杂调用生成明确缺口。
-- [ ] 实现通用的依赖函数建模工具，按候选提取内部条件、调用和未覆盖项。
-- [ ] 用 `DeserializeFromStream` 和 GPU `CastKernel` 验收该工具；验收结果仍归属 `load-gpu-float`，不形成新的 Kernel 运行。
+- [x] 实现通用的依赖函数建模工具，按候选提取内部条件、调用、对象读写关系和未覆盖项。
+- [x] 用 `DeserializeFromStream` 和 GPU `CastKernel` 验收该工具；验收结果仍归属 `load-gpu-float`，没有形成新的 Kernel 运行。
+- [ ] 将依赖模型产生的新调用接入范围选择，不自动递归展开。
 - [ ] 建立与文件偏移、shape 大小、反序列化和类型转换有关的边界条件。
 
 完成条件：每个相关参数和调用都有已分析证据或具体“无法判断”原因。

@@ -212,6 +212,23 @@ def test_ast_unit_accepts_qualified_entry_after_filtered_dump(tmp_path):
     assert unit.require_function('phi::SafeKernel').name == 'SafeKernel'
 
 
+def test_ast_frontend_keeps_multiple_filtered_overloads(tmp_path):
+    source = tmp_path / 'overloads.cu'
+    source.write_text(
+        'void Overload(int) {}\nvoid Overload(float) {}\n',
+        encoding='utf-8',
+    )
+    frontend = ClangAstFrontend(clang=CLANG, cache_dir=tmp_path / 'cache')
+
+    unit = frontend.parse(
+        syntax_command(source),
+        filter_name='Overload',
+    )
+
+    assert len(unit.find_functions('Overload')) == 2
+    assert unit.root.kind == 'TranslationUnitDecl'
+
+
 def test_ast_parse_error_keeps_command_and_diagnostics(tmp_path):
     source = tmp_path / 'invalid.cu'
     source.write_text('void Broken( {', encoding='utf-8')

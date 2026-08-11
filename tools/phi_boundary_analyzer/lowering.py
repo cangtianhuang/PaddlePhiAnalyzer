@@ -462,6 +462,9 @@ class _Lowerer:
         )
 
 
-def lower_function(unit: AstUnit, name: str) -> LoweringResult:
-    function = unit.require_function(name)
+def lower_ast_function(unit: AstUnit, function: AstNode) -> LoweringResult:
     return _Lowerer(str(unit.source), function).lower()
+
+
+def lower_function(unit: AstUnit, name: str) -> LoweringResult:
+    return lower_ast_function(unit, unit.require_function(name))

@@ -31,7 +31,8 @@
         "INPUT_MODEL_READY",
         "DEPENDENCIES_LISTED",
         "DEPENDENCIES_SELECTED",
-        "DEPENDENCY_SOURCES_READY"
+        "DEPENDENCY_SOURCES_READY",
+        "DEPENDENCY_MODELS_READY"
       ]
     },
     "source_lock": {

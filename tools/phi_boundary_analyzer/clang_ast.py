@@ -111,15 +111,38 @@ class AstUnit:
     from_cache: bool
     diagnostics: str = ''
 
-    def require_function(self, name: str) -> AstNode:
-        for node in self.root.walk():
-            if node.kind == 'FunctionDecl' and node.name == name:
-                return node
+    def find_functions(self, name: str) -> tuple[AstNode, ...]:
+        function_kinds = {
+            'FunctionDecl',
+            'CXXMethodDecl',
+            'CXXConstructorDecl',
+            'CXXConversionDecl',
+        }
+        matches = tuple(
+            node
+            for node in self.root.walk()
+            if node.kind in function_kinds and node.name == name
+        )
+        if matches:
+            return matches
         short_name = name.rsplit('::', 1)[-1]
         if short_name != name:
-            for node in self.root.walk():
-                if node.kind == 'FunctionDecl' and node.name == short_name:
-                    return node
+            return tuple(
+                node
+                for node in self.root.walk()
+                if node.kind in function_kinds and node.name == short_name
+            )
+        return ()
+
+    def require_function(self, name: str) -> AstNode:
+        matches = self.find_functions(name)
+        if matches:
+            with_body = tuple(
+                node
+                for node in matches
+                if any(child.kind == 'CompoundStmt' for child in node.children)
+            )
+            return with_body[0] if with_body else matches[0]
         raise KeyError(f'AST 中不存在函数：{name}')
 
     def to_dict(self) -> dict[str, object]:
@@ -213,6 +236,29 @@ def _ast_node(
         location=location,
         children=children,
     )
+
+
+def _json_ast_payload(text: str) -> dict[str, Any]:
+    decoder = json.JSONDecoder()
+    payloads: list[dict[str, Any]] = []
+    index = 0
+    while index < len(text):
+        while index < len(text) and text[index].isspace():
+            index += 1
+        if index >= len(text):
+            break
+        payload, index = decoder.raw_decode(text, index)
+        if not isinstance(payload, dict):
+            raise json.JSONDecodeError('AST 根节点不是对象', text, index)
+        payloads.append(payload)
+    if not payloads:
+        raise json.JSONDecodeError('Clang 没有返回 JSON AST', text, 0)
+    if len(payloads) == 1:
+        return payloads[0]
+    return {
+        'kind': 'TranslationUnitDecl',
+        'inner': payloads,
+    }
 
 
 class ClangAstFrontend:
@@ -314,7 +360,7 @@ class ClangAstFrontend:
 
         cache_path = self._cache_path(command, arguments, recipe)
         if cache_path.exists():
-            payload = json.loads(cache_path.read_text(encoding='utf-8'))
+            payload = _json_ast_payload(cache_path.read_text(encoding='utf-8'))
             return AstUnit(
                 root=_ast_node(payload),
                 source=command.source,
@@ -344,7 +390,7 @@ class ClangAstFrontend:
             )
 
         try:
-            payload = json.loads(result.stdout)
+            payload = _json_ast_payload(result.stdout)
         except json.JSONDecodeError as error:
             raise AstParseError(
                 arguments,

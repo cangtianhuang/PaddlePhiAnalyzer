@@ -1,0 +1,328 @@
+# Copyright (c) 2026 PaddlePaddle Authors. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+import hashlib
+import json
+from pathlib import Path
+
+import pytest
+
+from tools.phi_boundary_analyzer.build_bundle import BuildBundle
+from tools.phi_boundary_analyzer.dependency_model_bundle import (
+    _MANIFEST_FIELDS,
+    _RECORD_SUMMARY_FIELDS,
+    DependencyModelBundleError,
+    load_dependency_model_bundle,
+    prepare_dependency_model_bundle,
+)
+from tools.phi_boundary_analyzer.dependency_source_bundle import (
+    DependencySourceBundle,
+)
+from tools.phi_boundary_analyzer.profile import HeaderProfile
+from tools.phi_boundary_analyzer.workspace import AnalysisTarget
+
+COMMIT = '1' * 40
+EVIDENCE_ID = '2' * 64
+
+
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _write_json(path: Path, payload: object) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload), encoding='utf-8')
+
+
+def _context(tmp_path: Path, *, external: bool = False):
+    project = tmp_path
+    paddle = project / '.workspace/paddle'
+    run = project / '.workspace/runs/test-run'
+    build_directory = run / 'build'
+    source = paddle / 'paddle/phi/kernels/gpu/load_kernel.cu'
+    helper = paddle / 'paddle/phi/core/helper.cc'
+    source.parent.mkdir(parents=True)
+    source.write_text('void LoadKernel() {}\n', encoding='utf-8')
+    helper.parent.mkdir(parents=True)
+    helper.write_text(
+        'void Nested(int);\n'
+        'void Helper(int value) { if (value == 0) return; Nested(value); }\n'
+        'void Helper(float value, int* out) { if (value > 0) *out = 1; }\n',
+        encoding='utf-8',
+    )
+    _write_json(
+        build_directory / 'compile_commands.json',
+        [
+            {
+                'directory': str(build_directory),
+                'arguments': [
+                    'nvcc',
+                    '-std=c++17',
+                    f'-I{paddle}',
+                    '-c',
+                    str(source),
+                ],
+                'file': str(source),
+            }
+        ],
+    )
+    (build_directory / 'build-manifest.json').write_text('{}', encoding='utf-8')
+    build = BuildBundle(
+        directory=build_directory,
+        manifest=build_directory / 'build-manifest.json',
+        manifest_sha256='3' * 64,
+        compdb_fingerprint='4' * 64,
+        normalized_command_sha256='5' * 64,
+        generated_header_sha256='6' * 64,
+        protoc_version='libprotoc 1',
+        profile_id='test-profile',
+        profile_fingerprint='7' * 64,
+    )
+    source_directory = run / 'dependency-sources/dep-1111111111111111'
+    source_directory.mkdir(parents=True)
+    resolution = 'external_boundary' if external else 'source_captured'
+    record = {
+        'schema_version': 1,
+        'run_id': run.name,
+        'target_id': 'load-gpu-float',
+        'paddle_commit': COMMIT,
+        'candidate': {
+            'candidate_id': 'dep-1111111111111111',
+            'function': 'std::ifstream::<constructor>'
+            if external
+            else 'Helper',
+            'kind': 'constructor' if external else 'call',
+        },
+        'resolution': resolution,
+        'sources': []
+        if external
+        else [
+            {
+                'role': 'definition',
+                'path': 'paddle/phi/core/helper.cc',
+                'start_line': 2,
+                'end_line': 2,
+            },
+            {
+                'role': 'definition',
+                'path': 'paddle/phi/core/helper.cc',
+                'start_line': 3,
+                'end_line': 3,
+            },
+        ],
+        'gaps': [
+            {'code': 'external-source', 'message': '标准库不在 Paddle 源码内。'}
+        ]
+        if external
+        else [],
+    }
+    _write_json(source_directory / 'dependency-source.json', record)
+    (source_directory / 'dependency-source-manifest.json').write_text(
+        '{}', encoding='utf-8'
+    )
+    source_bundle = DependencySourceBundle(
+        directory=source_directory,
+        manifest=source_directory / 'dependency-source-manifest.json',
+        manifest_sha256='8' * 64,
+        record_sha256=_sha256(source_directory / 'dependency-source.json'),
+        candidate_id='dep-1111111111111111',
+        resolution=resolution,
+        source_count=0 if external else 2,
+        definition_count=0 if external else 2,
+        gap_count=1 if external else 0,
+    )
+    target = AnalysisTarget(
+        target_id='load-gpu-float',
+        paddle_commit=COMMIT,
+        kernel_name='load',
+        backend='GPU',
+        layout='ALL_LAYOUT',
+        dtype='float',
+        source=Path('paddle/phi/kernels/gpu/load_kernel.cu'),
+        entry='phi::LoadKernel',
+    )
+    profile = HeaderProfile(
+        profile_id='test-profile',
+        manifest_path=project / 'profile.json',
+        clang=Path('/usr/bin/clang++-20'),
+        clang_version='20.1.2',
+        cuda_version='12.8.2',
+        cuda_root=Path('/usr/local/cuda'),
+        paddle_commit=COMMIT,
+        parse_mode='clang-native-cuda-discovery',
+        fingerprint='7' * 64,
+        include_dirs=(),
+    )
+    return project, paddle, run, target, source_bundle, build, profile
+
+
+def test_dependency_model_schema_matches_manifest_fields():
+    schema = json.loads(
+        Path(
+            'schemas/phi-boundary/dependency-model-manifest-v1.schema.json'
+        ).read_text(encoding='utf-8')
+    )
+
+    assert set(schema['required']) == _MANIFEST_FIELDS
+    assert set(schema['properties']['record']['required']) == (
+        _RECORD_SUMMARY_FIELDS
+    )
+
+
+def test_dependency_model_keeps_overloads_conditions_calls_and_writes(tmp_path):
+    project, paddle, run, target, source_bundle, build, profile = _context(
+        tmp_path
+    )
+
+    bundle = prepare_dependency_model_bundle(
+        project_root=project,
+        run_directory=run,
+        paddle_root=paddle,
+        target=target,
+        paddle_commit=COMMIT,
+        candidate_id=source_bundle.candidate_id,
+        source_bundle=source_bundle,
+        source_evidence_id=EVIDENCE_ID,
+        build_bundle=build,
+        profile=profile,
+    )
+    record = json.loads(
+        (bundle.directory / 'dependency-model.json').read_text(encoding='utf-8')
+    )
+
+    assert record['run_id'] == 'test-run'
+    assert bundle.function_count == 2
+    assert record['parse']['attempts'][0]['policy'] == (
+        'fixed-profile-host-source-v1'
+    )
+    assert all(model['branches'] for model in record['functions'])
+    assert any(
+        call['function'] == 'Nested'
+        for model in record['functions']
+        for call in model['direct_calls']
+    )
+    pointer_model = next(
+        model for model in record['functions'] if 'int *' in model['signature']
+    )
+    out_access = next(
+        item
+        for item in pointer_model['parameter_access']
+        if item['name'] == 'out'
+    )
+    assert out_access['access'] == 'read_write'
+    assert record['new_dependency_candidates']
+
+
+def test_dependency_model_records_external_boundary_without_parsing(tmp_path):
+    project, paddle, run, target, source_bundle, build, profile = _context(
+        tmp_path,
+        external=True,
+    )
+
+    bundle = prepare_dependency_model_bundle(
+        project_root=project,
+        run_directory=run,
+        paddle_root=paddle,
+        target=target,
+        paddle_commit=COMMIT,
+        candidate_id=source_bundle.candidate_id,
+        source_bundle=source_bundle,
+        source_evidence_id=EVIDENCE_ID,
+        build_bundle=build,
+        profile=profile,
+    )
+
+    assert bundle.resolution == 'gap_recorded'
+    assert bundle.attempt_count == 0
+    assert bundle.gap_count == 1
+
+
+def test_dependency_model_rejects_modified_ast(tmp_path):
+    project, paddle, run, target, source_bundle, build, profile = _context(
+        tmp_path
+    )
+    bundle = prepare_dependency_model_bundle(
+        project_root=project,
+        run_directory=run,
+        paddle_root=paddle,
+        target=target,
+        paddle_commit=COMMIT,
+        candidate_id=source_bundle.candidate_id,
+        source_bundle=source_bundle,
+        source_evidence_id=EVIDENCE_ID,
+        build_bundle=build,
+        profile=profile,
+    )
+    (bundle.directory / 'ast-01.json').write_text('{}', encoding='utf-8')
+
+    with pytest.raises(DependencyModelBundleError, match='AST 哈希'):
+        load_dependency_model_bundle(
+            project_root=project,
+            directory=bundle.directory,
+            paddle_root=paddle,
+            target=target,
+            paddle_commit=COMMIT,
+            candidate_id=source_bundle.candidate_id,
+            source_bundle=source_bundle,
+            source_evidence_id=EVIDENCE_ID,
+            build_bundle=build,
+            profile=profile,
+        )
+
+
+def test_dependency_model_appends_correction_for_legacy_run_identity(tmp_path):
+    project, paddle, run, target, source_bundle, build, profile = _context(
+        tmp_path
+    )
+    original = prepare_dependency_model_bundle(
+        project_root=project,
+        run_directory=run,
+        paddle_root=paddle,
+        target=target,
+        paddle_commit=COMMIT,
+        candidate_id=source_bundle.candidate_id,
+        source_bundle=source_bundle,
+        source_evidence_id=EVIDENCE_ID,
+        build_bundle=build,
+        profile=profile,
+    )
+    record_path = original.directory / 'dependency-model.json'
+    record = json.loads(record_path.read_text(encoding='utf-8'))
+    record['run_id'] = 'runs'
+    _write_json(record_path, record)
+    manifest_path = original.directory / 'dependency-model-manifest.json'
+    manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+    manifest['record']['sha256'] = _sha256(record_path)
+    _write_json(manifest_path, manifest)
+
+    corrected = prepare_dependency_model_bundle(
+        project_root=project,
+        run_directory=run,
+        paddle_root=paddle,
+        target=target,
+        paddle_commit=COMMIT,
+        candidate_id=source_bundle.candidate_id,
+        source_bundle=source_bundle,
+        source_evidence_id=EVIDENCE_ID,
+        build_bundle=build,
+        profile=profile,
+    )
+    corrected_record = json.loads(
+        (corrected.directory / 'dependency-model.json').read_text(
+            encoding='utf-8'
+        )
+    )
+
+    assert corrected.directory.parent.name == 'dependency-model-corrections'
+    assert corrected_record['run_id'] == 'test-run'

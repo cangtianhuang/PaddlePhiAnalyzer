@@ -89,7 +89,7 @@ plugins/paddle-phi-analyzer/scripts/phi-tool run-create \
   --project-root .
 ```
 
-然后根据返回的 `run_id` 和 `next_allowed_tools` 继续。首步 `run-target-check` 会确认官方仓库地址、分支、commit、浅 clone 状态、干净工作树和唯一注册入口。检查通过后，`run-build-prepare` 会在该运行目录生成当前 commit 的必要头文件和最小编译记录，不编译 Paddle；随后 `run-source-read` 使用这些资料读取入口 AST，`run-input-describe` 记录参数和源码条件，`run-dependency-list` 列出调用候选，`run-dependency-select` 保存外部 Agent 对每个候选的决定和理由。`run-dependency-source-read` 一次读取一个被选依赖，只沿受限 include 和当前后端实现路径查找。
+然后根据返回的 `run_id` 和 `next_allowed_tools` 继续。首步 `run-target-check` 会确认官方仓库地址、分支、commit、浅 clone 状态、干净工作树和唯一注册入口。检查通过后，工具依次准备最小编译资料、读取入口、描述输入、列出依赖并保存外部 Agent 的范围选择。`run-dependency-source-read` 一次读取一个被选依赖；`run-dependency-model` 再用固定解析环境提取该依赖的重载、条件、调用、对象读写关系和明确缺口。
 
 ## 当前进度
 
@@ -101,10 +101,10 @@ plugins/paddle-phi-analyzer/scripts/phi-tool run-create \
 - 已固定首个目标 `phi::LoadKernel`，并确认注册唯一匹配。
 - 已建立 `AGENTS.md`、项目内 Skill/Plugin、运行发现、创建、完整性审计、状态查询和目标门禁接口。
 - 已将同版本生成头文件、最小编译记录和固定 profile 接入运行状态，资料被改动时完整性检查会停止。
-- 真实 Paddle 目前贯通到 `DEPENDENCY_SOURCES_READY`，输入、依赖选择和受限源码资料均已保存并由状态查询复核。
+- 真实 Paddle 目前贯通到 `DEPENDENCY_MODELS_READY`，输入、依赖选择、受限源码和依赖模型均已保存并由状态查询复核。
 - 当前记录 6 个入口参数、5 个边界相关参数、9 条条件和 3 个未确认项；依赖列表有 4 类候选、5 个调用位置。
-- 阶段 A、阶段 B 已完成；阶段 C 已完成输入描述、依赖选择和受限源码读取。小型 getter 可有限展开，复杂函数与标准库边界保留明确缺口。
-- 下一步开发通用的“依赖函数建模”工具，输入仍是当前 `run_id` 和已选候选编号，输出函数条件、调用和未覆盖项。先用 `DeserializeFromStream` 和 GPU `CastKernel` 验收该能力，但不为它们创建新目标，也不手工写死这两个函数的分析结果。
+- 阶段 A、阶段 B 已完成；阶段 C 已完成输入描述、依赖选择、受限源码读取和通用依赖函数建模。三个反序列化重载、GPU `CastKernel` 的通用模板与本次 `float/GPUContext` 版本均被分开保存，标准库边界仍保留明确缺口。
+- 下一步把依赖模型产生的新调用候选接入同一套范围选择，并建立文件偏移、shape、反序列化结果和类型转换之间的边界条件。不会自动展开 `CastCUDAKernel`。
 - 路径、分类和报告的完整闭环仍只在 fixture 中成立。
 
 当前状态和后续步骤见[开发状态](docs/phi_boundary_analyzer/development-log.md)与[Agent 工具集和 `LoadKernel` 计划](docs/superpowers/plans/2026-08-04-agent-toolkit-load-kernel.md)。

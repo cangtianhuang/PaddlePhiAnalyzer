@@ -70,6 +70,7 @@ def test_help_lists_inventory_command_in_chinese():
     assert 'run-dependency-list' in result.stdout
     assert 'run-dependency-select' in result.stdout
     assert 'run-dependency-source-read' in result.stdout
+    assert 'run-dependency-model' in result.stdout
 
 
 def test_unknown_command_returns_nonzero():

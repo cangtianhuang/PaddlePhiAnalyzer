@@ -229,6 +229,8 @@ CREATED
 | `run-input-describe` | `run_id` | 参数、直接条件、来源、未确认项 | 已实现 |
 | `run-dependency-list` | `run_id` | 调用候选、位置、涉及参数 | 已实现 |
 | `run-dependency-select` | `run_id`、选择请求 | 每个候选的跟进决定和理由 | 已实现 |
+| `run-dependency-source-read` | `run_id`、候选编号 | 受限源码、位置和缺口 | 已实现 |
+| `run-dependency-model` | `run_id`、候选编号 | 重载、条件、调用、读写关系和缺口 | 已实现 |
 | 提取边界步骤 | `run_id`、入口 | IR、未支持节点 | 有 fixture 基础 |
 | 生成边界条件 | `run_id`、输入模型 | 合法条件集合 | 只有固定 Tensor 条件 |
 | 检查路径 | `run_id`、条件集合 | 路径、危险点、未完成原因 | 有 fixture 基础 |

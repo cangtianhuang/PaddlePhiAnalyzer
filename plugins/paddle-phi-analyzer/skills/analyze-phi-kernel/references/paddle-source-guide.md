@@ -31,6 +31,8 @@ implementation: paddle/phi/kernels/impl/load_kernel_impl.h
 
 `run-dependency-source-read` 已保存这些候选的受限资料：`DenseTensor::dtype` 精确定位到 `paddle/phi/core/dense_tensor.h:142`，允许有限展开；反序列化函数和 GPU 类型转换函数已保存声明与实现片段，但较复杂，需要在当前运行中建立依赖节点；`std::ifstream` 只记录为 Paddle 外部边界。源码资料不等于依赖分析结论，也不能据此为 `CastKernel` 创建另一个目标。
 
+`run-dependency-model` 已进一步保存一个 `dtype` 模型、三个 `DeserializeFromStream` 重载，以及 GPU `CastKernel` 的通用模板和本次 `float/GPUContext` 版本。`CastKernel` 模型确认 `out` 同时被读取和可能写入，并把 `CastCUDAKernel`、`Copy` 等调用列为后续候选；它没有自动展开这些调用。标准库文件构造继续作为明确外部缺口。
+
 ## 安全边界
 
 - Paddle clone 保持只读。

@@ -20,7 +20,7 @@ plugins/paddle-phi-analyzer/scripts/phi-tool <command> [arguments]
 {
   "schema_version": 1,
   "tool": "run-status",
-  "tool_version": "0.1.7",
+  "tool_version": "0.1.9",
   "run_id": "...",
   "target_id": "load-gpu-float",
   "paddle_commit": "...",
@@ -44,6 +44,7 @@ plugins/paddle-phi-analyzer/scripts/phi-tool <command> [arguments]
 - `schemas/phi-boundary/dependency-selection-request-v1.schema.json`
 - `schemas/phi-boundary/dependency-selection-manifest-v1.schema.json`
 - `schemas/phi-boundary/dependency-source-manifest-v1.schema.json`
+- `schemas/phi-boundary/dependency-model-manifest-v1.schema.json`
 
 只有跨运行查询，或在读取运行前发生错误时，`run_id`、`target_id` 和 `paddle_commit` 才能为 null。
 
@@ -200,15 +201,37 @@ plugins/paddle-phi-analyzer/scripts/phi-tool run-dependency-source-read \
 
 `inline_allowed` 只表示定义足够小，可以进入后续分析，不表示逻辑已通过。`separate_analysis_required` 是现有资料中的兼容名称，实际含义是“需要在当前运行中建立独立依赖节点”；它不允许创建另一个 Kernel 目标。所有 `follow` 候选完成后进入 `DEPENDENCY_SOURCES_READY`。
 
+### 建立一个依赖模型
+
+```bash
+plugins/paddle-phi-analyzer/scripts/phi-tool run-dependency-model \
+  --run-id <run-id> \
+  --candidate-id <dep-id> \
+  --project-root .
+```
+
+工具只接受当前运行中已完成源码读取的 `follow` 候选。它使用固定 Clang、CUDA 头文件和入口编译资料；独立 `.cc` 与 `.cu` 会采用记录在资料中的受控语言模式，不修改 Paddle，也不生成目标文件。
+
+每个结果绑定最近一次已审计的源码证据，并保存解析命令、命令指纹、AST、诊断和哈希。`functions` 分开记录重载或模板实例，包括参数、条件、返回、直接调用和对象读写关系。`new_dependency_candidates` 只是后续范围选择的输入，当前不能自动跟进。`gaps` 中的解析或降级缺口会继续阻止 `SUPPORTED_STATIC`。
+
+结果含义：
+
+- `modeled`：已建立模型，且当前降级器没有留下缺口。
+- `modeled_with_gaps`：已建立可用模型，但仍有不支持的语法或其他明确缺口。
+- `gap_recorded`：无法建立函数模型，例如标准库外部边界；缺口已保存。
+
+所有 `follow` 候选都有模型或明确缺口后进入 `DEPENDENCY_MODELS_READY`。该状态不是分析结论。
+
 ## 当前状态机
 
 ```text
 CREATED -> TARGET_VERIFIED -> BUILD_READY -> SOURCE_READY
         -> INPUT_MODEL_READY -> DEPENDENCIES_LISTED
         -> DEPENDENCIES_SELECTED -> DEPENDENCY_SOURCES_READY
+        -> DEPENDENCY_MODELS_READY
 ```
 
-创建运行后只允许 `run-target-check`。到达 `TARGET_VERIFIED` 后允许 `run-build-prepare`，到达 `BUILD_READY` 后允许 `run-source-read`，到达 `SOURCE_READY` 后允许 `run-input-describe`。到达 `INPUT_MODEL_READY` 后允许 `run-dependency-list`，到达 `DEPENDENCIES_LISTED` 后允许 `run-dependency-select`，到达 `DEPENDENCIES_SELECTED` 后允许 `run-dependency-source-read`。到达 `DEPENDENCY_SOURCES_READY` 后必须停止；依赖内部条件、路径、分类和报告尚未开放。没有 `follow` 候选时，提交选择后可直接进入该状态。
+创建运行后只允许 `run-target-check`，后续只调用 `next_allowed_tools`。到达 `DEPENDENCIES_SELECTED` 后允许 `run-dependency-source-read`；到达 `DEPENDENCY_SOURCES_READY` 后允许 `run-dependency-model`。到达 `DEPENDENCY_MODELS_READY` 后必须停止；新调用范围选择、路径、分类和报告尚未开放。没有 `follow` 候选时，提交选择后可直接进入最终状态。
 
 ## 旧命令
 
