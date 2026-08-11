@@ -39,7 +39,9 @@ implementation: paddle/phi/kernels/impl/load_kernel_impl.h
 
 `run-model-call-model` 已为 7 项建立函数模型或保存缺口。`Convert`、`TensorFromStream` 和 `Copy` 分别保存 6、2 和 10 个函数模型，但仍有未支持语法；`CastCUDAKernel` 的固定解析失败；`read`、`resize` 和 `IsSharedWith` 沿用源码缺口。模型中新出现的调用没有继续展开。
 
-`run-boundary-compose` 已把入口、4 个首轮依赖和 7 个模型调用连接成统一资料。当前有 12 个范围节点、11 条调用连接、160 个条件/返回/读写步骤和 45 个缺口。工具只知道入口调用涉及哪些入口参数，还不知道每个实参对应被调函数的哪个参数；这一点不能由 Agent 根据函数名补全。该资料没有安全分类。
+`run-boundary-compose` 已把入口、4 个首轮依赖和 7 个模型调用连接成统一资料，共有 12 个范围节点、11 条调用连接、160 个条件/返回/读写步骤和 45 个原始缺口。
+
+`run-boundary-condition-build` 进一步读取已有 AST。它完整对应了 `DeserializeFromStream`、`dtype`、`CastKernel`、`TensorFromStream` 和 `Copy` 的实参与函数参数。标准库构造、`read`、`resize`、`CastCUDAKernel` 和 `IsSharedWith` 只能恢复实参，缺少完整函数模型；`Convert` 在同一宏位置有两种不同实参，保留为歧义。文件偏移、shape、字节数、输出和类型转换都有已确认事实，但大小乘法、文件范围和底层 GPU 转换等限制仍未确认。该资料没有安全分类。
 
 ## 安全边界
 

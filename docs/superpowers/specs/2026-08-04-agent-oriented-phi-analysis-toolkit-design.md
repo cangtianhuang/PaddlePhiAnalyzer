@@ -211,6 +211,7 @@ CREATED
   -> MODEL_CALL_SOURCES_READY
   -> MODEL_CALL_MODELS_READY
   -> IR_READY
+  -> BOUNDARY_CONDITIONS_READY
   -> PATHS_CHECKED
   -> CLASSIFIED
   -> REPORTED
@@ -242,7 +243,7 @@ CREATED
 | `run-model-call-source-read` | `run_id`、候选编号 | 已选调用的受限源码、位置和缺口 | 已实现 |
 | `run-model-call-model` | `run_id`、候选编号 | 已选调用的参数、条件、调用、读写和缺口 | 已实现 |
 | `run-boundary-compose` | `run_id` | 入口、两层调用、边界步骤和缺口 | 已实现 |
-| 生成边界条件 | `run_id`、输入模型 | 合法条件集合 | 只有固定 Tensor 条件 |
+| `run-boundary-condition-build` | `run_id`、统一边界资料 | 参数对应、确认条件和未确认限制 | 已用 `LoadKernel` 验收；其他 Kernel 仍需增加对应规则 |
 | 检查路径 | `run_id`、条件集合 | 路径、危险点、未完成原因 | 有 fixture 基础 |
 | 执行规则 | `run_id` | 问题与通过证据 | 现有规则很少 |
 | 生成报告 | `run_id` | JSON、Markdown、校验结果 | 尚无统一报告 |

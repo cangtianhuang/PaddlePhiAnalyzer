@@ -854,7 +854,7 @@ def test_model_call_model_event_opens_boundary_compose():
     assert RunStore._next_tools(state) == ('run-boundary-compose',)
 
 
-def test_boundary_compose_event_reaches_ir_ready_and_stops():
+def test_boundary_compose_event_opens_boundary_condition_build():
     event = {
         'timestamp': '2026-08-11T00:00:00Z',
         'tool': 'run-boundary-compose',
@@ -869,7 +869,41 @@ def test_boundary_compose_event_reaches_ir_ready_and_stops():
     )
 
     assert state == RunState.IR_READY
+    assert RunStore._next_tools(state) == ('run-boundary-condition-build',)
+
+
+def test_boundary_condition_event_reaches_ready_and_stops():
+    event = {
+        'timestamp': '2026-08-11T00:00:00Z',
+        'tool': 'run-boundary-condition-build',
+        'from_state': 'IR_READY',
+        'to_state': 'BOUNDARY_CONDITIONS_READY',
+    }
+
+    state = RunStore._validate_event_transition(
+        event,
+        current_state=RunState.IR_READY,
+        index=1,
+    )
+
+    assert state == RunState.BOUNDARY_CONDITIONS_READY
     assert RunStore._next_tools(state) == ()
+
+
+def test_boundary_condition_event_cannot_skip_boundary_compose():
+    event = {
+        'timestamp': '2026-08-11T00:00:00Z',
+        'tool': 'run-boundary-condition-build',
+        'from_state': 'MODEL_CALL_MODELS_READY',
+        'to_state': 'BOUNDARY_CONDITIONS_READY',
+    }
+
+    with pytest.raises(RunStateError, match='boundary condition 状态转换'):
+        RunStore._validate_event_transition(
+            event,
+            current_state=RunState.MODEL_CALL_MODELS_READY,
+            index=1,
+        )
 
 
 def test_model_call_model_event_cannot_skip_source_step():

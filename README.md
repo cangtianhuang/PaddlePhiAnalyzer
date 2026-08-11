@@ -89,7 +89,7 @@ plugins/paddle-phi-analyzer/scripts/phi-tool run-create \
   --project-root .
 ```
 
-然后根据返回的 `run_id` 和 `next_allowed_tools` 继续。首步 `run-target-check` 会确认官方仓库地址、分支、commit、浅 clone 状态、干净工作树和唯一注册入口。检查通过后，工具依次准备最小编译资料、读取入口、描述输入、列出依赖并保存外部 Agent 的范围选择。`run-dependency-source-read` 一次读取一个被选依赖；`run-dependency-model` 再用固定解析环境提取该依赖的重载、条件、调用、对象读写关系和明确缺口。模型中的新调用完成选择和源码读取后，`run-model-call-model` 逐项建立相同格式的函数模型，不会自动递归展开。最后由 `run-boundary-compose` 把入口、首轮依赖和已选调用连接起来；无法确认的参数对应关系会留下缺口。
+然后根据返回的 `run_id` 和 `next_allowed_tools` 继续。首步 `run-target-check` 会确认官方仓库地址、分支、commit、浅 clone 状态、干净工作树和唯一注册入口。检查通过后，工具依次准备最小编译资料、读取入口、描述输入、列出依赖并保存外部 Agent 的范围选择。`run-dependency-source-read` 一次读取一个被选依赖；`run-dependency-model` 再用固定解析环境提取该依赖的重载、条件、调用、对象读写关系和明确缺口。模型中的新调用完成选择和源码读取后，`run-model-call-model` 逐项建立相同格式的函数模型，不会自动递归展开。`run-boundary-compose` 把入口、首轮依赖和已选调用连接起来；`run-boundary-condition-build` 再从固定 AST 恢复调用参数，并整理文件、偏移、shape、字节数、输出和类型转换条件。无法确认的对应关系或限制仍会留下缺口。
 
 ## 当前进度
 
@@ -101,11 +101,11 @@ plugins/paddle-phi-analyzer/scripts/phi-tool run-create \
 - 已固定首个目标 `phi::LoadKernel`，并确认注册唯一匹配。
 - 已建立 `AGENTS.md`、项目内 Skill/Plugin、运行发现、创建、完整性审计、状态查询和目标门禁接口。
 - 已将同版本生成头文件、最小编译记录和固定 profile 接入运行状态，资料被改动时完整性检查会停止。
-- 真实 Paddle 目前贯通到 `IR_READY`，输入、两轮依赖选择、受限源码、函数模型和统一边界资料均已保存并由状态查询复核。
+- 真实 Paddle 目前贯通到 `BOUNDARY_CONDITIONS_READY`，输入、两轮依赖选择、受限源码、函数模型、统一边界资料和边界条件均已保存并由状态查询复核。
 - 当前记录 6 个入口参数、5 个边界相关参数、9 条条件和 3 个未确认项；依赖列表有 4 类候选、5 个调用位置。
 - 阶段 A、阶段 B 已完成；阶段 C 已完成输入描述、首轮依赖选择、受限源码读取、通用依赖函数建模和模型调用范围选择。三个反序列化重载、GPU `CastKernel` 的通用模板与本次 `float/GPUContext` 版本均被分开保存，标准库边界仍保留明确缺口。
 - 模型中的 60 条调用记录已压缩为 16 个选择项，另有 24 条低价值调用留下过滤记录。当前选择继续跟进 7 项，包括 `TensorFromStream`、流读取、尺寸分配、`CastCUDAKernel` 和输出别名路径。
-- 统一资料包含 12 个范围节点、11 条调用连接、160 个步骤和 45 个明确缺口；下一步补充文件偏移、shape、反序列化结果和类型转换之间的边界条件。统一资料不是安全结论，也没有分类。
+- 条件工具完整对应 5 条调用连接，并为其余 6 条保留缺失模型或歧义；文件偏移、shape、字节数、输出和类型转换均已有确认项与未确认项。下一步检查这些条件能到达的路径。当前资料不是安全结论，也没有分类。
 - 路径、分类和报告的完整闭环仍只在 fixture 中成立。
 
 当前状态和后续步骤见[开发状态](docs/phi_boundary_analyzer/development-log.md)与[Agent 工具集和 `LoadKernel` 计划](docs/superpowers/plans/2026-08-04-agent-toolkit-load-kernel.md)。

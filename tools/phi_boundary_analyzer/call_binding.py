@@ -1,0 +1,376 @@
+# Copyright (c) 2026 PaddlePaddle Authors. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from .entry_ast import called_target, referenced_names, walk_nodes
+
+_CALL_KINDS = {
+    'CallExpr',
+    'CXXMemberCallExpr',
+    'CXXConstructExpr',
+    'CXXOperatorCallExpr',
+}
+_WRAPPERS = {
+    'CStyleCastExpr',
+    'CXXFunctionalCastExpr',
+    'CXXStaticCastExpr',
+    'ExprWithCleanups',
+    'ImplicitCastExpr',
+    'MaterializeTemporaryExpr',
+    'ParenExpr',
+}
+
+
+class CallBindingError(ValueError):
+    pass
+
+
+def _children(node: dict[str, Any]) -> tuple[dict[str, Any], ...]:
+    children = node.get('children')
+    if not isinstance(children, list) or not all(
+        isinstance(child, dict) for child in children
+    ):
+        raise CallBindingError('AST 的 children 结构无效')
+    return tuple(children)
+
+
+def _type(node: dict[str, Any]) -> str | None:
+    value = node.get('type_name')
+    return value if isinstance(value, str) and value else None
+
+
+def expression_text(node: dict[str, Any], depth: int = 0) -> str:
+    if depth >= 10:
+        return f'<{node.get("kind", "Unknown")}>'
+    kind = node.get('kind')
+    children = _children(node)
+    if kind == 'DeclRefExpr':
+        value = node.get('referenced_name') or node.get('name')
+        return str(value) if value else '<unnamed>'
+    if kind == 'MemberExpr':
+        base = expression_text(children[0], depth + 1) if children else ''
+        name = node.get('name') or '<member>'
+        return f'{base}.{name}' if base else str(name)
+    if isinstance(kind, str) and kind.endswith('Literal'):
+        value = node.get('value')
+        return str(value).lower() if value is not None else kind
+    if kind == 'UnaryOperator' and children:
+        return f'{node.get("opcode") or "?"}{expression_text(children[0], depth + 1)}'
+    if (
+        kind in {'BinaryOperator', 'CompoundAssignOperator'}
+        and len(children) == 2
+    ):
+        return (
+            f'{expression_text(children[0], depth + 1)} '
+            f'{node.get("opcode") or "?"} '
+            f'{expression_text(children[1], depth + 1)}'
+        )
+    if kind == 'ConditionalOperator' and len(children) == 3:
+        return (
+            f'{expression_text(children[0], depth + 1)} ? '
+            f'{expression_text(children[1], depth + 1)} : '
+            f'{expression_text(children[2], depth + 1)}'
+        )
+    if kind == 'InitListExpr':
+        return (
+            '{'
+            + ', '.join(expression_text(child, depth + 1) for child in children)
+            + '}'
+        )
+    if kind in _WRAPPERS and children:
+        return expression_text(children[0], depth + 1)
+    if kind in _CALL_KINDS:
+        name = _call_name(node)
+        _, arguments = _receiver_and_arguments(node)
+        return (
+            f'{name}('
+            + ', '.join(
+                expression_text(child, depth + 1) for child in arguments
+            )
+            + ')'
+        )
+    name = node.get('name')
+    if isinstance(name, str) and name:
+        return name
+    if len(children) == 1:
+        return expression_text(children[0], depth + 1)
+    return f'<{kind or "Unknown"}>'
+
+
+def _call_name(node: dict[str, Any]) -> str:
+    if node.get('kind') == 'CXXConstructExpr':
+        value = _type(node)
+        return value or '<constructor>'
+    name, _ = called_target(node)
+    return name or '<unknown>'
+
+
+def _receiver_and_arguments(
+    node: dict[str, Any],
+) -> tuple[dict[str, Any] | None, tuple[dict[str, Any], ...]]:
+    children = _children(node)
+    kind = node.get('kind')
+    if kind == 'CXXConstructExpr':
+        return None, children
+    if kind == 'CXXMemberCallExpr':
+        if not children:
+            return None, ()
+        member = next(
+            (
+                item
+                for item in walk_nodes(children[0])
+                if item.get('kind') == 'MemberExpr'
+            ),
+            None,
+        )
+        receiver_children = _children(member) if member is not None else ()
+        receiver = receiver_children[0] if receiver_children else None
+        return receiver, children[1:]
+    return None, children[1:] if children else ()
+
+
+def _relative_location(
+    node: dict[str, Any], paddle_root: Path
+) -> dict[str, object] | None:
+    value = node.get('location')
+    if not isinstance(value, dict):
+        return None
+    path = value.get('file')
+    line = value.get('line')
+    column = value.get('column')
+    if (
+        not isinstance(path, str)
+        or not isinstance(line, int)
+        or not isinstance(column, int)
+    ):
+        return None
+    try:
+        relative = Path(path).resolve().relative_to(paddle_root.resolve())
+    except ValueError as error:
+        raise CallBindingError(f'调用位置不属于固定 Paddle：{path}') from error
+    return {'path': relative.as_posix(), 'line': line, 'column': column}
+
+
+def _matches_name(node: dict[str, Any], function: str) -> bool:
+    if node.get('kind') == 'CXXConstructExpr':
+        expected = function.removesuffix('::<constructor>')
+        actual = _type(node) or ''
+        return actual == expected or actual.endswith(f'::{expected}')
+    actual = _call_name(node)
+    return (
+        actual == function
+        or actual.rsplit('::', 1)[-1] == function.rsplit('::', 1)[-1]
+    )
+
+
+def _call_payload(
+    node: dict[str, Any], *, paddle_root: Path
+) -> dict[str, object]:
+    receiver, arguments = _receiver_and_arguments(node)
+    return {
+        'kind': node.get('kind'),
+        'location': _relative_location(node, paddle_root),
+        'result_type': _type(node),
+        'receiver': (
+            {
+                'expression': expression_text(receiver),
+                'referenced_names': list(referenced_names(receiver)),
+                'source_type': _type(receiver),
+            }
+            if receiver is not None
+            else None
+        ),
+        'arguments': [
+            {
+                'index': index,
+                'expression': expression_text(argument),
+                'referenced_names': list(referenced_names(argument)),
+                'source_type': _type(argument),
+            }
+            for index, argument in enumerate(arguments)
+        ],
+        'resolved_callee': called_target(node)[1]
+        if node.get('kind') != 'CXXConstructExpr'
+        else True,
+    }
+
+
+def _quality(call: dict[str, object]) -> tuple[int, int]:
+    values = [call.get('result_type')]
+    arguments = call.get('arguments')
+    if isinstance(arguments, list):
+        values.extend(
+            item.get('source_type')
+            for item in arguments
+            if isinstance(item, dict)
+        )
+    concrete = sum(
+        isinstance(value, str) and 'dependent type' not in value
+        for value in values
+    )
+    return concrete, int(call.get('resolved_callee') is True)
+
+
+def locate_calls(
+    root: dict[str, Any],
+    *,
+    paddle_root: Path,
+    function: str,
+    locations: list[dict[str, object]],
+) -> list[dict[str, object]]:
+    calls: list[dict[str, object]] = []
+    for expected in locations:
+        matches = []
+        for node in walk_nodes(root):
+            if node.get('kind') not in _CALL_KINDS or not _matches_name(
+                node, function
+            ):
+                continue
+            if _relative_location(node, paddle_root) == expected:
+                matches.append(_call_payload(node, paddle_root=paddle_root))
+        if not matches:
+            calls.append(
+                {
+                    'location': expected,
+                    'status': 'unavailable',
+                    'reason': '固定 AST 中没有找到该调用位置。',
+                    'alternatives': [],
+                }
+            )
+            continue
+        best_quality = max(_quality(item) for item in matches)
+        best = [item for item in matches if _quality(item) == best_quality]
+        identities: dict[tuple[object, ...], dict[str, object]] = {}
+        for item in best:
+            receiver = item.get('receiver')
+            receiver_text = (
+                receiver.get('expression')
+                if isinstance(receiver, dict)
+                else None
+            )
+            arguments = item.get('arguments')
+            argument_text = (
+                tuple(
+                    argument.get('expression')
+                    for argument in arguments
+                    if isinstance(argument, dict)
+                )
+                if isinstance(arguments, list)
+                else ()
+            )
+            identities[(receiver_text, argument_text)] = item
+        if len(identities) != 1:
+            calls.append(
+                {
+                    'location': expected,
+                    'status': 'ambiguous',
+                    'reason': '同一源码位置存在多个不同的调用解释。',
+                    'alternatives': list(identities.values()),
+                }
+            )
+            continue
+        selected = next(iter(identities.values()))
+        calls.append(
+            {
+                **selected,
+                'status': 'located',
+                'equivalent_ast_nodes': len(best),
+            }
+        )
+    return calls
+
+
+def bind_call_parameters(
+    call: dict[str, object],
+    functions: list[dict[str, Any]],
+) -> dict[str, object]:
+    if call.get('status') != 'located':
+        return call
+    arguments = call.get('arguments')
+    if not isinstance(arguments, list):
+        raise CallBindingError('调用记录缺少参数数组')
+    arity_matches = [
+        function
+        for function in functions
+        if isinstance(function.get('parameters'), list)
+        and len(function['parameters']) == len(arguments)
+    ]
+    if not arity_matches:
+        return {
+            **call,
+            'status': 'arguments_only',
+            'callee_models': [],
+            'reason': '已恢复实参，但被调函数模型没有同参数数量的定义。',
+        }
+    parameter_layouts = {
+        tuple(
+            (
+                str(parameter.get('name')),
+                str(parameter.get('type')),
+            )
+            for parameter in function['parameters']
+            if isinstance(parameter, dict)
+        )
+        for function in arity_matches
+    }
+    name_layouts = {
+        tuple(item[0] for item in layout) for layout in parameter_layouts
+    }
+    if len(name_layouts) != 1:
+        return {
+            **call,
+            'status': 'ambiguous',
+            'callee_models': [
+                function.get('model_id') for function in arity_matches
+            ],
+            'reason': '多个同参数数量的函数模型使用了不同参数顺序。',
+        }
+    names = next(iter(name_layouts))
+    type_options = [
+        sorted(
+            {
+                str(function['parameters'][index].get('type'))
+                for function in arity_matches
+                if isinstance(function['parameters'][index], dict)
+            }
+        )
+        for index in range(len(arguments))
+    ]
+    bound_arguments = []
+    for index, argument in enumerate(arguments):
+        assert isinstance(argument, dict)
+        bound_arguments.append(
+            {
+                **argument,
+                'parameter_name': names[index],
+                'parameter_types': type_options[index],
+                'status': 'bound',
+            }
+        )
+    return {
+        **call,
+        'status': 'bound',
+        'arguments': bound_arguments,
+        'callee_models': [
+            {
+                'model_id': function.get('model_id'),
+                'signature': function.get('signature'),
+            }
+            for function in arity_matches
+        ],
+    }

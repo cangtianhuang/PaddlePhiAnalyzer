@@ -378,6 +378,18 @@ def build_parser() -> argparse.ArgumentParser:
         default=Path('.'),
         help='分析器项目根目录',
     )
+    run_boundary_condition_parser = subparsers.add_parser(
+        'run-boundary-condition-build',
+        help='恢复调用参数并建立边界条件资料',
+        description='逐项对应调用参数，整理已确认条件和未解决限制，不执行分类',
+    )
+    run_boundary_condition_parser.add_argument('--run-id', required=True)
+    run_boundary_condition_parser.add_argument(
+        '--project-root',
+        type=Path,
+        default=Path('.'),
+        help='分析器项目根目录',
+    )
     return parser
 
 
@@ -544,6 +556,12 @@ def _run_model_call_model(args: argparse.Namespace) -> int:
 
 def _run_boundary_compose(args: argparse.Namespace) -> int:
     result = RunStore(args.project_root).compose_boundary(args.run_id)
+    print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
+    return 0
+
+
+def _run_boundary_condition_build(args: argparse.Namespace) -> int:
+    result = RunStore(args.project_root).build_boundary_conditions(args.run_id)
     print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
     return 0
 
@@ -728,6 +746,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _run_model_call_model(args)
         if args.command == 'run-boundary-compose':
             return _run_boundary_compose(args)
+        if args.command == 'run-boundary-condition-build':
+            return _run_boundary_condition_build(args)
     except (
         AstParseError,
         ParseRecipeError,
