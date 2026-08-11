@@ -108,7 +108,7 @@ cast source evidence: 29c5862ac497102603a7d48dc8c2d3237efde405a7ae0aeaad61f574d2
 - 真实 `run-input-describe` 记录 6 个入口参数、5 个边界相关参数和 9 条条件。`file_path`、`shape`、`load_as_fp16` 没有发现直接函数条件，保留为 3 个未确认项。
 - 真实 `run-dependency-list` 列出 4 类候选和 5 个调用位置：文件流构造、两处反序列化、输出类型读取和类型转换。候选原始状态均为 `unreviewed`。
 - `run-dependency-select` 已校验并保存 4 项 `follow` 决定及理由，没有排除候选。
-- `run-dependency-source-read` 一次只处理一个已选候选。它精确保存 `DenseTensor::dtype` 的一行定义；为 `DeserializeFromStream` 和 GPU `CastKernel` 保存受限源码并标明仍需单独分析；把 `std::ifstream` 记录为 Paddle 外部边界。
+- `run-dependency-source-read` 一次只处理一个已选候选。它精确保存 `DenseTensor::dtype` 的一行定义；为 `DeserializeFromStream` 和 GPU `CastKernel` 保存受限源码并标明需要在当前运行中继续建模；把 `std::ifstream` 记录为 Paddle 外部边界。
 - 第一版同名成员定位曾把 `dtype()` 错指向 `Scalar::dtype()`。旧证据未删除或改写；新版加入接收者类型检查，并追加更正证据，现定位为 `paddle/phi/core/dense_tensor.h:142`。当前事件和证据均为 23 条，完整性为 `verified`。
 
 ## 6. 仍需解决的问题
@@ -122,6 +122,14 @@ cast source evidence: 29c5862ac497102603a7d48dc8c2d3237efde405a7ae0aeaad61f574d2
 
 这些缺口都必须在报告中显示为“无法判断”，不能降低为通过。
 
+### 开发锚点
+
+- 当前开发对象是 PaddlePhiAnalyzer 的通用工具、状态机和证据格式，不是修改或专项研究 Paddle PHI 实现。
+- `load-gpu-float` 是唯一验收目标；`DeserializeFromStream`、`DenseTensor::dtype` 和 `CastKernel` 都只是该目标调用图中的依赖节点。
+- 正式运行到达 `DEPENDENCY_SOURCES_READY`，不代表框架阶段 C 已全部完成。阶段 C 还缺少通用的依赖函数建模工具。
+- 下一项实现应接受 `run_id` 和候选编号，确定性地产生条件、调用和缺口；不能把人工阅读结果或针对函数名的特例写进工具。
+- `CastKernel` 被保留是因为它是 `LoadKernel` 的直接条件调用，并以同一个 `out` 读写转换结果，可用于验收后端定位和对象关系提取。当前不要求展开它调用的 `CastCUDAKernel`；是否继续必须由后续工具生成候选并重新判断相关性。
+
 ## 7. 调整后的开发阶段
 
 ### 阶段 A：Agent 工具协议
@@ -134,7 +142,7 @@ cast source evidence: 29c5862ac497102603a7d48dc8c2d3237efde405a7ae0aeaad61f574d2
 
 ### 阶段 C：输入与公共函数
 
-已为 `file_path`、`seek`、`shape`、`load_as_fp16` 和 `out` 建立可复核的输入描述，并确定性列出 `std::ifstream`、`DeserializeFromStream`、`DenseTensor::dtype` 和 `CastKernel`。4 项跟进决定均已有受限源码资料或明确外部边界。`DenseTensor::dtype` 可有限展开；另外两个 Paddle 函数较复杂，下一步需要单独提取其条件和调用，不能直接当作入口逻辑。
+已为 `file_path`、`seek`、`shape`、`load_as_fp16` 和 `out` 建立可复核的输入描述，并确定性列出 `std::ifstream`、`DeserializeFromStream`、`DenseTensor::dtype` 和 `CastKernel`。4 项跟进决定均已有受限源码资料或明确外部边界。`DenseTensor::dtype` 可有限展开；另外两个 Paddle 函数将作为验收样例，推动通用依赖函数建模工具落地，而不是分别启动专项分析。
 
 ### 阶段 D：规则与统一报告
 

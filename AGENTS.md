@@ -11,6 +11,8 @@ Paddle develop@7b50774466bd4325e3e3bb77484c28fa898902ed
 load / GPU / ALL_LAYOUT / float / phi::LoadKernel
 ```
 
+开发本仓库功能时，必须区分“工具框架开发”和“正式 PHI 分析运行”。当前开发对象是 PaddlePhiAnalyzer；固定的 `LoadKernel` 及其依赖只用于验收通用工具。读取 `CastKernel` 等直接依赖不等于切换目标，不能为其创建新运行、改写当前目标或把手工阅读当作正式分析结果。
+
 ## 开始工作
 
 在仓库根目录执行命令。镜像变化或首次进入时先检查固定环境：

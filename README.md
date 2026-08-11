@@ -93,6 +93,8 @@ plugins/paddle-phi-analyzer/scripts/phi-tool run-create \
 
 ## 当前进度
 
+这里需要区分两个进度：框架开发进度说明工具集具备哪些能力；正式运行状态只说明当前固定目标已经用这些工具走到哪里。Paddle 源码在框架开发中是验收样例，不是当前要修改的产品代码。
+
 - 已建立注册读取、编译命令整理、Clang 源码读取、边界步骤提取、路径检查和结果分类的独立基础组件。
 - 已在项目内 clone 官方 Paddle，并固定 `develop` 的具体 commit。
 - 已把命令入口收紧为必须指定一个 Kernel。
@@ -102,7 +104,7 @@ plugins/paddle-phi-analyzer/scripts/phi-tool run-create \
 - 真实 Paddle 目前贯通到 `DEPENDENCY_SOURCES_READY`，输入、依赖选择和受限源码资料均已保存并由状态查询复核。
 - 当前记录 6 个入口参数、5 个边界相关参数、9 条条件和 3 个未确认项；依赖列表有 4 类候选、5 个调用位置。
 - 阶段 A、阶段 B 已完成；阶段 C 已完成输入描述、依赖选择和受限源码读取。小型 getter 可有限展开，复杂函数与标准库边界保留明确缺口。
-- 下一步单独提取 `DeserializeFromStream` 和 GPU `CastKernel` 内部与边界值有关的条件及调用，不把它们直接并进入口逻辑。
+- 下一步开发通用的“依赖函数建模”工具，输入仍是当前 `run_id` 和已选候选编号，输出函数条件、调用和未覆盖项。先用 `DeserializeFromStream` 和 GPU `CastKernel` 验收该能力，但不为它们创建新目标，也不手工写死这两个函数的分析结果。
 - 路径、分类和报告的完整闭环仍只在 fixture 中成立。
 
 当前状态和后续步骤见[开发状态](docs/phi_boundary_analyzer/development-log.md)与[Agent 工具集和 `LoadKernel` 计划](docs/superpowers/plans/2026-08-04-agent-toolkit-load-kernel.md)。

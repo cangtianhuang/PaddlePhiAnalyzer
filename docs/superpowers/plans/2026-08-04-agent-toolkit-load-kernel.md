@@ -61,12 +61,17 @@ Paddle: develop@7b50774466bd4325e3e3bb77484c28fa898902ed
 
 `LoadKernel` 的主要输入不是 Tensor 参数，因此不能继续套用现有固定 Tensor 条件。
 
+本阶段开发的是可复用工具能力，`LoadKernel` 是固定验收目标。依赖函数必须作为同一运行中的节点处理；即使依赖本身也是注册 Kernel，也不能创建第二个目标或转入该 Kernel 的完整分析流程。
+
+保留 GPU `CastKernel` 作为验收依赖有三个原因：它由 `LoadKernel` 直接调用；调用是否发生由 `load_as_fp16` 和输出类型共同决定；同一个 `out` 同时作为输入和输出，转换路径会继续使用反序列化得到的 shape 和元素数量。这正好用于验证工具能否找到当前后端实现、保存分支和同一对象读写关系。当前范围只到 `CastKernel` 外层函数；是否继续跟进 `CastCUDAKernel`，必须由工具根据边界相关性产生新的候选，不能默认递归展开。
+
 - [x] 建立 `file_path`、`seek`、`shape`、`load_as_fp16` 和 `out` 的输入描述；没有直接条件的参数保留为未确认。
 - [x] 记录每项条件来自函数检查、接口定义还是人工确认；当前没有人工确认项。
 - [x] 列出 `std::ifstream`、`DeserializeFromStream`、`DenseTensor::dtype` 和 `CastKernel` 等实际依赖候选。
 - [x] 实现调用候选、相关性选择和 Agent 选择理由记录；4 类候选当前均选择跟进。
 - [x] 对小型公共函数进行受限跟进，对复杂调用生成明确缺口。
-- [ ] 单独提取 `DeserializeFromStream` 和 GPU `CastKernel` 内部与边界值有关的条件和调用。
+- [ ] 实现通用的依赖函数建模工具，按候选提取内部条件、调用和未覆盖项。
+- [ ] 用 `DeserializeFromStream` 和 GPU `CastKernel` 验收该工具；验收结果仍归属 `load-gpu-float`，不形成新的 Kernel 运行。
 - [ ] 建立与文件偏移、shape 大小、反序列化和类型转换有关的边界条件。
 
 完成条件：每个相关参数和调用都有已分析证据或具体“无法判断”原因。

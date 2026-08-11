@@ -198,7 +198,7 @@ plugins/paddle-phi-analyzer/scripts/phi-tool run-dependency-source-read \
 - `external_boundary`：实现不在 Paddle 中，只记录该调用承担的边界职责和缺口。
 - `unresolved`：受限范围内没有找到定义，必须保留明确缺口。
 
-`inline_allowed` 只表示定义足够小，可以进入后续分析，不表示逻辑已通过。`separate_analysis_required` 表示源码已固定，但必须由后续工具单独提取条件和调用。所有 `follow` 候选完成后进入 `DEPENDENCY_SOURCES_READY`。
+`inline_allowed` 只表示定义足够小，可以进入后续分析，不表示逻辑已通过。`separate_analysis_required` 是现有资料中的兼容名称，实际含义是“需要在当前运行中建立独立依赖节点”；它不允许创建另一个 Kernel 目标。所有 `follow` 候选完成后进入 `DEPENDENCY_SOURCES_READY`。
 
 ## 当前状态机
 

@@ -29,7 +29,7 @@ implementation: paddle/phi/kernels/impl/load_kernel_impl.h
 
 当前入口 AST 已由 `run-source-read` 保存。`run-input-describe` 已记录入口参数、直接条件和未确认项；`run-dependency-list` 已列出 `std::ifstream` 构造、`DeserializeFromStream`、`DenseTensor::dtype` 和 `CastKernel`。4 类候选已由 `run-dependency-select` 保存为需要跟进，并分别记录理由。
 
-`run-dependency-source-read` 已保存这些候选的受限资料：`DenseTensor::dtype` 精确定位到 `paddle/phi/core/dense_tensor.h:142`，允许有限展开；反序列化函数和 GPU 类型转换函数已保存声明与实现片段，但较复杂，仍需单独分析；`std::ifstream` 只记录为 Paddle 外部边界。源码资料不等于依赖分析结论。
+`run-dependency-source-read` 已保存这些候选的受限资料：`DenseTensor::dtype` 精确定位到 `paddle/phi/core/dense_tensor.h:142`，允许有限展开；反序列化函数和 GPU 类型转换函数已保存声明与实现片段，但较复杂，需要在当前运行中建立依赖节点；`std::ifstream` 只记录为 Paddle 外部边界。源码资料不等于依赖分析结论，也不能据此为 `CastKernel` 创建另一个目标。
 
 ## 安全边界
 
