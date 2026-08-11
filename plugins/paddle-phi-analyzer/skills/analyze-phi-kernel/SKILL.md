@@ -18,7 +18,7 @@ description: 使用 PaddlePhiAnalyzer 的运行状态工具和不可变证据，
 7. 到达 `DEPENDENCY_SOURCES_READY` 后，对每个 `follow` 候选分别调用 `run-dependency-model --candidate-id <id>`。
 8. 到达 `DEPENDENCY_MODELS_READY` 后调用 `run-model-call-list`；读取候选和过滤记录，按接口文件为全部候选提交 `run-model-call-select`。选择只记录范围，不能自行递归展开。
 9. 到达 `MODEL_CALLS_SELECTED` 后，对每个 `follow` 的 `mcall-...` 编号分别调用 `run-model-call-source-read --candidate-id <id>`，不得读取排除项。
-10. 到达 `MODEL_CALL_SOURCES_READY` 后，对相同的 7 个编号分别调用 `run-model-call-model --candidate-id <id>`。新列出的调用只保留记录，不继续展开。
+10. 到达 `MODEL_CALL_SOURCES_READY` 后，对相同的 `follow` 编号分别调用 `run-model-call-model --candidate-id <id>`。新列出的调用只保留记录，不继续展开。
 11. 到达 `MODEL_CALL_MODELS_READY` 后调用一次 `run-boundary-compose`。统一资料中的缺口必须全部保留。
 12. 到达 `IR_READY` 后调用一次 `run-boundary-condition-build`。只接受工具从固定 AST 恢复的参数对应；不要根据函数名自行补全歧义或缺失模型。
 13. 到达 `BOUNDARY_CONDITIONS_READY` 后调用一次 `run-path-check`。只解释资料中的路径、条件和缺口；不能把单条 `outcome=rejected` 路径说成整个目标已通过。
@@ -27,7 +27,7 @@ description: 使用 PaddlePhiAnalyzer 的运行状态工具和不可变证据，
 16. 遇到 `status=error` 时停止，解释诊断但不绕过门禁。
 17. 最终报告必须保留所有尚未解决的相关路径。除非人工显式修改仓库目标，否则不开始其他 Kernel，也不更新 Paddle。
 
-当前实现到 `CLASSIFIED` 为止。路径资料使用 `load-kernel-v1` 规则列出 7 条主要场景；分类资料使用 `path-classification-v1` 综合全部路径。当前固定运行的整体结果是 `UNKNOWN`：2 条路径为 `CLEAN_REJECT`，另外 5 条仍为 `UNKNOWN`。47 个原始缺口被归并为 7 类，表示资料未确认，不表示发现 47 个问题。到达该状态后停止；统一报告工具尚未开放。不能直接修改运行资料，也不能用旧 `parse` 命令模拟报告或宣称分析已完成。
+当前实现到 `CLASSIFIED` 为止。最新固定运行 `load-gpu-float-20260811T101827Z-b0017764` 的整体结果是 `BUG`：3 条路径为 `CLEAN_REJECT`，4 条路径为 `BUG`；分类包含 4 项确定发现和 0 项资料缺口。旧运行的 47 项原始缺口已收敛为这 4 项发现，不能继续引用旧数字作为当前状态。到达该状态后停止；统一报告工具尚未开放。
 
 ## 按需参考
 

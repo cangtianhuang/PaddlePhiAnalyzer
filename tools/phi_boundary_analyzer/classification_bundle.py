@@ -61,6 +61,7 @@ _SOURCE_MODEL_CODES = {
     'model-call-definition-model-missing',
     'definition-not-found',
 }
+_FINDING_CODES = {'boundary-condition-missing-guard'}
 _GAP_FAMILIES = {
     'source_model_incomplete': {
         'title': '源码模型不完整',
@@ -208,7 +209,7 @@ def _group_gaps(gaps: list[dict[str, Any]]) -> list[dict[str, object]]:
 
 
 def _assess_paths(
-    paths: list[dict[str, Any]], gap_ids: set[str]
+    paths: list[dict[str, Any]], gaps_by_id: dict[str, dict[str, Any]]
 ) -> list[dict[str, object]]:
     assessments = []
     for path in paths:
@@ -228,8 +229,16 @@ def _assess_paths(
             isinstance(item, str) for item in blockers
         ):
             raise ClassificationBundleError('路径阻塞缺口字段无效')
-        if not set(blockers).issubset(gap_ids):
+        if not set(blockers).issubset(gaps_by_id):
             raise ClassificationBundleError('路径引用了不存在的阻塞缺口')
+        finding_blockers = [
+            item
+            for item in blockers
+            if gaps_by_id[item].get('code') in _FINDING_CODES
+        ]
+        unresolved_blockers = [
+            item for item in blockers if item not in finding_blockers
+        ]
         solver_result = values['solver_result']
         outcome = values['outcome']
         if solver_result != 'sat':
@@ -243,8 +252,12 @@ def _assess_paths(
         elif outcome == 'unknown':
             if not blockers:
                 raise ClassificationBundleError('未知路径必须引用阻塞缺口')
-            result = AnalysisResult.UNKNOWN
-            reason = '该路径仍有明确缺口，不能继续得到通过或问题结论。'
+            if finding_blockers and not unresolved_blockers:
+                result = AnalysisResult.BUG
+                reason = '该路径可到达，且源码明确缺少所需的边界检查。'
+            else:
+                result = AnalysisResult.UNKNOWN
+                reason = '该路径仍有资料缺口，不能得到完整结论。'
         else:
             raise ClassificationBundleError(f'不支持的路径结果：{outcome}')
         assessments.append(
@@ -256,6 +269,8 @@ def _assess_paths(
                 'result': result.value,
                 'reason': reason,
                 'blocking_gap_ids': blockers,
+                'finding_source_ids': finding_blockers,
+                'unresolved_gap_ids': unresolved_blockers,
             }
         )
     assessments.sort(key=lambda item: str(item['path_id']))
@@ -281,15 +296,40 @@ def _compose_record(
         raise ClassificationBundleError('路径条目无效')
     if not all(isinstance(item, dict) for item in gaps):
         raise ClassificationBundleError('缺口条目无效')
-    gap_ids = {
-        str(item['gap_id'])
+    gaps_by_id = {
+        str(item['gap_id']): item
         for item in gaps
         if isinstance(item.get('gap_id'), str)
     }
-    if len(gap_ids) != len(gaps):
+    if len(gaps_by_id) != len(gaps):
         raise ClassificationBundleError('缺口编号缺失或重复')
-    assessments = _assess_paths(paths, gap_ids)
-    gap_groups = _group_gaps(gaps)
+    finding_sources = [
+        item for item in gaps if item.get('code') in _FINDING_CODES
+    ]
+    unresolved_gaps = [
+        item for item in gaps if item.get('code') not in _FINDING_CODES
+    ]
+    findings = [
+        {
+            'finding_id': _stable_id(
+                'finding-',
+                {
+                    'source_gap_id': item.get('gap_id'),
+                    'condition_id': item.get('condition_id'),
+                },
+            ),
+            'kind': 'missing_boundary_check',
+            'title': '源码缺少边界检查',
+            'explanation': item.get('message'),
+            'scope_id': item.get('scope_id'),
+            'condition_id': item.get('condition_id'),
+            'evidence_id': item.get('evidence_id'),
+            'source_gap_id': item.get('gap_id'),
+        }
+        for item in finding_sources
+    ]
+    assessments = _assess_paths(paths, gaps_by_id)
+    gap_groups = _group_gaps(unresolved_gaps)
     rejected = [
         str(item['path_id'])
         for item in assessments
@@ -300,11 +340,26 @@ def _compose_record(
         for item in assessments
         if item['result'] == AnalysisResult.UNKNOWN.value
     ]
-    if unresolved:
+    affected = [
+        str(item['path_id'])
+        for item in assessments
+        if item['result'] == AnalysisResult.BUG.value
+    ]
+    if findings:
+        result = AnalysisResult.BUG
+        reasons = [
+            f'确认 {len(findings)} 项源码缺少边界检查。',
+            f'{len(affected)} 条可到达路径会受到影响。',
+        ]
+        if unresolved_gaps:
+            reasons.append(
+                f'另有 {len(unresolved_gaps)} 项资料缺口保留，不影响已确认问题。'
+            )
+    elif unresolved:
         result = AnalysisResult.UNKNOWN
         reasons = [
             f'{len(unresolved)} 条路径仍有未确认项，不能形成通过或问题结论。',
-            f'{len(gap_groups)} 类共 {len(gaps)} 个原始缺口仍需保留。',
+            f'{len(gap_groups)} 类共 {len(unresolved_gaps)} 个资料缺口仍需保留。',
         ]
     elif assessments and len(rejected) == len(assessments):
         result = AnalysisResult.CLEAN_REJECT
@@ -321,12 +376,13 @@ def _compose_record(
         'rule_set': CLASSIFICATION_RULE_SET,
         'result': result.value,
         'reasons': reasons,
-        'findings': [],
+        'findings': findings,
         'path_assessments': assessments,
         'rejected_path_ids': rejected,
         'unresolved_path_ids': unresolved,
+        'finding_path_ids': affected,
         'gap_groups': gap_groups,
-        'gaps': gaps,
+        'gaps': unresolved_gaps,
         'supported_static_gate': {
             'eligible': False,
             'reason': (
@@ -491,6 +547,7 @@ def load_classification_bundle(
     if record.get('result') not in {
         AnalysisResult.UNKNOWN.value,
         AnalysisResult.CLEAN_REJECT.value,
+        AnalysisResult.BUG.value,
     }:
         raise ClassificationBundleError('当前分类规则产生了不允许的结果')
     return ClassificationBundle(

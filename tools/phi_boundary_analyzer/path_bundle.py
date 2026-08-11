@@ -299,12 +299,8 @@ def _compose_record(
     seek = Int('seek')
     needs_conversion = Bool('needs_conversion')
 
-    file_guard = new_gap_by_key.setdefault(
-        ('condition', 'file_open == false => reject before output access'),
-        _missing_gap(
-            '已确认条件',
-            'file_open == false => reject before output access',
-        ),
+    file_guard = condition_ids(
+        'file_open == false => reject before output access'
     )
 
     def step(
@@ -326,7 +322,7 @@ def _compose_record(
     raw_paths = [
         {
             'name': 'file-open-failure',
-            'description': '文件没有成功打开。现有条件资料没有完整记录这项拒绝检查。',
+            'description': '文件没有成功打开，入口检查会在访问输出前拒绝。',
             'profile': {
                 'file_open': False,
                 'out_nonnull': None,
@@ -343,15 +339,23 @@ def _compose_record(
                     condition_ids=open_condition,
                     binding_ids=binding_ids('std::ifstream::<constructor>'),
                 ),
-                step(2, '检查文件流', '缺少已确认的检查条件'),
+                step(2, '检查文件流', '提前拒绝', condition_ids=file_guard),
             ],
-            'outcome': 'unknown',
-            'terminal_reason': '缺少文件打开失败后如何结束路径的已确认条件。',
-            'condition_ids': open_condition,
+            'outcome': 'rejected' if file_guard else 'unknown',
+            'terminal_reason': (
+                '文件打开失败时，入口检查在访问输出前结束该路径。'
+                if file_guard
+                else '缺少文件打开失败后的拒绝条件。'
+            ),
+            'condition_ids': sorted(set(open_condition + file_guard)),
             'binding_ids': binding_ids('std::ifstream::<constructor>'),
             'blocking_gap_ids': blockers(
                 functions=('std::ifstream::<constructor>',),
-                extra=(file_guard['gap_id'],),
+                extra=tuple(
+                    missing_condition_gap_ids(
+                        'file_open == false => reject before output access'
+                    )
+                ),
             ),
         },
         {

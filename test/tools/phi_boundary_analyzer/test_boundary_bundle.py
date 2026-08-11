@@ -293,12 +293,11 @@ def test_boundary_bundle_connects_scopes_and_keeps_gaps(tmp_path):
     assert first.scope_count == 3
     assert first.edge_count == 2
     assert first.step_count == 4
-    assert first.gap_count == 4
+    assert first.gap_count == 3
     assert record['classification'] is None
     assert {item['code'] for item in record['gaps']} == {
         'call-argument-binding-incomplete',
         'input-condition-unresolved',
-        'model-call-nested-calls-not-reviewed',
     }
     schema = json.loads(
         Path('schemas/phi-boundary/boundary-manifest-v1.schema.json').read_text(

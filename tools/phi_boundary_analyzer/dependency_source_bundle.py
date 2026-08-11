@@ -314,7 +314,8 @@ def _declaration_prefix(text: str, name_start: int) -> tuple[int, str]:
     prefix = text[line_start:name_start]
     if re.search(r'(?:->|\.|\breturn\s+)\s*$', prefix):
         return line_start, ''
-    if not re.search(r'[A-Za-z_][A-Za-z0-9_:<>*&\s]*\s+$', prefix):
+    signature_prefix = re.sub(r'(?:[A-Za-z_][A-Za-z0-9_]*::)+$', '', prefix)
+    if not re.search(r'[A-Za-z_][A-Za-z0-9_:<>*&\s]*\s+$', signature_prefix):
         return line_start, ''
     start = line_start
     previous_start = text.rfind('\n', 0, max(0, line_start - 1)) + 1
@@ -381,27 +382,24 @@ def _record_payload(
             'function': function,
             'kind': kind,
             'selection_reason': reason,
+            'sites': candidate.get('sites', []),
+            'argument_counts': candidate.get('argument_counts', []),
         },
     }
     if function.startswith('std::'):
         return {
             **base,
-            'resolution': 'external_boundary',
+            'resolution': 'external_contract',
             'lookup': {
                 'method': 'namespace-boundary-v1',
                 'searched_paths': [],
             },
             'sources': [],
             'expansion': {
-                'mode': 'not_available',
-                'reason': '该调用属于 C++ 标准库，不在固定 Paddle 源码内展开。',
+                'mode': 'public_contract',
+                'reason': '该调用按 C++ 标准库公开接口建模，不展开运行库内部实现。',
             },
-            'gaps': [
-                {
-                    'code': 'external-source',
-                    'message': '工具只记录文件打开边界，不能用 Paddle 源码证明标准库内部行为。',
-                }
-            ],
+            'gaps': [],
         }
 
     sites = candidate.get('sites')
@@ -679,6 +677,8 @@ def load_dependency_source_bundle(
         'function': candidate.get('function'),
         'kind': candidate.get('kind'),
         'selection_reason': reason,
+        'sites': candidate.get('sites', []),
+        'argument_counts': candidate.get('argument_counts', []),
     }:
         raise DependencySourceBundleError('依赖源码记录与候选或选择不一致')
     sources = record.get('sources')
@@ -721,7 +721,12 @@ def load_dependency_source_bundle(
                 f'依赖源码 manifest 的 {field} 不一致'
             )
     resolution = record.get('resolution')
-    if resolution not in {'source_captured', 'external_boundary', 'unresolved'}:
+    if resolution not in {
+        'source_captured',
+        'external_contract',
+        'external_boundary',
+        'unresolved',
+    }:
         raise DependencySourceBundleError('依赖源码 resolution 无效')
     if summary.get('resolution') != resolution:
         raise DependencySourceBundleError('依赖源码 resolution 不一致')

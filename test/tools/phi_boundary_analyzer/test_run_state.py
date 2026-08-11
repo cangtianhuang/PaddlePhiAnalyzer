@@ -17,13 +17,17 @@ import json
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+import tools.phi_boundary_analyzer.run_state as run_state_module
 from tools.phi_boundary_analyzer.build_bundle import BuildBundleError
 from tools.phi_boundary_analyzer.model_call_bundle import ModelCallBundleError
 from tools.phi_boundary_analyzer.run_state import (
+    RunRecord,
     RunState,
     RunStateError,
     RunStore,
@@ -313,6 +317,52 @@ def test_create_run_rejects_compatible_existing_run(tmp_path):
         store.create(source_lock, target)
 
 
+def test_revise_run_preserves_parent_and_is_idempotent(tmp_path):
+    source_lock, target, _ = _prepare_project(tmp_path)
+    store = RunStore(tmp_path)
+    parent = store.create(source_lock, target)
+
+    first = store.revise(parent.run_id)
+    second = store.revise(parent.run_id)
+
+    assert first.to_dict() == second.to_dict()
+    assert first.tool == 'run-revise'
+    assert first.run_id != parent.run_id
+    assert first.data['revision_of'] == parent.run_id
+    assert first.data['revision_source_state'] == 'CREATED'
+    assert store.status(first.run_id).data['integrity'] == 'verified'
+    assert store.load(parent.run_id).evidence_ids == (parent.evidence_id,)
+
+
+def test_revision_event_can_create_run():
+    event = {
+        'timestamp': '2026-08-11T00:00:00Z',
+        'tool': 'run-revise',
+        'from_state': None,
+        'to_state': 'CREATED',
+    }
+
+    state = RunStore._validate_event_transition(
+        event,
+        current_state=None,
+        index=0,
+    )
+
+    assert state == RunState.CREATED
+
+
+def test_corrupt_run_blocks_revision(tmp_path):
+    source_lock, target, _ = _prepare_project(tmp_path)
+    store = RunStore(tmp_path)
+    parent = store.create(source_lock, target)
+    corrupt = tmp_path / '.workspace/runs/corrupt'
+    corrupt.mkdir(parents=True)
+    (corrupt / 'run.json').write_text('{', encoding='utf-8')
+
+    with pytest.raises(RunStateError, match='无法读取的运行目录 corrupt'):
+        store.revise(parent.run_id)
+
+
 def test_missing_status_does_not_create_run_directory(tmp_path):
     store = RunStore(tmp_path)
 
@@ -394,6 +444,18 @@ def test_status_is_read_only_and_lists_next_tool(tmp_path):
     assert (run_directory / 'events.jsonl').read_text(
         encoding='utf-8'
     ) == events_before
+
+
+def test_status_keeps_old_tool_version_auditable(tmp_path, monkeypatch):
+    store, created = _create_run(tmp_path)
+
+    monkeypatch.setattr(
+        'tools.phi_boundary_analyzer.run_state.__version__', '9.0.0'
+    )
+
+    result = store.status(created.run_id)
+
+    assert result.data['integrity'] == 'verified'
 
 
 def test_list_runs_supports_discovery_without_mutation(tmp_path):
@@ -824,6 +886,62 @@ def test_status_rejects_modified_input_model(tmp_path):
 
     with pytest.raises(ValueError, match='输入描述文件缺失或发生变化'):
         store.status(created.run_id)
+
+
+def test_dependency_source_audit_allows_valid_uncommitted_directory(
+    tmp_path, monkeypatch
+):
+    run_id = 'load-gpu-float-test-run'
+    candidate_id = 'dep-1111111111111111'
+    directory = (
+        tmp_path
+        / '.workspace/runs'
+        / run_id
+        / 'dependency-sources'
+        / candidate_id
+    )
+    directory.mkdir(parents=True)
+    (directory / 'dependency-source-manifest.json').write_text('{}\n')
+    record = RunRecord(
+        run_id=run_id,
+        state=RunState.DEPENDENCIES_SELECTED,
+        source_lock=Path('configs/paddle-source.lock.json'),
+        source_lock_sha256='1' * 64,
+        target=Path('configs/analysis-target.json'),
+        target_sha256='2' * 64,
+        target_id='load-gpu-float',
+        paddle_commit='3' * 40,
+        created_at='2026-08-11T00:00:00Z',
+        updated_at='2026-08-11T00:00:00Z',
+    )
+    store = RunStore(tmp_path)
+    context = (
+        SimpleNamespace(),
+        tmp_path / '.workspace/paddle',
+        SimpleNamespace(),
+        SimpleNamespace(),
+        SimpleNamespace(),
+    )
+    monkeypatch.setattr(store, '_dependency_context', lambda _: context)
+    monkeypatch.setattr(
+        run_state_module,
+        'followed_candidate_ids',
+        lambda _: (candidate_id,),
+    )
+    loaded = []
+    monkeypatch.setattr(
+        run_state_module,
+        'load_dependency_source_bundle',
+        lambda **arguments: loaded.append(arguments['directory']),
+    )
+
+    store._audit_dependency_source_state(record, {})
+
+    assert loaded == [directory]
+    with pytest.raises(RunStateError, match='缺少依赖源码证据'):
+        store._audit_dependency_source_state(
+            replace(record, state=RunState.DEPENDENCY_SOURCES_READY), {}
+        )
 
 
 def test_status_rejects_modified_model_call_candidates(tmp_path):

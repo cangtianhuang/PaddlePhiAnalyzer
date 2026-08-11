@@ -19,10 +19,13 @@ from tools.phi_boundary_analyzer.compile_db import NormalizedCommand
 from tools.phi_boundary_analyzer.ir import (
     Assign,
     Binary,
+    BooleanType,
     Call,
     Cast,
     If,
+    IntegerLiteral,
     Launch,
+    Loop,
     MachineIntegerType,
     NullPointerLiteral,
     Opaque,
@@ -163,19 +166,18 @@ def test_lowering_preserves_zero_guard_launch_and_source_locations(tmp_path):
         assert node.meta.source.column is not None
 
 
-def test_lowering_turns_unsupported_relevant_statement_into_opaque(tmp_path):
+def test_lowering_preserves_loop_and_accounts_for_its_body(tmp_path):
     result = lower_fixture(tmp_path)
 
-    opaque = result.function.body[4]
-    assert isinstance(opaque, Opaque)
-    assert opaque.ast_kind == 'WhileStmt'
-    assert opaque.reason == '暂不支持循环'
-    assert result.opaque_reasons == ('WhileStmt: 暂不支持循环',)
-    assert result.opaque_ast_kinds == (
-        'BreakStmt',
-        'CompoundStmt',
-        'WhileStmt',
-    )
+    loop = result.function.body[4]
+    assert isinstance(loop, Loop)
+    assert loop.kind == 'while'
+    assert isinstance(loop.condition, Binary)
+    assert len(loop.body) == 1
+    assert isinstance(loop.body[0], Opaque)
+    assert loop.body[0].ast_kind == 'BreakStmt'
+    assert result.opaque_reasons == ('BreakStmt: 暂不支持该语句',)
+    assert result.opaque_ast_kinds == ('BreakStmt',)
     assert result.skipped_ast_kinds == ()
     assert result.unaccounted_ast_kinds == ()
     assert sum(result.ast_kind_counts.values()) == (
@@ -185,6 +187,30 @@ def test_lowering_turns_unsupported_relevant_statement_into_opaque(tmp_path):
     )
     assert result.ast_kind_counts['WhileStmt'] == 1
     assert 'CUDAKernelCallExpr' in result.lowered_ast_kinds
+
+
+def test_lowering_accepts_boolean_ast_values(tmp_path):
+    result = lower_fixture(tmp_path)
+
+    assignment = result.function.body[5]
+    assert isinstance(assignment, Assign)
+    assert isinstance(assignment.value, IntegerLiteral)
+    assert assignment.value.value == 1
+    assert assignment.value.value_type == BooleanType()
+
+
+def test_lowering_accounts_for_statement_expressions(tmp_path):
+    result = lower_fixture(tmp_path)
+
+    assignment = result.function.body[6]
+    assert isinstance(assignment, Assign)
+    value = assignment.value
+    while isinstance(value, Cast):
+        value = value.value
+    assert isinstance(value, Variable)
+    assert value.name == 'local'
+    assert 'StmtExpr' in result.lowered_ast_kinds
+    assert result.unaccounted_ast_kinds == ()
 
 
 def test_lowering_preserves_named_but_unresolved_template_call(tmp_path):

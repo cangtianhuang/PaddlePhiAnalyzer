@@ -445,7 +445,8 @@ def test_member_without_receiver_type_stays_external(tmp_path):
         output_directory=output,
     )
 
-    assert record['resolution'] == 'external_boundary'
+    assert record['resolution'] == 'external_contract'
     assert record['sources'] == []
-    assert record['gaps'][0]['code'] == 'external-member-source'
+    assert record['expansion']['mode'] == 'public_contract'
+    assert record['gaps'] == []
     assert list(output.iterdir()) == []

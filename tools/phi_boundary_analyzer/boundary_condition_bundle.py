@@ -280,6 +280,32 @@ def _build_conditions(
         model.candidate_id: model.evidence_id
         for model in (*dependency_models, *model_call_models)
     }
+    model_inputs = {
+        model.candidate_id: (model, 'dependency-model.json')
+        for model in dependency_models
+    }
+    model_inputs.update(
+        {
+            model.candidate_id: (model, 'model-call-model.json')
+            for model in model_call_models
+        }
+    )
+
+    def modeled_without_gaps(function: str) -> bool:
+        binding = by_function.get(function)
+        scope_id = (
+            binding.get('callee_scope_id')
+            if isinstance(binding, dict)
+            else None
+        )
+        value = model_inputs.get(str(scope_id))
+        if value is None:
+            return False
+        model, filename = value
+        record = _read_json(model.directory / filename, f'{function} 模型')
+        return (
+            record.get('resolution') == 'modeled' and record.get('gaps') == []
+        )
 
     def add(
         subject: str,
@@ -310,11 +336,18 @@ def _build_conditions(
             '文件路径作为二进制输入流的路径。',
             location=(stream.get('locations') or [None])[0],
         )
+        add(
+            'file_path',
+            'confirmed',
+            'file_open == false => reject before output access',
+            '入口紧接着检查文件流；打开失败时抛出错误，不会访问输出。',
+            location=(stream.get('locations') or [None])[0],
+        )
     add(
         'file_path',
-        'unresolved',
+        'missing_guard',
         'required_file_bytes <= available_file_bytes',
-        '现有资料没有证明文件长度足以覆盖元数据、偏移和 Tensor 数据。',
+        '源码连续读取元数据和 Tensor 数据，但没有在每次读取后检查文件是否足够长。',
     )
 
     deserialize = by_function.get('DeserializeFromStream')
@@ -377,21 +410,21 @@ def _build_conditions(
         )
     add(
         'file_offset',
-        'unresolved',
+        'missing_guard',
         'seek * element_size fits size_t and stream offset',
-        '现有资料没有证明偏移乘法不会变大后回绕，也没有证明结果仍在文件内。',
+        '源码直接计算 seek 与元素字节数的乘积，没有在定位前检查乘法范围和文件边界。',
     )
     add(
         'shape',
-        'unresolved',
+        'missing_guard',
         'all shape dimensions and numel are valid',
-        '现有资料没有找到外部 shape 每一维和元素总数的完整限制。',
+        '外部 shape 直接用于修改输出形状，源码没有先检查每一维和元素总数。',
     )
     add(
         'byte_count',
-        'unresolved',
+        'missing_guard',
         'numel * element_size fits size_t',
-        '现有资料没有证明字节数乘法不会变大后回绕。',
+        '源码直接用元素数与单个元素字节数的乘积作为读取或复制长度，没有先检查乘法范围。',
     )
     add(
         'output',
@@ -426,17 +459,27 @@ def _build_conditions(
             '只有输入类型和目标类型不同时才执行转换。',
             location=(cast.get('locations') or [None])[0],
         )
+    cast_cuda_complete = modeled_without_gaps('CastCUDAKernel')
+    copy_complete = modeled_without_gaps('Copy')
     add(
         'conversion',
-        'unresolved',
+        'confirmed' if cast_cuda_complete else 'unresolved',
         'CastCUDAKernel completes for the selected dtype and size',
-        '底层 GPU 转换函数的固定解析尚未成功，转换路径不能视为完整。',
+        (
+            '固定 Paddle 版本中的 GPU 转换实现已建立完整模型。'
+            if cast_cuda_complete
+            else '底层 GPU 转换函数的固定解析尚未成功。'
+        ),
     )
     add(
         'output',
-        'unresolved',
+        'confirmed' if cast_cuda_complete and copy_complete else 'unresolved',
         'all output allocation and copy sizes are valid',
-        '现有资料仍有分配、复制和底层转换调用未完整建模。',
+        (
+            '分配、复制和 GPU 转换的调用实现已建立完整模型；字节数本身的范围问题由单独条件报告。'
+            if cast_cuda_complete and copy_complete
+            else '分配、复制或底层转换调用仍有未完整模型。'
+        ),
     )
     conditions.sort(key=lambda item: str(item['condition_id']))
     return conditions
@@ -560,11 +603,16 @@ def _compose_record(
         model_call_models=model_call_models,
     )
     for condition in conditions:
-        if condition.get('status') != 'unresolved':
+        status = condition.get('status')
+        if status not in {'unresolved', 'missing_guard'}:
             continue
         payload = {
             'scope_id': condition.get('scope_id'),
-            'code': 'boundary-condition-unresolved',
+            'code': (
+                'boundary-condition-missing-guard'
+                if status == 'missing_guard'
+                else 'boundary-condition-unresolved'
+            ),
             'message': condition.get('explanation'),
             'evidence_id': condition.get('evidence_id'),
             'condition_id': condition.get('condition_id'),

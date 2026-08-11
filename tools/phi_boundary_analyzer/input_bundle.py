@@ -359,13 +359,12 @@ def _make_model(
                 ),
             }
         )
-        if boundary_relevant and not function_conditions:
+        if boundary_relevant and not function_conditions and not uses[name]:
             unresolved.append(
                 {
                     'parameter_id': f'param-{name}',
                     'reason': (
-                        '入口中没有发现直接作用于该参数的条件；'
-                        '被调用函数可能仍有限制。'
+                        '入口中没有发现该参数的条件或用途，无法判断它是否影响边界。'
                     ),
                 }
             )

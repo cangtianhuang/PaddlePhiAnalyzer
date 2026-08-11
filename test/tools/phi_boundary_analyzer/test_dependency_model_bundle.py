@@ -19,10 +19,12 @@ from pathlib import Path
 import pytest
 
 from tools.phi_boundary_analyzer.build_bundle import BuildBundle
+from tools.phi_boundary_analyzer.compile_db import NormalizedCommand
 from tools.phi_boundary_analyzer.dependency_model_bundle import (
     _MANIFEST_FIELDS,
     _RECORD_SUMMARY_FIELDS,
     DependencyModelBundleError,
+    _derive_command,
     load_dependency_model_bundle,
     prepare_dependency_model_bundle,
 )
@@ -105,7 +107,7 @@ def _context(tmp_path: Path, *, external: bool = False):
     )
     source_directory = run / 'dependency-sources/dep-1111111111111111'
     source_directory.mkdir(parents=True)
-    resolution = 'external_boundary' if external else 'source_captured'
+    resolution = 'external_contract' if external else 'source_captured'
     record = {
         'schema_version': 1,
         'run_id': run.name,
@@ -135,11 +137,7 @@ def _context(tmp_path: Path, *, external: bool = False):
                 'end_line': 3,
             },
         ],
-        'gaps': [
-            {'code': 'external-source', 'message': '标准库不在 Paddle 源码内。'}
-        ]
-        if external
-        else [],
+        'gaps': [],
     }
     _write_json(source_directory / 'dependency-source.json', record)
     (source_directory / 'dependency-source-manifest.json').write_text(
@@ -194,6 +192,41 @@ def test_dependency_model_schema_matches_manifest_fields():
     )
 
 
+def test_header_model_forces_definition_into_fixed_entry_command(tmp_path):
+    _, paddle, _, _, _, _, profile = _context(tmp_path)
+    entry = paddle / 'paddle/phi/kernels/gpu/load_kernel.cu'
+    header = paddle / 'paddle/phi/kernels/gpu/cast_impl.h'
+    header.write_text('template <typename T> void CastCUDAKernel();\n')
+    base = NormalizedCommand(
+        directory=tmp_path,
+        source=entry,
+        arguments=(
+            str(profile.clang),
+            '-x',
+            'cuda',
+            '--cuda-host-only',
+            '-nocudalib',
+            '-DPADDLE_WITH_CUDA',
+            f'--cuda-path={profile.cuda_root}',
+            str(entry),
+        ),
+        diagnostics=(),
+        profile_id=profile.profile_id,
+        profile_fingerprint=profile.fingerprint,
+    )
+
+    command, policy = _derive_command(
+        base,
+        source=entry,
+        profile=profile,
+        forced_include=header,
+    )
+
+    assert command.source == entry
+    assert command.arguments[-3:] == ('-include', str(header), str(entry))
+    assert policy == 'fixed-profile-cuda-source-forced-include-v1'
+
+
 def test_dependency_model_keeps_overloads_conditions_calls_and_writes(tmp_path):
     project, paddle, run, target, source_bundle, build, profile = _context(
         tmp_path
@@ -238,7 +271,7 @@ def test_dependency_model_keeps_overloads_conditions_calls_and_writes(tmp_path):
     assert record['new_dependency_candidates']
 
 
-def test_dependency_model_records_external_boundary_without_parsing(tmp_path):
+def test_dependency_model_uses_external_contract_without_parsing(tmp_path):
     project, paddle, run, target, source_bundle, build, profile = _context(
         tmp_path,
         external=True,
@@ -257,9 +290,10 @@ def test_dependency_model_records_external_boundary_without_parsing(tmp_path):
         profile=profile,
     )
 
-    assert bundle.resolution == 'gap_recorded'
+    assert bundle.resolution == 'modeled'
     assert bundle.attempt_count == 0
-    assert bundle.gap_count == 1
+    assert bundle.function_count == 1
+    assert bundle.gap_count == 0
 
 
 def test_dependency_model_rejects_modified_ast(tmp_path):
@@ -459,7 +493,7 @@ def test_model_call_model_keeps_external_source_gap(tmp_path):
         profile=profile,
     )
 
-    assert bundle.resolution == 'gap_recorded'
+    assert bundle.resolution == 'modeled'
     assert bundle.attempt_count == 0
-    assert bundle.function_count == 0
-    assert bundle.gap_count == 1
+    assert bundle.function_count == 1
+    assert bundle.gap_count == 0

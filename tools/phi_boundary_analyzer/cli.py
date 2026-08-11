@@ -167,6 +167,18 @@ def build_parser() -> argparse.ArgumentParser:
         default=Path('.'),
         help='分析器项目根目录',
     )
+    run_revise_parser = subparsers.add_parser(
+        'run-revise',
+        help='用当前工具修订已有单 Kernel 运行',
+        description='保留旧证据，为相同版本和目标创建可重复的修订运行',
+    )
+    run_revise_parser.add_argument('--run-id', required=True)
+    run_revise_parser.add_argument(
+        '--project-root',
+        type=Path,
+        default=Path('.'),
+        help='分析器项目根目录',
+    )
     run_list_parser = subparsers.add_parser(
         'run-list',
         help='列出可恢复的单 Kernel 分析运行',
@@ -476,6 +488,12 @@ def _run_create(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_revise(args: argparse.Namespace) -> int:
+    result = RunStore(args.project_root).revise(args.run_id)
+    print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
+    return 0
+
+
 def _run_status(args: argparse.Namespace) -> int:
     result = RunStore(args.project_root).status(args.run_id)
     print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
@@ -752,6 +770,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _run_target_check(args)
         if args.command == 'run-create':
             return _run_create(args)
+        if args.command == 'run-revise':
+            return _run_revise(args)
         if args.command == 'run-list':
             return _run_list(args)
         if args.command == 'run-status':

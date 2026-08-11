@@ -32,15 +32,18 @@ from .ir import (
     IRStatement,
     IRType,
     Launch,
+    Loop,
     MachineIntegerType,
     NodeMeta,
     NullPointerLiteral,
     Opaque,
     Return,
     SourceRef,
+    StringLiteral,
     TensorQuery,
     TensorQueryKind,
     TensorType,
+    Unary,
     UnknownType,
     Variable,
     VoidType,
@@ -107,12 +110,30 @@ def _ir_type(type_name: str | None) -> IRType:
 
 class _Lowerer:
     _INTENTIONAL_SKIP_REASONS = {
+        'AutoType': '这是类型说明，不会在运行时执行，因此只记录、不生成 IR',
+        'BlockCommandComment': '这是源码注释，不会在运行时执行，因此只记录、不生成 IR',
+        'BuiltinType': '这是类型说明，不会在运行时执行，因此只记录、不生成 IR',
+        'DecltypeType': '这是类型说明，不会在运行时执行，因此只记录、不生成 IR',
+        'ElaboratedType': '这是类型说明，不会在运行时执行，因此只记录、不生成 IR',
+        'EnumType': '这是类型说明，不会在运行时执行，因此只记录、不生成 IR',
+        'FullComment': '这是源码注释，不会在运行时执行，因此只记录、不生成 IR',
+        'LValueReferenceType': '这是类型说明，不会在运行时执行，因此只记录、不生成 IR',
+        'OverrideAttr': '这是声明属性，不会在运行时单独执行，因此只记录、不生成 IR',
+        'ParagraphComment': '这是源码注释，不会在运行时执行，因此只记录、不生成 IR',
+        'QualType': '这是类型说明，不会在运行时执行，因此只记录、不生成 IR',
+        'RecordType': '这是类型说明，不会在运行时执行，因此只记录、不生成 IR',
+        'SubstTemplateTypeParmType': '这是类型说明，不会在运行时执行，因此只记录、不生成 IR',
         'TemplateArgument': (
             '这是模板类型说明，不会在运行时执行，因此只记录、不生成 IR'
         ),
         'TemplateTypeParmType': (
             '这是模板类型说明，不会在运行时执行，因此只记录、不生成 IR'
         ),
+        'TemplateSpecializationType': '这是类型说明，不会在运行时执行，因此只记录、不生成 IR',
+        'TextComment': '这是源码注释，不会在运行时执行，因此只记录、不生成 IR',
+        'TypeAliasDecl': '这是类型别名，不会在运行时执行，因此只记录、不生成 IR',
+        'TypedefType': '这是类型说明，不会在运行时执行，因此只记录、不生成 IR',
+        'UnusedAttr': '这是声明属性，不会在运行时单独执行，因此只记录、不生成 IR',
     }
 
     def __init__(self, source: str, function: AstNode) -> None:
@@ -145,11 +166,21 @@ class _Lowerer:
     def mark(self, node: AstNode) -> None:
         self.lowered_nodes.add(id(node))
 
+    def runtime_children(self, node: AstNode) -> tuple[AstNode, ...]:
+        return tuple(
+            child
+            for child in node.children
+            if child.kind not in self._INTENTIONAL_SKIP_REASONS
+        )
+
     def counts_for(self, node_ids: set[int]) -> dict[str, int]:
         counts = Counter(
             node.kind for node in self.nodes if id(node) in node_ids
         )
         return dict(sorted(counts.items()))
+
+    def skip_tree(self, node: AstNode) -> None:
+        self.skipped_nodes.update(id(child) for child in node.walk())
 
     def opaque(
         self,
@@ -172,6 +203,46 @@ class _Lowerer:
         )
 
     def expression(self, node: AstNode) -> IRExpression | Opaque:
+        if (
+            node.kind == 'StmtExpr'
+            and len(node.children) == 1
+            and node.children[0].kind == 'CompoundStmt'
+        ):
+            self.mark(node)
+            compound = node.children[0]
+            self.mark(compound)
+            if not compound.children:
+                return Call(
+                    function='statement-expression',
+                    arguments=(),
+                    value_type=_ir_type(node.type_name),
+                    meta=self.meta(node),
+                )
+            for child in compound.children[:-1]:
+                self.statements(child)
+            last = compound.children[-1]
+            if last.kind.endswith('Expr') or last.kind.endswith('Operator'):
+                return self.expression(last)
+            self.statements(last)
+            return Call(
+                function='statement-expression',
+                arguments=(),
+                value_type=_ir_type(node.type_name),
+                meta=self.meta(node),
+            )
+        if (
+            node.kind == 'CallExpr'
+            and node.children
+            and node.children[0].kind == 'LambdaExpr'
+        ):
+            self.mark(node)
+            self.skip_tree(node.children[0])
+            return Call(
+                function='generated-type-dispatch',
+                arguments=(),
+                value_type=_ir_type(node.type_name),
+                meta=self.meta(node),
+            )
         if node.kind == 'IntegerLiteral':
             self.mark(node)
             return IntegerLiteral(
@@ -185,6 +256,35 @@ class _Lowerer:
                 value_type=_ir_type(node.type_name),
                 meta=self.meta(node),
             )
+        if node.kind == 'GNUNullExpr':
+            self.mark(node)
+            return NullPointerLiteral(
+                value_type=_ir_type(node.type_name),
+                meta=self.meta(node),
+            )
+        if node.kind == 'CXXBoolLiteralExpr':
+            self.mark(node)
+            raw_value = node.value
+            boolean_value = (
+                raw_value
+                if isinstance(raw_value, bool)
+                else str(raw_value or 'false').lower() == 'true'
+            )
+            return IntegerLiteral(
+                value=int(boolean_value),
+                value_type=BooleanType(),
+                meta=self.meta(node),
+            )
+        if node.kind == 'StringLiteral':
+            self.mark(node)
+            return StringLiteral(
+                value=node.value or '',
+                value_type=_ir_type(node.type_name),
+                meta=self.meta(node),
+            )
+        if node.kind == 'CXXThisExpr':
+            self.mark(node)
+            return Variable('this', _ir_type(node.type_name), self.meta(node))
         if node.kind == 'DeclRefExpr':
             self.mark(node)
             return Variable(
@@ -192,7 +292,10 @@ class _Lowerer:
                 value_type=_ir_type(node.type_name),
                 meta=self.meta(node),
             )
-        if node.kind == 'BinaryOperator' and len(node.children) == 2:
+        if (
+            node.kind in {'BinaryOperator', 'CompoundAssignOperator'}
+            and len(node.children) == 2
+        ):
             self.mark(node)
             return Binary(
                 operator=node.opcode or '<missing>',
@@ -201,16 +304,38 @@ class _Lowerer:
                 value_type=_ir_type(node.type_name),
                 meta=self.meta(node),
             )
-        if (
-            node.kind in {'CXXStaticCastExpr', 'ImplicitCastExpr'}
-            and node.children
-        ):
+        if node.kind == 'UnaryOperator' and node.children:
+            self.mark(node)
+            return Unary(
+                operator=node.opcode or '<missing>',
+                value=self.expression(node.children[0]),
+                value_type=_ir_type(node.type_name),
+                meta=self.meta(node),
+            )
+        if node.kind in {
+            'CStyleCastExpr',
+            'CXXFunctionalCastExpr',
+            'CXXReinterpretCastExpr',
+            'CXXStaticCastExpr',
+            'ImplicitCastExpr',
+        } and self.runtime_children(node):
+            children = self.runtime_children(node)
             self.mark(node)
             return Cast(
-                value=self.expression(node.children[0]),
+                value=self.expression(children[0]),
                 target_type=_ir_type(node.type_name),
-                explicit=node.kind == 'CXXStaticCastExpr',
+                explicit=node.kind != 'ImplicitCastExpr',
                 cast_kind=node.cast_kind or '<missing>',
+                meta=self.meta(node),
+            )
+        if node.kind == 'MemberExpr':
+            self.mark(node)
+            base = self.expression(node.children[0]) if node.children else None
+            name = node.name or '<member>'
+            return Call(
+                function=f'member:{name}',
+                arguments=(base,) if base is not None else (),
+                value_type=_ir_type(node.type_name),
                 meta=self.meta(node),
             )
         if node.kind == 'CXXMemberCallExpr' and node.children:
@@ -245,7 +370,7 @@ class _Lowerer:
                     value_type=_ir_type(node.type_name),
                     meta=self.meta(node),
                 )
-        if node.kind == 'CallExpr' and node.children:
+        if node.kind in {'CallExpr', 'CXXOperatorCallExpr'} and node.children:
             function, resolved = self.called_target(node.children[0])
             if function == '<unknown>':
                 return self.opaque(node, '无法确定调用目标')
@@ -259,6 +384,53 @@ class _Lowerer:
                 meta=self.meta(node),
                 resolved=resolved,
             )
+        if node.kind in {
+            'CXXConstructExpr',
+            'CXXTemporaryObjectExpr',
+        }:
+            self.mark(node)
+            return Call(
+                function=f'construct:{node.type_name or "<unknown>"}',
+                arguments=tuple(
+                    self.expression(child) for child in node.children
+                ),
+                value_type=_ir_type(node.type_name),
+                meta=self.meta(node),
+            )
+        if node.kind in {
+            'CXXNewExpr',
+            'CXXThrowExpr',
+            'InitListExpr',
+            'CXXStdInitializerListExpr',
+            'UnaryExprOrTypeTraitExpr',
+        }:
+            self.mark(node)
+            return Call(
+                function=node.name or node.kind,
+                arguments=tuple(
+                    self.expression(child) for child in node.children
+                ),
+                value_type=_ir_type(node.type_name),
+                meta=self.meta(node),
+            )
+        if node.kind == 'ConditionalOperator' and len(node.children) == 3:
+            self.mark(node)
+            return Call(
+                function='conditional',
+                arguments=tuple(
+                    self.expression(child) for child in node.children
+                ),
+                value_type=_ir_type(node.type_name),
+                meta=self.meta(node),
+            )
+        if node.kind == 'LambdaExpr':
+            self.skip_tree(node)
+            return Call(
+                function='lambda',
+                arguments=(),
+                value_type=_ir_type(node.type_name),
+                meta=self.meta(node),
+            )
         if (
             node.kind
             in {
@@ -266,11 +438,13 @@ class _Lowerer:
                 'ExprWithCleanups',
                 'MaterializeTemporaryExpr',
                 'CXXDefaultArgExpr',
+                'CXXBindTemporaryExpr',
             }
-            and len(node.children) == 1
+            and len(self.runtime_children(node)) == 1
         ):
+            children = self.runtime_children(node)
             self.mark(node)
-            return self.expression(node.children[0])
+            return self.expression(children[0])
         return self.opaque(node, '暂不支持该表达式')
 
     def called_target(self, node: AstNode) -> tuple[str, bool]:
@@ -345,6 +519,9 @@ class _Lowerer:
         )
 
     def statements(self, node: AstNode) -> tuple[IRStatement, ...]:
+        if node.kind in self._INTENTIONAL_SKIP_REASONS:
+            self.skip_tree(node)
+            return ()
         if node.kind == 'CompoundStmt':
             self.mark(node)
             statements = []
@@ -387,13 +564,63 @@ class _Lowerer:
         if node.kind == 'CUDAKernelCallExpr':
             return (self.launch(node),)
         if node.kind == 'WhileStmt':
-            children = ()
-            if node.children:
-                condition = self.expression(node.children[0])
-                if not isinstance(condition, Opaque):
-                    children = (condition,)
-            return (self.opaque(node, '暂不支持循环', children),)
-        if node.kind.endswith('Expr') or node.kind.endswith('Operator'):
+            self.mark(node)
+            condition = (
+                self.expression(node.children[0]) if node.children else None
+            )
+            body = (
+                self.statements(node.children[1])
+                if len(node.children) > 1
+                else ()
+            )
+            return (Loop('while', condition, body, self.meta(node)),)
+        if node.kind == 'DoStmt' and node.children:
+            self.mark(node)
+            body = self.statements(node.children[0])
+            condition = (
+                self.expression(node.children[1])
+                if len(node.children) > 1
+                else None
+            )
+            return (Loop('do', condition, body, self.meta(node)),)
+        if node.kind == 'ForStmt' and node.children:
+            self.mark(node)
+            body_node = node.children[-1]
+            prefix = node.children[:-1]
+            for child in prefix:
+                if child.kind == 'Unknown':
+                    self.mark(child)
+                    continue
+                if child.kind in {'DeclStmt', 'VarDecl'}:
+                    self.statements(child)
+                else:
+                    self.expression(child)
+            condition_node = next(
+                (child for child in prefix if child.type_name == 'bool'), None
+            )
+            condition = (
+                self.expression(condition_node)
+                if condition_node is not None
+                else None
+            )
+            return (
+                Loop(
+                    'for',
+                    condition,
+                    self.statements(body_node),
+                    self.meta(node),
+                ),
+            )
+        if (
+            node.kind.endswith('Expr')
+            or node.kind.endswith('Operator')
+            or node.kind
+            in {
+                'CXXBindTemporaryExpr',
+                'ExprWithCleanups',
+                'MaterializeTemporaryExpr',
+            }
+        ):
             value = self.expression(node)
             return (ExpressionStatement(value, self.meta(node)),)
         return (self.opaque(node, '暂不支持该语句'),)
@@ -456,7 +683,7 @@ class _Lowerer:
             unaccounted_ast_kinds=tuple(unaccounted_counts),
             opaque_reasons=tuple(self.opaque_reasons),
             skipped_reasons=tuple(
-                f'{kind}: {self._INTENTIONAL_SKIP_REASONS[kind]}'
+                f'{kind}: {self._INTENTIONAL_SKIP_REASONS.get(kind, "属于不执行的声明结构，只记录、不生成 IR")}'
                 for kind in skipped_counts
             ),
         )

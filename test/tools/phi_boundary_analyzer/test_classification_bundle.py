@@ -173,6 +173,25 @@ def test_classification_reports_clean_reject_only_when_all_paths_reject(
     assert record['supported_static_gate']['eligible'] is False
 
 
+def test_classification_turns_missing_guard_into_finding(tmp_path):
+    arguments = _context(tmp_path)
+    path = arguments['path_bundle'].directory / 'paths.json'
+    record = json.loads(path.read_text())
+    record['gaps'][0]['code'] = 'boundary-condition-missing-guard'
+    record['gaps'][0]['condition_id'] = 'bcond-1111111111111111'
+    _write_json(path, record)
+    arguments['path_bundle'].record_sha256 = _sha256(path)
+
+    bundle = prepare_classification_bundle(**arguments)
+    result = json.loads((bundle.directory / 'classification.json').read_text())
+
+    assert bundle.result == 'bug'
+    assert bundle.finding_count == 1
+    assert bundle.gap_count == 6
+    assert result['findings'][0]['kind'] == 'missing_boundary_check'
+    assert result['finding_path_ids'] == ['path-2222222222222222']
+
+
 def test_classification_rejects_unknown_path_without_gap(tmp_path):
     arguments = _context(tmp_path)
     path = arguments['path_bundle'].directory / 'paths.json'

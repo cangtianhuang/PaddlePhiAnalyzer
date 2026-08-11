@@ -58,4 +58,10 @@ void BoundaryKernel(const TensorMeta& input) {
   while (blocks > 0) {
     break;
   }
+
+  bool enabled = true;
+  int statement_value = ({
+    int local = 2;
+    local;
+  });
 }

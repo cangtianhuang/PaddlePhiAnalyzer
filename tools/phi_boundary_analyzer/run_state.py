@@ -474,6 +474,16 @@ class RunStore:
 
         evidence_by_id = self._audit_evidence(record)
         event_count = self._audit_events(record, evidence_by_id)
+        tool_versions = {
+            str(item.get('tool_version')) for item in evidence_by_id.values()
+        }
+        if tool_versions != {__version__}:
+            self._audit_historical_artifacts(record, evidence_by_id)
+            return {
+                'integrity': 'verified',
+                'evidence_count': len(evidence_by_id),
+                'event_count': event_count,
+            }
         if record.state == RunState.BUILD_READY:
             self._audit_build_state(record, evidence_by_id)
         if record.state in {
@@ -648,6 +658,72 @@ class RunStore:
             'evidence_count': len(evidence_by_id),
             'event_count': event_count,
         }
+
+    def _audit_historical_artifacts(
+        self,
+        record: RunRecord,
+        evidence_by_id: dict[str, dict[str, Any]],
+    ) -> None:
+        run_directory = self._run_directory(record.run_id).resolve()
+        paddle_root = (self.project_root / '.workspace/paddle').resolve()
+        checked: set[Path] = set()
+
+        def checked_path(
+            value: str,
+            expected: str,
+            *,
+            base: Path,
+        ) -> Path:
+            candidates = (
+                (base / value).resolve(),
+                (self.project_root / value).resolve(),
+                (paddle_root / value).resolve(),
+            )
+            for candidate in candidates:
+                try:
+                    candidate.relative_to(self.project_root)
+                except ValueError:
+                    continue
+                if candidate.is_file() and _sha256_file(candidate) == expected:
+                    return candidate
+            raise RunStateError(f'旧版本运行资料缺失或发生变化：{value}')
+
+        def walk(value: object, *, base: Path) -> None:
+            if isinstance(value, list):
+                for item in value:
+                    walk(item, base=base)
+                return
+            if not isinstance(value, dict):
+                return
+            pairs: list[tuple[str, str]] = []
+            path_value = value.get('path')
+            sha_value = value.get('sha256')
+            if isinstance(path_value, str) and isinstance(sha_value, str):
+                pairs.append((path_value, sha_value))
+            manifest = value.get('manifest')
+            manifest_sha = value.get('manifest_sha256')
+            if isinstance(manifest, str) and isinstance(manifest_sha, str):
+                pairs.append((manifest, manifest_sha))
+            for key, item in value.items():
+                if not key.endswith('_path') or not isinstance(item, str):
+                    continue
+                expected = value.get(f'{key[:-5]}_sha256')
+                if isinstance(expected, str):
+                    pairs.append((item, expected))
+            for path_value, sha_value in pairs:
+                path = checked_path(path_value, sha_value, base=base)
+                if path in checked or path.suffix != '.json':
+                    continue
+                checked.add(path)
+                payload = _read_json_object(path, '旧版本运行资料')
+                walk(payload, base=path.parent)
+            for item in value.values():
+                walk(item, base=base)
+
+        for evidence in evidence_by_id.values():
+            data = evidence.get('data')
+            if isinstance(data, dict):
+                walk(data, base=run_directory)
 
     def _audit_build_state(
         self,
@@ -856,10 +932,33 @@ class RunStore:
             selection_bundle,
         ) = self._dependency_context(record)
         followed = set(followed_candidate_ids(selection_bundle))
-        root = self._run_directory(record.run_id) / 'dependency-sources'
-        completed = set(completed_candidate_ids(root))
-        if not completed.issubset(followed):
+        run_directory = self._run_directory(record.run_id)
+        root = run_directory / 'dependency-sources'
+        correction_root = run_directory / 'dependency-source-corrections'
+        stored_directories = {
+            root / item for item in completed_candidate_ids(root)
+        } | {
+            correction_root / item
+            for item in completed_candidate_ids(correction_root)
+        }
+        stored = {item.name for item in stored_directories}
+        if not stored.issubset(followed):
             raise RunStateError('依赖源码目录包含未选择的候选')
+        source_evidence: list[tuple[str, dict[str, object]]] = []
+        for evidence_id in record.evidence_ids:
+            evidence = evidence_by_id[evidence_id]
+            if evidence.get('tool') != 'run-dependency-source-read':
+                continue
+            data = evidence.get('data')
+            if not isinstance(data, dict):
+                raise RunStateError('依赖源码证据 data 无效')
+            candidate_id = data.get('candidate_id')
+            if not isinstance(candidate_id, str):
+                raise RunStateError('依赖源码证据缺少候选编号')
+            source_evidence.append((candidate_id, data))
+        committed = {item[0] for item in source_evidence}
+        if not committed.issubset(followed):
+            raise RunStateError('依赖源码证据包含未选择的候选')
         if (
             record.state
             in {
@@ -874,23 +973,10 @@ class RunStore:
                 RunState.PATHS_CHECKED,
                 RunState.CLASSIFIED,
             }
-            and completed != followed
+            and committed != followed
         ):
-            raise RunStateError('DEPENDENCY_SOURCES_READY 缺少依赖源码资料')
-        source_evidence: list[tuple[str, dict[str, object]]] = []
-        for evidence_id in record.evidence_ids:
-            evidence = evidence_by_id[evidence_id]
-            if evidence.get('tool') != 'run-dependency-source-read':
-                continue
-            data = evidence.get('data')
-            if not isinstance(data, dict):
-                raise RunStateError('依赖源码证据 data 无效')
-            candidate_id = data.get('candidate_id')
-            if not isinstance(candidate_id, str):
-                raise RunStateError('依赖源码证据缺少候选编号')
-            source_evidence.append((candidate_id, data))
-        if {item[0] for item in source_evidence} != completed:
-            raise RunStateError('依赖源码目录与证据不一致')
+            raise RunStateError('DEPENDENCY_SOURCES_READY 缺少依赖源码证据')
+        committed_directories: set[Path] = set()
         for candidate_id, evidence_data in source_evidence:
             directory_value = evidence_data.get('directory')
             if not isinstance(directory_value, str):
@@ -911,6 +997,7 @@ class RunStore:
             directory = self.project_root / relative
             if directory not in allowed_directories:
                 raise RunStateError('依赖源码证据指向了不允许的目录')
+            committed_directories.add(directory)
             bundle = load_dependency_source_bundle(
                 project_root=self.project_root,
                 directory=directory,
@@ -924,6 +1011,18 @@ class RunStore:
             )
             if evidence_data != bundle.to_dict(self.project_root):
                 raise RunStateError('依赖源码资料与状态证据不一致')
+        for directory in stored_directories - committed_directories:
+            load_dependency_source_bundle(
+                project_root=self.project_root,
+                directory=directory,
+                paddle_root=paddle_root,
+                target=target,
+                paddle_commit=record.paddle_commit,
+                candidate_id=directory.name,
+                dependency_bundle=dependency_bundle,
+                selection_bundle=selection_bundle,
+                input_bundle=input_bundle,
+            )
 
     def _audit_dependency_model_state(
         self,
@@ -938,29 +1037,18 @@ class RunStore:
             selection_bundle,
         ) = self._dependency_context(record)
         followed = set(followed_candidate_ids(selection_bundle))
-        completed = set(
-            completed_model_candidate_ids(
-                self._run_directory(record.run_id) / 'dependency-models'
-            )
-        )
-        if not completed.issubset(followed):
+        run_directory = self._run_directory(record.run_id)
+        root = run_directory / 'dependency-models'
+        correction_root = run_directory / 'dependency-model-corrections'
+        stored_directories = {
+            root / item for item in completed_model_candidate_ids(root)
+        } | {
+            correction_root / item
+            for item in completed_model_candidate_ids(correction_root)
+        }
+        stored = {item.name for item in stored_directories}
+        if not stored.issubset(followed):
             raise RunStateError('依赖模型目录包含未选择的候选')
-        if (
-            record.state
-            in {
-                RunState.DEPENDENCY_MODELS_READY,
-                RunState.MODEL_CALLS_LISTED,
-                RunState.MODEL_CALLS_SELECTED,
-                RunState.MODEL_CALL_SOURCES_READY,
-                RunState.MODEL_CALL_MODELS_READY,
-                RunState.IR_READY,
-                RunState.BOUNDARY_CONDITIONS_READY,
-                RunState.PATHS_CHECKED,
-                RunState.CLASSIFIED,
-            }
-            and completed != followed
-        ):
-            raise RunStateError('DEPENDENCY_MODELS_READY 缺少依赖模型资料')
 
         model_evidence: dict[str, tuple[str, dict[str, object]]] = {}
         for evidence_id in record.evidence_ids:
@@ -974,8 +1062,25 @@ class RunStore:
             if not isinstance(candidate_id, str):
                 raise RunStateError('依赖模型证据缺少候选编号')
             model_evidence[candidate_id] = (evidence_id, data)
-        if set(model_evidence) != completed:
-            raise RunStateError('依赖模型目录与证据不一致')
+        committed = set(model_evidence)
+        if not committed.issubset(followed):
+            raise RunStateError('依赖模型证据包含未选择的候选')
+        if (
+            record.state
+            in {
+                RunState.DEPENDENCY_MODELS_READY,
+                RunState.MODEL_CALLS_LISTED,
+                RunState.MODEL_CALLS_SELECTED,
+                RunState.MODEL_CALL_SOURCES_READY,
+                RunState.MODEL_CALL_MODELS_READY,
+                RunState.IR_READY,
+                RunState.BOUNDARY_CONDITIONS_READY,
+                RunState.PATHS_CHECKED,
+                RunState.CLASSIFIED,
+            }
+            and committed != followed
+        ):
+            raise RunStateError('DEPENDENCY_MODELS_READY 缺少依赖模型证据')
 
         profile = load_locked_header_profile(
             self.project_root / 'configs/header-profile.lock.json'
@@ -988,6 +1093,7 @@ class RunStore:
             paddle_commit=record.paddle_commit,
             profile=profile,
         )
+        committed_directories: set[Path] = set()
         for candidate_id, (_, data) in model_evidence.items():
             model_directory_value = data.get('directory')
             if not isinstance(model_directory_value, str):
@@ -1003,6 +1109,7 @@ class RunStore:
             }
             if model_directory not in allowed_model_directories:
                 raise RunStateError('依赖模型证据指向了不允许的目录')
+            committed_directories.add(model_directory)
             source_evidence_id = data.get('source_evidence_id')
             if not isinstance(source_evidence_id, str):
                 raise RunStateError('依赖模型证据缺少源码证据编号')
@@ -1046,6 +1153,37 @@ class RunStore:
             )
             if data != bundle.to_dict(self.project_root):
                 raise RunStateError('依赖模型资料与状态证据不一致')
+        for model_directory in stored_directories - committed_directories:
+            candidate_id = model_directory.name
+            source_evidence_id, source_data = self._latest_dependency_source(
+                record, candidate_id=candidate_id
+            )
+            source_directory = source_data.get('directory')
+            if not isinstance(source_directory, str):
+                raise RunStateError('依赖源码证据缺少资料目录')
+            source_bundle = load_dependency_source_bundle(
+                project_root=self.project_root,
+                directory=self.project_root / source_directory,
+                paddle_root=paddle_root,
+                target=target,
+                paddle_commit=record.paddle_commit,
+                candidate_id=candidate_id,
+                dependency_bundle=dependency_bundle,
+                selection_bundle=selection_bundle,
+                input_bundle=input_bundle,
+            )
+            load_dependency_model_bundle(
+                project_root=self.project_root,
+                directory=model_directory,
+                paddle_root=paddle_root,
+                target=target,
+                paddle_commit=record.paddle_commit,
+                candidate_id=candidate_id,
+                source_bundle=source_bundle,
+                source_evidence_id=source_evidence_id,
+                build_bundle=build_bundle,
+                profile=profile,
+            )
 
     def _dependency_model_inputs(
         self,
@@ -1190,23 +1328,18 @@ class RunStore:
             self._model_call_source_context(record, evidence_by_id)
         )
         followed = set(followed_model_call_ids(selection_bundle))
-        root = self._run_directory(record.run_id) / 'model-call-sources'
-        completed = set(completed_model_call_source_ids(root))
-        if not completed.issubset(followed):
+        run_directory = self._run_directory(record.run_id)
+        root = run_directory / 'model-call-sources'
+        correction_root = run_directory / 'model-call-source-corrections'
+        stored_directories = {
+            root / item for item in completed_model_call_source_ids(root)
+        } | {
+            correction_root / item
+            for item in completed_model_call_source_ids(correction_root)
+        }
+        stored = {item.name for item in stored_directories}
+        if not stored.issubset(followed):
             raise RunStateError('模型调用源码目录包含未选择的候选')
-        if (
-            record.state
-            in {
-                RunState.MODEL_CALL_SOURCES_READY,
-                RunState.MODEL_CALL_MODELS_READY,
-                RunState.IR_READY,
-                RunState.BOUNDARY_CONDITIONS_READY,
-                RunState.PATHS_CHECKED,
-                RunState.CLASSIFIED,
-            }
-            and completed != followed
-        ):
-            raise RunStateError('MODEL_CALL_SOURCES_READY 缺少模型调用源码资料')
 
         source_evidence: dict[str, tuple[str, dict[str, object]]] = {}
         for evidence_id in record.evidence_ids:
@@ -1220,8 +1353,23 @@ class RunStore:
             if not isinstance(candidate_id, str):
                 raise RunStateError('模型调用源码证据缺少候选编号')
             source_evidence[candidate_id] = (evidence_id, data)
-        if set(source_evidence) != completed:
-            raise RunStateError('模型调用源码目录与证据不一致')
+        committed = set(source_evidence)
+        if not committed.issubset(followed):
+            raise RunStateError('模型调用源码证据包含未选择的候选')
+        if (
+            record.state
+            in {
+                RunState.MODEL_CALL_SOURCES_READY,
+                RunState.MODEL_CALL_MODELS_READY,
+                RunState.IR_READY,
+                RunState.BOUNDARY_CONDITIONS_READY,
+                RunState.PATHS_CHECKED,
+                RunState.CLASSIFIED,
+            }
+            and committed != followed
+        ):
+            raise RunStateError('MODEL_CALL_SOURCES_READY 缺少模型调用源码证据')
+        committed_directories: set[Path] = set()
         for candidate_id, (_, data) in source_evidence.items():
             directory_value = data.get('directory')
             if not isinstance(directory_value, str):
@@ -1239,6 +1387,7 @@ class RunStore:
             }
             if directory not in allowed:
                 raise RunStateError('模型调用源码证据指向了不允许的目录')
+            committed_directories.add(directory)
             bundle = load_model_call_source_bundle(
                 project_root=self.project_root,
                 directory=directory,
@@ -1252,6 +1401,18 @@ class RunStore:
             )
             if data != bundle.to_dict(self.project_root):
                 raise RunStateError('模型调用源码资料与状态证据不一致')
+        for directory in stored_directories - committed_directories:
+            load_model_call_source_bundle(
+                project_root=self.project_root,
+                directory=directory,
+                run_directory=run_directory,
+                paddle_root=paddle_root,
+                target=target,
+                paddle_commit=record.paddle_commit,
+                candidate_id=directory.name,
+                model_call_bundle=model_call_bundle,
+                selection_bundle=selection_bundle,
+            )
 
     def _audit_model_call_model_state(
         self,
@@ -1263,21 +1424,12 @@ class RunStore:
         )
         followed = set(followed_model_call_ids(selection_bundle))
         root = self._run_directory(record.run_id) / 'model-call-models'
-        completed = set(completed_model_call_model_ids(root))
-        if not completed.issubset(followed):
+        stored_directories = {
+            root / item for item in completed_model_call_model_ids(root)
+        }
+        stored = {item.name for item in stored_directories}
+        if not stored.issubset(followed):
             raise RunStateError('模型调用模型目录包含未选择的候选')
-        if (
-            record.state
-            in {
-                RunState.MODEL_CALL_MODELS_READY,
-                RunState.IR_READY,
-                RunState.BOUNDARY_CONDITIONS_READY,
-                RunState.PATHS_CHECKED,
-                RunState.CLASSIFIED,
-            }
-            and completed != followed
-        ):
-            raise RunStateError('MODEL_CALL_MODELS_READY 缺少模型调用模型资料')
 
         model_evidence: dict[str, dict[str, object]] = {}
         for evidence_id in record.evidence_ids:
@@ -1291,8 +1443,21 @@ class RunStore:
             if not isinstance(candidate_id, str):
                 raise RunStateError('模型调用模型证据缺少候选编号')
             model_evidence[candidate_id] = data
-        if set(model_evidence) != completed:
-            raise RunStateError('模型调用模型目录与证据不一致')
+        committed = set(model_evidence)
+        if not committed.issubset(followed):
+            raise RunStateError('模型调用模型证据包含未选择的候选')
+        if (
+            record.state
+            in {
+                RunState.MODEL_CALL_MODELS_READY,
+                RunState.IR_READY,
+                RunState.BOUNDARY_CONDITIONS_READY,
+                RunState.PATHS_CHECKED,
+                RunState.CLASSIFIED,
+            }
+            and committed != followed
+        ):
+            raise RunStateError('MODEL_CALL_MODELS_READY 缺少模型调用模型证据')
 
         profile = load_locked_header_profile(
             self.project_root / 'configs/header-profile.lock.json'
@@ -1305,6 +1470,7 @@ class RunStore:
             paddle_commit=record.paddle_commit,
             profile=profile,
         )
+        committed_directories: set[Path] = set()
         for candidate_id, data in model_evidence.items():
             source_evidence_id, source_data = self._latest_model_call_source(
                 record,
@@ -1334,6 +1500,7 @@ class RunStore:
             )
             if directory != root / candidate_id:
                 raise RunStateError('模型调用模型证据指向了不允许的目录')
+            committed_directories.add(directory)
             bundle = load_model_call_model_bundle(
                 project_root=self.project_root,
                 directory=directory,
@@ -1348,6 +1515,37 @@ class RunStore:
             )
             if data != bundle.to_dict(self.project_root):
                 raise RunStateError('模型调用模型资料与状态证据不一致')
+        for directory in stored_directories - committed_directories:
+            candidate_id = directory.name
+            source_evidence_id, source_data = self._latest_model_call_source(
+                record, candidate_id=candidate_id
+            )
+            source_directory_value = source_data.get('directory')
+            if not isinstance(source_directory_value, str):
+                raise RunStateError('模型调用源码证据缺少资料目录')
+            source_bundle = load_model_call_source_bundle(
+                project_root=self.project_root,
+                directory=self.project_root / source_directory_value,
+                run_directory=self._run_directory(record.run_id),
+                paddle_root=paddle_root,
+                target=target,
+                paddle_commit=record.paddle_commit,
+                candidate_id=candidate_id,
+                model_call_bundle=model_call_bundle,
+                selection_bundle=selection_bundle,
+            )
+            load_model_call_model_bundle(
+                project_root=self.project_root,
+                directory=directory,
+                paddle_root=paddle_root,
+                target=target,
+                paddle_commit=record.paddle_commit,
+                candidate_id=candidate_id,
+                source_bundle=source_bundle,
+                source_evidence_id=source_evidence_id,
+                build_bundle=build_bundle,
+                profile=profile,
+            )
 
     def _boundary_bundle_context(
         self,
@@ -1824,7 +2022,10 @@ class RunStore:
         if from_state != current_state:
             raise RunStateError('事件状态链不连续')
         if index == 0:
-            if tool != 'run-create' or to_state != RunState.CREATED:
+            if (
+                tool not in {'run-create', 'run-revise'}
+                or to_state != RunState.CREATED
+            ):
                 raise RunStateError('首个事件必须创建运行')
         elif tool == 'run-target-check':
             expected = (
@@ -2154,6 +2355,77 @@ class RunStore:
                 target_sha256=target_sha256,
             )
 
+    def revise(self, run_id: str) -> ToolResult:
+        parent, _ = self._load_and_audit(run_id)
+        lock_path, target_path = self._verified_config_paths(parent)
+        lock = load_source_lock(lock_path)
+        target = load_analysis_target(target_path)
+
+        with self._runs_lock():
+            parent, _ = self._load_and_audit(run_id)
+            existing = self._find_revision(parent.run_id)
+            if existing is not None:
+                return self._revision_result(parent, existing)
+            return self._create_unlocked(
+                lock=lock,
+                target=target,
+                lock_relative=parent.source_lock,
+                target_relative=parent.target,
+                lock_sha256=parent.source_lock_sha256,
+                target_sha256=parent.target_sha256,
+                revision_of=parent,
+            )
+
+    def _find_revision(self, parent_run_id: str) -> RunRecord | None:
+        for path in sorted(self.runs_root.iterdir()):
+            if not path.is_dir() or path.name == parent_run_id:
+                continue
+            try:
+                record, _ = self._load_and_audit(path.name)
+            except RunStateError as error:
+                raise RunStateError(
+                    f'发现无法读取的运行目录 {path.name}；请先检查或清理：'
+                    f'{error}'
+                ) from error
+            if not record.evidence_ids:
+                raise RunStateError(f'运行 {path.name} 缺少创建证据')
+            first = _read_json_object(
+                path / 'evidence' / f'{record.evidence_ids[0]}.json',
+                '修订运行创建证据',
+            )
+            data = first.get('data')
+            if (
+                first.get('tool') == 'run-revise'
+                and first.get('tool_version') == __version__
+                and isinstance(data, dict)
+                and data.get('revision_of') == parent_run_id
+            ):
+                return record
+        return None
+
+    def _revision_result(
+        self, parent: RunRecord, revision: RunRecord
+    ) -> ToolResult:
+        return ToolResult(
+            tool='run-revise',
+            run_id=revision.run_id,
+            target_id=revision.target_id,
+            paddle_commit=revision.paddle_commit,
+            status='ok',
+            data={
+                'state': revision.state.value,
+                'run_directory': str(
+                    self._run_directory(revision.run_id).relative_to(
+                        self.project_root
+                    )
+                ),
+                'revision_of': parent.run_id,
+                'revision_source_state': parent.state.value,
+                'revision_source_evidence_id': parent.evidence_ids[-1],
+            },
+            next_allowed_tools=('run-target-check',),
+        ).with_evidence_id()
+
     def _create_unlocked(
         self,
         *,
@@ -2163,6 +2435,7 @@ class RunStore:
         target_relative: Path,
         lock_sha256: str,
         target_sha256: str,
+        revision_of: RunRecord | None = None,
     ) -> ToolResult:
         run_id = self._new_run_id(target)
         run_directory = self._run_directory(run_id)
@@ -2180,18 +2453,25 @@ class RunStore:
             created_at=created_at,
             updated_at=created_at,
         )
+        data: dict[str, object] = {
+            'state': record.state.value,
+            'run_directory': str(run_directory.relative_to(self.project_root)),
+        }
+        if revision_of is not None:
+            data.update(
+                {
+                    'revision_of': revision_of.run_id,
+                    'revision_source_state': revision_of.state.value,
+                    'revision_source_evidence_id': revision_of.evidence_ids[-1],
+                }
+            )
         result = ToolResult(
-            tool='run-create',
+            tool='run-revise' if revision_of is not None else 'run-create',
             run_id=run_id,
             target_id=record.target_id,
             paddle_commit=record.paddle_commit,
             status='ok',
-            data={
-                'state': record.state.value,
-                'run_directory': str(
-                    run_directory.relative_to(self.project_root)
-                ),
-            },
+            data=data,
             next_allowed_tools=('run-target-check',),
         )
         try:
@@ -2782,11 +3062,9 @@ class RunStore:
                 input_bundle=input_bundle,
             )
             followed = set(followed_candidate_ids(selection_bundle))
-            completed = set(
-                completed_candidate_ids(
-                    self._run_directory(run_id) / 'dependency-sources'
-                )
-            )
+            completed = self._completed_evidence_candidate_ids(
+                record, tool='run-dependency-source-read'
+            ) | {candidate_id}
             next_state = (
                 RunState.DEPENDENCY_SOURCES_READY
                 if completed == followed
@@ -2872,11 +3150,9 @@ class RunStore:
                 profile=profile,
             )
             followed = set(followed_candidate_ids(selection_bundle))
-            completed = set(
-                completed_model_candidate_ids(
-                    self._run_directory(run_id) / 'dependency-models'
-                )
-            )
+            completed = self._completed_evidence_candidate_ids(
+                record, tool='run-dependency-model'
+            ) | {candidate_id}
             next_state = (
                 RunState.DEPENDENCY_MODELS_READY
                 if completed == followed
@@ -3026,11 +3302,9 @@ class RunStore:
                 model_call_bundle=model_call_bundle,
                 selection_bundle=selection_bundle,
             )
-            completed = set(
-                completed_model_call_source_ids(
-                    self._run_directory(run_id) / 'model-call-sources'
-                )
-            )
+            completed = self._completed_evidence_candidate_ids(
+                record, tool='run-model-call-source-read'
+            ) | {candidate_id}
             next_state = (
                 RunState.MODEL_CALL_SOURCES_READY
                 if completed == followed
@@ -3118,11 +3392,9 @@ class RunStore:
                 build_bundle=build_bundle,
                 profile=profile,
             )
-            completed = set(
-                completed_model_call_model_ids(
-                    self._run_directory(run_id) / 'model-call-models'
-                )
-            )
+            completed = self._completed_evidence_candidate_ids(
+                record, tool='run-model-call-model'
+            ) | {candidate_id}
             next_state = (
                 RunState.MODEL_CALL_MODELS_READY
                 if completed == followed
@@ -3381,6 +3653,31 @@ class RunStore:
             if payload.get('tool') == tool:
                 return evidence_id
         raise RunStateError(f'当前运行缺少工具证据：{tool}')
+
+    def _completed_evidence_candidate_ids(
+        self,
+        record: RunRecord,
+        *,
+        tool: str,
+    ) -> set[str]:
+        completed: set[str] = set()
+        for evidence_id in record.evidence_ids:
+            path = (
+                self._run_directory(record.run_id)
+                / 'evidence'
+                / f'{evidence_id}.json'
+            )
+            payload = _read_json_object(path, '证据文件')
+            if payload.get('tool') != tool:
+                continue
+            data = payload.get('data')
+            candidate_id = (
+                data.get('candidate_id') if isinstance(data, dict) else None
+            )
+            if not isinstance(candidate_id, str):
+                raise RunStateError(f'{tool} 证据缺少候选编号')
+            completed.add(candidate_id)
+        return completed
 
     def _record_result(
         self,

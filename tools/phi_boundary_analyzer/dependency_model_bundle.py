@@ -48,6 +48,17 @@ _FUNCTION_KINDS = {
 }
 _MODEL_ID = re.compile(r'^model-[0-9a-f]{16}$')
 _CANDIDATE_ID = re.compile(r'^dep-[0-9a-f]{16}$')
+_EXTERNAL_CONTRACTS = {
+    'std::ifstream::<constructor>': (
+        ('path', 'const std::string &'),
+        ('mode', 'std::ios::openmode'),
+    ),
+    'read': (
+        ('buffer', 'char *'),
+        ('count', 'std::streamsize'),
+    ),
+    'resize': (('count', 'size_type'),),
+}
 _MANIFEST_FIELDS = {
     'schema_version',
     'run_id',
@@ -142,11 +153,44 @@ def _source_definitions(record: dict[str, Any]) -> tuple[dict[str, Any], ...]:
     return definitions
 
 
+def _header_context_source(
+    source_record: dict[str, Any],
+    *,
+    header: Path,
+    paddle_root: Path,
+) -> Path | None:
+    candidate = source_record.get('candidate')
+    sites = candidate.get('sites') if isinstance(candidate, dict) else None
+    if not isinstance(sites, list):
+        return None
+    header_relative = header.relative_to(paddle_root).as_posix()
+    include_pattern = re.compile(
+        rf'^\s*#\s*include\s*["<]{re.escape(header_relative)}[">]',
+        re.MULTILINE,
+    )
+    for site in sites:
+        relative = site.get('path') if isinstance(site, dict) else None
+        if not isinstance(relative, str):
+            continue
+        path = (paddle_root / relative).resolve()
+        if path.suffix not in {'.cc', '.cpp', '.cu'}:
+            continue
+        try:
+            path.relative_to(paddle_root)
+            text = path.read_text(encoding='utf-8')
+        except (ValueError, FileNotFoundError, OSError, UnicodeError):
+            continue
+        if include_pattern.search(text):
+            return path
+    return None
+
+
 def _derive_command(
     base: NormalizedCommand,
     *,
     source: Path,
     profile: HeaderProfile,
+    forced_include: Path | None = None,
 ) -> tuple[NormalizedCommand, str]:
     arguments = list(base.arguments[:-1])
     if source.suffix in {'.cc', '.cpp'}:
@@ -175,6 +219,9 @@ def _derive_command(
         )
         arguments.extend(compatibility)
         policy = 'fixed-profile-cuda-source-v1'
+    if forced_include is not None:
+        arguments.extend(('-include', str(forced_include)))
+        policy = policy.removesuffix('-v1') + '-forced-include-v1'
     arguments.append(str(source))
     return (
         NormalizedCommand(
@@ -283,6 +330,7 @@ def _matching_functions(
     function: str,
     definitions: tuple[dict[str, Any], ...],
     paddle_root: Path,
+    argument_counts: tuple[int, ...] = (),
 ) -> tuple[AstNode, ...]:
     short_name = function.rsplit('::', 1)[-1]
     ranges = {
@@ -299,6 +347,9 @@ def _matching_functions(
         if node.kind not in _FUNCTION_KINDS or node.name != short_name:
             continue
         if not _has_body(node) or node.location is None:
+            continue
+        parameters = sum(child.kind == 'ParmVarDecl' for child in node.children)
+        if argument_counts and parameters not in argument_counts:
             continue
         path = node.location.file
         if path:
@@ -331,6 +382,19 @@ def _call_records(node: AstNode, paddle_root: Path) -> list[dict[str, object]]:
             continue
         name, resolved = _called_name(child)
         location = _location(child, paddle_root)
+        receiver_type = None
+        if child.kind == 'CXXMemberCallExpr' and child.children:
+            member = next(
+                (
+                    item
+                    for item in child.children[0].walk()
+                    if item.kind == 'MemberExpr'
+                ),
+                None,
+            )
+            if member is not None and member.children:
+                receiver_type = member.children[0].type_name
+        arguments = child.children[1:] if child.children else ()
         key = (name, location['path'], location['line'], child.kind)
         if key in seen:
             continue
@@ -341,6 +405,8 @@ def _call_records(node: AstNode, paddle_root: Path) -> list[dict[str, object]]:
                 'kind': child.kind,
                 'resolved': resolved,
                 'location': location,
+                'receiver_type': receiver_type,
+                'argument_types': [item.type_name for item in arguments],
             }
         )
     return records
@@ -472,6 +538,8 @@ def _model_function(
                 'function': called,
                 'reason': nested_reason,
                 'location': call['location'],
+                'receiver_type': call['receiver_type'],
+                'argument_types': call['argument_types'],
             }
         )
     return {
@@ -497,6 +565,52 @@ def _model_function(
     }
 
 
+def _external_contract_model(
+    *,
+    source_record: dict[str, Any],
+    candidate_id: str,
+    function: str,
+) -> dict[str, object]:
+    parameters = _EXTERNAL_CONTRACTS.get(function)
+    if parameters is None:
+        raise DependencyModelBundleError(
+            f'没有可用的外部公开接口模型：{function}'
+        )
+    candidate = source_record.get('candidate')
+    sites = candidate.get('sites') if isinstance(candidate, dict) else None
+    location = sites[0] if isinstance(sites, list) and sites else None
+    signature = (
+        f'public-contract ({", ".join(value for _, value in parameters)})'
+    )
+    model_id = _stable_id('model', candidate_id, function, signature, location)
+    return {
+        'model_id': model_id,
+        'function': function,
+        'signature': signature,
+        'location': location,
+        'parameters': [
+            {'name': name, 'type': type_name} for name, type_name in parameters
+        ],
+        'parameter_access': [
+            {'name': name, 'access': 'read', 'write_basis': []}
+            for name, _ in parameters
+        ],
+        'branches': [],
+        'returns': [],
+        'direct_calls': [],
+        'new_dependency_candidates': [],
+        'lowering': {
+            'ast_kind_counts': {},
+            'lowered_ast_kind_counts': {},
+            'opaque_ast_kind_counts': {},
+            'skipped_ast_kind_counts': {},
+            'unaccounted_ast_kind_counts': {},
+            'opaque_reasons': [],
+            'skipped_reasons': [],
+        },
+    }
+
+
 def build_function_model_details(
     *,
     output_directory: Path,
@@ -510,6 +624,26 @@ def build_function_model_details(
     gap_prefix: str,
     nested_reason: str,
 ) -> dict[str, object]:
+    if source_record.get('resolution') == 'external_contract':
+        model = _external_contract_model(
+            source_record=source_record,
+            candidate_id=candidate_id,
+            function=function,
+        )
+        return {
+            'resolution': 'modeled',
+            'parse': {
+                'status': 'public_contract',
+                'base_command_sha256': None,
+                'profile_id': profile.profile_id,
+                'profile_fingerprint': profile.fingerprint,
+                'clang_version': profile.clang_version,
+                'attempts': [],
+            },
+            'functions': [model],
+            'new_dependency_candidates': [],
+            'gaps': [],
+        }
     if source_record.get('resolution') != 'source_captured':
         source_gaps = source_record.get('gaps')
         gaps = source_gaps if isinstance(source_gaps, list) else []
@@ -536,6 +670,23 @@ def build_function_model_details(
     if normalized.diagnostics:
         raise DependencyModelBundleError('入口编译命令包含未处理参数')
     definitions = _source_definitions(source_record)
+    candidate = source_record.get('candidate')
+    raw_argument_counts = (
+        candidate.get('argument_counts')
+        if isinstance(candidate, dict)
+        else None
+    )
+    argument_counts = (
+        tuple(
+            sorted(
+                value
+                for value in raw_argument_counts
+                if isinstance(value, int) and value >= 0
+            )
+        )
+        if isinstance(raw_argument_counts, list)
+        else ()
+    )
     source_paths = tuple(sorted({str(item['path']) for item in definitions}))
     attempts = []
     models: list[dict[str, object]] = []
@@ -547,16 +698,31 @@ def build_function_model_details(
     )
     for index, relative in enumerate(source_paths, start=1):
         definition_source = (paddle_root / relative).resolve()
-        parse_source = (
-            normalized.source
-            if definition_source.suffix in {'.h', '.hh', '.hpp', '.cuh'}
-            else definition_source
+        is_header = definition_source.suffix in {'.h', '.hh', '.hpp', '.cuh'}
+        context_source = (
+            _header_context_source(
+                source_record,
+                header=definition_source,
+                paddle_root=paddle_root,
+            )
+            if is_header
+            else None
+        )
+        parse_source = context_source or (
+            normalized.source if is_header else definition_source
         )
         command, policy = _derive_command(
             normalized,
             source=parse_source,
             profile=profile,
+            forced_include=(
+                definition_source
+                if is_header and context_source is None
+                else None
+            ),
         )
+        if context_source is not None:
+            policy = policy.removesuffix('-v1') + '-including-source-v1'
         command_path = output_directory / f'command-{index:02d}.json'
         diagnostics_path = output_directory / f'diagnostics-{index:02d}.txt'
         ast_path = output_directory / f'ast-{index:02d}.json'
@@ -613,6 +779,7 @@ def build_function_model_details(
             function=function,
             definitions=definitions,
             paddle_root=paddle_root,
+            argument_counts=argument_counts,
         )
         attempt.update(
             {
@@ -646,7 +813,9 @@ def build_function_model_details(
 
     unique_models = {str(item['model_id']): item for item in models}
     models = [unique_models[key] for key in sorted(unique_models)]
-    expected_definitions = len(definitions)
+    expected_definitions = (
+        len(models) if argument_counts and models else len(definitions)
+    )
     if len(models) < expected_definitions:
         gaps.append(
             {

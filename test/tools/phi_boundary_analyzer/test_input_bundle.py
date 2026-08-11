@@ -231,7 +231,7 @@ def _fixture(tmp_path: Path):
     return paddle_root, run_directory, target, source_bundle
 
 
-def test_input_bundle_records_parameters_conditions_and_unknowns(tmp_path):
+def test_input_bundle_records_parameters_conditions_and_uses(tmp_path):
     paddle_root, run_directory, target, source_bundle = _fixture(tmp_path)
 
     bundle = prepare_input_bundle(
@@ -266,11 +266,7 @@ def test_input_bundle_records_parameters_conditions_and_unknowns(tmp_path):
     }
     assert {
         item['parameter_id'] for item in model['unresolved_conditions']
-    } == {
-        'param-file_path',
-        'param-shape',
-        'param-load_as_fp16',
-    }
+    } == {'param-file_path', 'param-load_as_fp16'}
 
 
 def test_dependency_bundle_lists_calls_without_deciding_relevance(tmp_path):

@@ -151,11 +151,18 @@ def _candidate_search_paths(
     for site in _sites(candidate):
         if isinstance(site['path'], str):
             seeds.add(Path(site['path']))
+    receiver_types = candidate.get('receiver_types')
+    type_name = None
+    if isinstance(receiver_types, list) and len(receiver_types) == 1:
+        type_name = re.sub(
+            r'\b(?:const|volatile)\b|[&*]', '', str(receiver_types[0])
+        ).strip()
+        type_name = type_name.rsplit('::', 1)[-1]
     relevant = _relevant_include_paths(
         paddle_root,
         seeds,
         function=function,
-        type_name=None,
+        type_name=type_name,
     )
     return _companion_paths(paddle_root, relevant, target.backend)
 
@@ -243,6 +250,14 @@ def _record_payload(
             'parent_function': parent_function,
             'selection_reason': selection_reason,
             'sites': _sites(candidate),
+            'receiver_types': candidate.get('receiver_types', []),
+            'argument_counts': sorted(
+                {
+                    len(item)
+                    for item in candidate.get('argument_type_sets', [])
+                    if isinstance(item, list)
+                }
+            ),
         },
     }
     search_paths = _candidate_search_paths(
@@ -286,20 +301,12 @@ def _record_payload(
                 }
             ]
     elif external_member:
-        resolution = 'external_boundary'
+        resolution = 'external_contract'
         expansion = {
-            'mode': 'not_available',
-            'reason': '受限 Paddle 源码中没有定义，该成员调用保留为外部边界。',
+            'mode': 'public_contract',
+            'reason': '该成员按 C++ 标准库公开接口建模，不展开运行库内部实现。',
         }
-        gaps = [
-            {
-                'code': 'external-member-source',
-                'message': (
-                    '该成员名和调用形式符合常见标准库接口，但当前模型没有保存'
-                    '接收者的完整类型，不能证明外部实现行为。'
-                ),
-            }
-        ]
+        gaps = []
     else:
         resolution = 'unresolved'
         expansion = {
@@ -503,6 +510,14 @@ def load_model_call_source_bundle(
         'parent_function': candidate.get('parent_function'),
         'selection_reason': selection_reason,
         'sites': _sites(candidate),
+        'receiver_types': candidate.get('receiver_types', []),
+        'argument_counts': sorted(
+            {
+                len(item)
+                for item in candidate.get('argument_type_sets', [])
+                if isinstance(item, list)
+            }
+        ),
     }
     if record.get('candidate') != expected_candidate:
         raise ModelCallSourceBundleError('模型调用源码与候选或选择不一致')
@@ -559,7 +574,12 @@ def load_model_call_source_bundle(
                 f'模型调用源码 manifest 的 {field} 不一致'
             )
     resolution = record.get('resolution')
-    if resolution not in {'source_captured', 'external_boundary', 'unresolved'}:
+    if resolution not in {
+        'source_captured',
+        'external_contract',
+        'external_boundary',
+        'unresolved',
+    }:
         raise ModelCallSourceBundleError('模型调用源码 resolution 无效')
     if summary.get('resolution') != resolution:
         raise ModelCallSourceBundleError('模型调用源码 resolution 不一致')

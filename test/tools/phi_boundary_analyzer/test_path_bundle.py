@@ -45,6 +45,7 @@ def _context(tmp_path: Path, *, omit_expression: str | None = None):
     directory = run / 'boundary-conditions'
     confirmed = [
         'std::ifstream(file_path, std::ios::binary)',
+        'file_open == false => reject before output access',
         'out != null',
         'seek == -1 or seek >= 0',
         'seek != -1 => DeserializeFromStream(..., seek, shape)',
@@ -150,13 +151,14 @@ def test_path_bundle_builds_satisfiable_load_paths(tmp_path):
 
     assert first == second
     assert first.path_count == 7
-    assert first.rejected_path_count == 2
-    assert first.unknown_path_count == 5
-    assert first.new_gap_count == 1
+    assert first.rejected_path_count == 3
+    assert first.unknown_path_count == 4
+    assert first.new_gap_count == 0
     assert {item['solver_result'] for item in record['paths']} == {'sat'}
     assert by_name['null-output']['outcome'] == 'rejected'
     assert by_name['null-output']['classification'] is None
     assert by_name['invalid-seek']['outcome'] == 'rejected'
+    assert by_name['file-open-failure']['outcome'] == 'rejected'
     assert by_name['full-record-no-conversion']['blocking_gap_ids']
     assert by_name['full-record-conversion']['blocking_gap_ids']
     assert by_name['shaped-no-conversion']['blocking_gap_ids']

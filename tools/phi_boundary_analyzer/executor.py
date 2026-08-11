@@ -63,13 +63,16 @@ from .ir import (
     IRExpression,
     IRStatement,
     Launch,
+    Loop,
     MachineIntegerType,
     NullPointerLiteral,
     Opaque,
     Return,
+    StringLiteral,
     TensorQuery,
     TensorQueryKind,
     TensorType,
+    Unary,
     Variable,
 )
 
@@ -283,6 +286,8 @@ def _evaluate(expression: IRExpression | Opaque, state: PathState):
         return IntVal(expression.value)
     if isinstance(expression, NullPointerLiteral):
         return IntVal(0)
+    if isinstance(expression, StringLiteral):
+        raise _EvaluationUnknown('暂不对字符串值求解')
     if isinstance(expression, TensorQuery):
         tensor = _evaluate(expression.tensor, state)
         if not isinstance(tensor, TensorState):
@@ -325,6 +330,15 @@ def _evaluate(expression: IRExpression | Opaque, state: PathState):
                 expression.left.value_type,
             )
         return _arithmetic(expression, left, right)
+    if isinstance(expression, Unary):
+        value = _evaluate(expression.value, state)
+        if expression.operator == '!' and isinstance(value, BoolRef):
+            return Not(value)
+        if expression.operator == '+' and isinstance(value, ExprRef):
+            return value
+        if expression.operator == '-' and isinstance(value, ExprRef):
+            return -value
+        raise _EvaluationUnknown(f'暂不支持单目运算：{expression.operator}')
     if isinstance(expression, Call):
         if not expression.resolved:
             raise _EvaluationUnknown(
@@ -377,6 +391,8 @@ def _collect_conversions(
         )
     elif isinstance(expression, Call):
         children = expression.arguments
+    elif isinstance(expression, Unary):
+        children = (expression.value,)
     for child in children:
         conversions.extend(_collect_conversions(child, state))
     return tuple(conversions)
@@ -509,6 +525,8 @@ def _execute_statement(
                     _execute_statements(body, (candidate,), context)
                 )
             return tuple(branches)
+        if isinstance(statement, Loop):
+            return (state.with_unknown(f'{statement.kind} 循环尚未展开执行'),)
     except _EvaluationUnknown as error:
         return (state.with_unknown(str(error)),)
     raise _EvaluationUnknown(f'暂不支持语句：{type(statement).__name__}')

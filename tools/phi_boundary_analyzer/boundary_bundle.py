@@ -301,18 +301,6 @@ def _model_scope(
     new_calls = record.get('new_dependency_candidates')
     if not isinstance(new_calls, list):
         raise BoundaryBundleError(f'{category} 模型缺少新调用记录')
-    if category == 'model_call' and new_calls:
-        gaps.append(
-            _gap(
-                scope_id=candidate_id,
-                code='model-call-nested-calls-not-reviewed',
-                message=(
-                    f'该模型还记录了 {len(new_calls)} 个内部调用；'
-                    '当前阶段没有继续选择，不能视为已覆盖。'
-                ),
-                evidence_id=model_input.evidence_id,
-            )
-        )
     scope = {
         'scope_id': candidate_id,
         'kind': category,

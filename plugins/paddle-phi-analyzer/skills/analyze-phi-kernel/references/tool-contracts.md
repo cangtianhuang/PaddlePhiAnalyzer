@@ -20,7 +20,7 @@ plugins/paddle-phi-analyzer/scripts/phi-tool <command> [arguments]
 {
   "schema_version": 1,
   "tool": "run-status",
-  "tool_version": "0.1.16",
+  "tool_version": "0.1.18",
   "run_id": "...",
   "target_id": "load-gpu-float",
   "paddle_commit": "...",
@@ -106,6 +106,18 @@ plugins/paddle-phi-analyzer/scripts/phi-tool run-status \
 `data.integrity=verified` 表示当前配置哈希、目标和 commit、证据内容编号、证据归属、事件顺序及最终状态一致。`evidence_count` 和 `event_count` 应相同。任何一项不一致都会返回错误，不得绕过或自动修补。
 
 运行工具返回错误时，`next_allowed_tools` 只引导回 `run-list`，由外部 Agent 重新发现真实状态。
+
+### 修订已有运行
+
+当同一目标需要使用新版工具重新分析时，执行：
+
+```bash
+plugins/paddle-phi-analyzer/scripts/phi-tool run-revise \
+  --run-id <旧运行编号> \
+  --project-root .
+```
+
+新运行沿用旧运行固定的目标和 Paddle commit，但从 `CREATED` 重新开始。首条证据记录旧运行编号、旧状态和最后一条证据；旧运行不会被修改。相同父运行和工具版本重复调用会返回同一个修订运行。任何运行目录损坏时，该命令会停止，不能用修订运行绕过完整性错误。
 
 ### 检查目标
 
@@ -205,7 +217,8 @@ plugins/paddle-phi-analyzer/scripts/phi-tool run-dependency-source-read \
 每项资料记录原文件路径、行号、完整文件哈希、保存片段哈希和查找方法。结果含义：
 
 - `source_captured`：已保存声明或定义；是否允许有限展开由 `dependency-source.json` 的 `expansion.mode` 决定。
-- `external_boundary`：实现不在 Paddle 中，只记录该调用承担的边界职责和缺口。
+- `external_contract`：实现不在 Paddle 中，工具按稳定的公开接口记录参数和边界行为，不展开运行库内部实现。
+- `external_boundary`：没有可用公开接口模型的外部实现，只记录边界职责和缺口。
 - `unresolved`：受限范围内没有找到定义，必须保留明确缺口。
 
 `inline_allowed` 只表示定义足够小，可以进入后续分析，不表示逻辑已通过。`separate_analysis_required` 是现有资料中的兼容名称，实际含义是“需要在当前运行中建立独立依赖节点”；它不允许创建另一个 Kernel 目标。所有 `follow` 候选完成后进入 `DEPENDENCY_SOURCES_READY`。
@@ -227,7 +240,7 @@ plugins/paddle-phi-analyzer/scripts/phi-tool run-dependency-model \
 
 - `modeled`：已建立模型，且当前降级器没有留下缺口。
 - `modeled_with_gaps`：已建立可用模型，但仍有不支持的语法或其他明确缺口。
-- `gap_recorded`：无法建立函数模型，例如标准库外部边界；缺口已保存。
+- `gap_recorded`：无法建立函数模型，例如未登记公开行为的外部实现；缺口已保存。
 
 所有 `follow` 候选都有模型或明确缺口后进入 `DEPENDENCY_MODELS_READY`。该状态不是分析结论。
 
@@ -269,7 +282,7 @@ plugins/paddle-phi-analyzer/scripts/phi-tool run-model-call-source-read \
 
 工具拒绝排除项、未知编号和状态跳步。它从当前调用位置开始，只检查相关头文件、同名实现文件和当前后端目录；保存查找过的路径、原文件哈希、定义位置、源码片段和未确认项。一次调用只处理一个候选，重复执行会核对并复用相同资料。
 
-`source_captured` 表示找到了 Paddle 中的定义，`external_boundary` 表示在受限 Paddle 范围内没有实现，`unresolved` 表示仍需补充明确位置。三种结果都不是安全结论。尤其是常见成员调用只有名字、没有完整接收者类型时，工具会明确记录这一缺口。所有 `follow` 项完成后进入 `MODEL_CALL_SOURCES_READY`。
+`source_captured` 表示找到了 Paddle 中的定义，`external_contract` 表示使用已登记的标准库公开行为，`external_boundary` 表示实现不在当前 Paddle 范围，`unresolved` 表示仍需补充明确位置。这些结果都不是安全结论。所有 `follow` 项完成后进入 `MODEL_CALL_SOURCES_READY`。
 
 ### 建立一个模型调用的函数模型
 
@@ -282,7 +295,7 @@ plugins/paddle-phi-analyzer/scripts/phi-tool run-model-call-model \
 
 工具只接受已有源码资料的 `follow` 候选，并绑定该候选最新的源码证据。找到定义时，它复用固定 Clang、CUDA 头文件和入口编译资料，保存参数、条件、返回、直接调用、对象读写、AST 和诊断；外部边界、只找到声明或解析失败时保存明确缺口。
 
-`modeled`、`modeled_with_gaps` 和 `gap_recorded` 的含义与首轮依赖模型相同。模型中的 `new_dependency_candidates` 只是后续资料，不允许在当前阶段自动跟进。所有 7 项完成后进入 `MODEL_CALL_MODELS_READY`。
+`modeled`、`modeled_with_gaps` 和 `gap_recorded` 的含义与首轮依赖模型相同。模型中的 `new_dependency_candidates` 只是后续资料，不允许在当前阶段自动跟进。所有 `follow` 项完成后进入 `MODEL_CALL_MODELS_READY`。
 
 ### 连接统一边界资料
 
@@ -306,7 +319,7 @@ plugins/paddle-phi-analyzer/scripts/phi-tool run-boundary-condition-build \
 
 工具只接受 `IR_READY`。它按函数名、文件、行、列和参数数量在已经固定的 AST 中定位调用，分别保存成员调用的接收对象和普通实参，再与函数模型参数逐项对应。同一位置仍有不同解释时保存 `ambiguous`；缺少函数模型时保存 `arguments_only`，两者都不会被当作完整对应。
 
-产物位于 `.workspace/runs/<run-id>/boundary-conditions/`。`boundary-conditions.json` 保留原始 45 个缺口，另列已经解决的参数对应缺口、当前剩余缺口，以及文件路径、偏移、shape、字节数、输出和类型转换六类条件。`confirmed` 只表示源码中的数据流或检查已确认；`unresolved` 表示所需限制尚未证明，并继续阻止安全分类。`classification` 固定为 `null`。
+产物位于 `.workspace/runs/<run-id>/boundary-conditions/`。`confirmed` 表示源码中的数据流、检查或函数模型已确认；`unresolved` 表示资料仍不足；`missing_guard` 表示固定源码明确没有所需检查，后续分类会把它转为发现。`classification` 固定为 `null`。
 
 ### 检查主要路径
 
@@ -328,9 +341,9 @@ plugins/paddle-phi-analyzer/scripts/phi-tool run-classify \
   --project-root .
 ```
 
-工具只接受 `PATHS_CHECKED`，规则名称为 `path-classification-v1`。产物位于 `.workspace/runs/<run-id>/classification/`，包含 `classification.json` 和清单。工具会核对路径资料的哈希和证据编号，逐条保存 `path_assessments`，并保留 `rejected_path_ids`、`unresolved_path_ids` 和全部原始 `gaps`。
+工具只接受 `PATHS_CHECKED`，规则名称为 `path-classification-v1`。产物位于 `.workspace/runs/<run-id>/classification/`，包含 `classification.json` 和清单。工具会核对路径资料的哈希和证据编号，逐条保存 `path_assessments`，并分别保存提前拒绝、确定问题和仍无法判断的路径。
 
-当前路径格式只提供“入口已拒绝”和“仍有缺口”两种可验证结果，所以分类工具只能产生整体 `UNKNOWN` 或 `CLEAN_REJECT`，不会产生 `BUG` 或 `SUPPORTED_STATIC`。只有全部路径都提前拒绝时，整体结果才是 `CLEAN_REJECT`；只要有一条路径仍未知，整体就是 `UNKNOWN`。`gap_groups` 只是把相似缺口归类以便阅读，不删除原始编号，也不把缺口解释为已确认问题。
+分类工具可以把 `boundary-condition-missing-guard` 转成 `findings` 和 `BUG` 路径；普通缺口仍产生 `UNKNOWN`。只存在提前拒绝路径时可以得到 `CLEAN_REJECT`。`SUPPORTED_STATIC` 的门禁仍未开放。确定问题和资料缺口分开保存，不能把缺口当作问题，也不能把问题降回缺口。
 
 ## 当前状态机
 

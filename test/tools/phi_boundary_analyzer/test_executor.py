@@ -168,7 +168,7 @@ def test_executor_large_tensor_reaches_launch_then_records_opaque(tmp_path):
     path = result.paths[0]
     assert len(path.launches) == 1
     assert path.launches[0].kernel == 'DeviceKernel'
-    assert path.unknown_reasons == ('WhileStmt: 暂不支持循环',)
+    assert path.unknown_reasons == ('while 循环尚未展开执行',)
     assert result.pruned_branches == 2
 
     solver = Solver()
@@ -189,7 +189,7 @@ def test_execution_result_has_deterministic_json_data(tmp_path):
     assert payload['summary']['paths'] == 2
     assert payload['paths'][0]['seed'] == 'zero-size'
     assert payload['paths'][1]['launches'][0]['kernel'] == 'DeviceKernel'
-    assert payload['paths'][1]['unknown_reasons'] == ['WhileStmt: 暂不支持循环']
+    assert payload['paths'][1]['unknown_reasons'] == ['while 循环尚未展开执行']
     assert json.loads(json.dumps(payload, ensure_ascii=False)) == payload
 
 

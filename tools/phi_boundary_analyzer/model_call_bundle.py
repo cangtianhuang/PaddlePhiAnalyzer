@@ -81,6 +81,7 @@ _FILTERS = {
     ),
 }
 _DIAGNOSTIC_HELPERS = {
+    'Convert': '错误文字参数转换不决定保护条件是否成立。',
     'InvalidArgument': '错误对象构造不决定保护条件是否成立。',
     'Sprintf': '错误文字格式化不决定保护条件是否成立。',
     'code': '读取错误码不改变当前边界数据。',
@@ -324,6 +325,8 @@ def _model_occurrences(
                         else False
                     ),
                     'location': location,
+                    'receiver_type': value.get('receiver_type'),
+                    'argument_types': value.get('argument_types'),
                 }
             )
     return occurrences
@@ -378,6 +381,23 @@ def _group_calls(
             ),
             'call_count': len(values),
             'locations': locations,
+            'receiver_types': sorted(
+                {
+                    str(item['receiver_type'])
+                    for item in values
+                    if isinstance(item.get('receiver_type'), str)
+                }
+            ),
+            'argument_type_sets': sorted(
+                {
+                    tuple(
+                        str(value) if value is not None else '<unknown>'
+                        for value in item['argument_types']
+                    )
+                    for item in values
+                    if isinstance(item.get('argument_types'), list)
+                }
+            ),
         }
         filter_result = _filter(function, values, diagnostic_lines)
         if filter_result is not None:

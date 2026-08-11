@@ -88,6 +88,13 @@ class IntegerLiteral:
 
 
 @dataclass(frozen=True)
+class StringLiteral:
+    value: str
+    value_type: IRType
+    meta: NodeMeta
+
+
+@dataclass(frozen=True)
 class NullPointerLiteral:
     value_type: IRType
     meta: NodeMeta
@@ -117,6 +124,14 @@ class Binary:
 
 
 @dataclass(frozen=True)
+class Unary:
+    operator: str
+    value: IRExpression
+    value_type: IRType
+    meta: NodeMeta
+
+
+@dataclass(frozen=True)
 class Cast:
     value: IRExpression
     target_type: IRType
@@ -141,9 +156,11 @@ class Call:
 IRExpression: TypeAlias = (
     Variable
     | IntegerLiteral
+    | StringLiteral
     | NullPointerLiteral
     | TensorQuery
     | Binary
+    | Unary
     | Cast
     | Call
 )
@@ -177,6 +194,14 @@ class If:
 
 
 @dataclass(frozen=True)
+class Loop:
+    kind: str
+    condition: IRExpression | Opaque | None
+    body: tuple[IRStatement, ...]
+    meta: NodeMeta
+
+
+@dataclass(frozen=True)
 class Launch:
     kernel: str
     grid: tuple[IRExpression | Opaque, ...]
@@ -196,7 +221,7 @@ class Opaque:
 
 
 IRStatement: TypeAlias = (
-    Assign | ExpressionStatement | Return | If | Launch | Opaque
+    Assign | ExpressionStatement | Return | If | Loop | Launch | Opaque
 )
 
 

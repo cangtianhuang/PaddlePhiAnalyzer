@@ -31,21 +31,21 @@ implementation: paddle/phi/kernels/impl/load_kernel_impl.h
 
 `run-dependency-source-read` 已保存这些候选的受限资料：`DenseTensor::dtype` 精确定位到 `paddle/phi/core/dense_tensor.h:142`，允许有限展开；反序列化函数和 GPU 类型转换函数已保存声明与实现片段，但较复杂，需要在当前运行中建立依赖节点；`std::ifstream` 只记录为 Paddle 外部边界。源码资料不等于依赖分析结论，也不能据此为 `CastKernel` 创建另一个目标。
 
-`run-dependency-model` 已进一步保存一个 `dtype` 模型、三个 `DeserializeFromStream` 重载，以及 GPU `CastKernel` 的通用模板和本次 `float/GPUContext` 版本。`CastKernel` 模型确认 `out` 同时被读取和可能写入，并把 `CastCUDAKernel`、`Copy` 等调用列为后续候选；它没有自动展开这些调用。标准库文件构造继续作为明确外部缺口。
+`run-dependency-model` 已进一步保存一个 `dtype` 模型、两个当前参数数量匹配的 `DeserializeFromStream` 模型，以及 GPU `CastKernel` 的通用模板和本次 `float/GPUContext` 版本。`CastKernel` 模型确认 `out` 同时被读取和可能写入，并把 `CastCUDAKernel`、`Copy` 等调用列为后续候选；标准库文件构造使用公开接口模型，不展开运行库内部实现。
 
-`run-model-call-list` 已将这些模型中的 60 条调用记录合并为 16 个选择项，并为另外 24 条编译器内建、错误文字、对象移动和语言运算符调用保存过滤原因。当前范围选择继续跟进 `Convert`、`TensorFromStream`、流读取、尺寸调整、`CastCUDAKernel`、`Copy` 和 `IsSharedWith`；其余 9 项有逐项排除理由。
+`run-model-call-list` 在最新运行中把 58 条调用记录整理为 13 个选择项，并过滤 27 条错误文字、编译器或语言内部调用。当前范围继续跟进 `TensorFromStream`、流读取、尺寸调整、`CastCUDAKernel`、`Copy` 和 `IsSharedWith`，共 6 项。
 
-`run-model-call-source-read` 已逐项固定这 7 个调用的查找范围、原文件哈希和源码片段。流读取和尺寸调整没有完整接收者类型，被记录为外部边界；`IsSharedWith` 只找到声明，仍未解决；其他调用保存了 Paddle 定义，但多重载或需要继续建模的情况仍保留为缺口。这些资料只说明后续分析应读取什么，不表示路径已经走通或结果安全。
+`run-model-call-source-read` 已逐项固定这 6 个调用。流读取和尺寸调整按 C++ 标准库公开接口处理；`IsSharedWith` 精确定位到 `paddle/phi/core/dense_tensor.cc:91`；`CastCUDAKernel`、`TensorFromStream` 和 `Copy` 均保存固定 Paddle 定义。
 
-`run-model-call-model` 已为 7 项建立函数模型或保存缺口。`Convert`、`TensorFromStream` 和 `Copy` 分别保存 6、2 和 10 个函数模型，但仍有未支持语法；`CastCUDAKernel` 的固定解析失败；`read`、`resize` 和 `IsSharedWith` 沿用源码缺口。模型中新出现的调用没有继续展开。
+`run-model-call-model` 已为 6 项建立完整函数模型。`TensorFromStream` 保存 2 个函数模型，`Copy` 保存 10 个函数模型，`CastCUDAKernel` 和 `IsSharedWith` 各保存 1 个；全部模型的缺口数为 0。模型中新出现的调用仍只保留记录，不继续递归展开。
 
-`run-boundary-compose` 已把入口、4 个首轮依赖和 7 个模型调用连接成统一资料，共有 12 个范围节点、11 条调用连接、160 个条件/返回/读写步骤和 45 个原始缺口。
+`run-boundary-compose` 已把入口、4 个首轮依赖和 6 个模型调用连接成统一资料，共有 11 个范围节点和 10 条调用连接。下一步从固定 AST 恢复后，10 条连接全部对应成功。
 
-`run-boundary-condition-build` 进一步读取已有 AST。它完整对应了 `DeserializeFromStream`、`dtype`、`CastKernel`、`TensorFromStream` 和 `Copy` 的实参与函数参数。标准库构造、`read`、`resize`、`CastCUDAKernel` 和 `IsSharedWith` 只能恢复实参，缺少完整函数模型；`Convert` 在同一宏位置有两种不同实参，保留为歧义。文件偏移、shape、字节数、输出和类型转换都有已确认事实，但大小乘法、文件范围和底层 GPU 转换等限制仍未确认。该资料没有安全分类。
+`run-boundary-condition-build` 记录 18 条条件，其中 14 条数据流或模型事实已确认。其余 4 条不是资料不足，而是源码明确缺少检查：文件短读、偏移乘法、外部 shape 和字节数乘法。
 
-`run-path-check` 使用 `load-kernel-v1` 列出 7 条主要场景。空输出和非法负偏移两条路径在入口提前拒绝；文件打开失败缺少完整条件记录；完整记录读取和带 shape 读取各分为转换与不转换两条路径，均受文件长度、大小计算、调用模型或 GPU 转换缺口阻塞。全部 46 个上游缺口被保留，并新增 1 个路径规则输入缺口。该资料仍没有安全分类。
+`run-path-check` 使用 `load-kernel-v1` 列出 7 条主要场景。文件打开失败、空输出和非法负偏移 3 条路径在入口提前拒绝；完整记录读取和带 shape 读取各分为转换与不转换两条路径，都会到达上述缺少检查的位置。
 
-`run-classify` 使用 `path-classification-v1` 综合这 7 条路径。两条入口拒绝路径分别得到 `CLEAN_REJECT`，另外 5 条得到 `UNKNOWN`，所以整体结果是 `UNKNOWN`。分类资料原样保留 47 个缺口，并归并为源码模型、调用参数对应、关键边界限制、入口参数限制、停止继续展开、外部实现和路径规则输入 7 类。分类没有发现确定问题，也没有资格产生 `SUPPORTED_STATIC`。
+`run-classify` 使用 `path-classification-v1` 综合这 7 条路径。3 条入口拒绝路径得到 `CLEAN_REJECT`，4 条读取路径得到 `BUG`，整体结果为 `BUG`。分类包含 4 项确定发现和 0 项资料缺口；仍没有资格产生 `SUPPORTED_STATIC`。
 
 ## 安全边界
 

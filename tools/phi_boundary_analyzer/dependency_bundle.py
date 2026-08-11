@@ -143,6 +143,7 @@ def _make_candidates(
                 'reason_required': True,
                 'sites': [],
                 'parameter_names': [],
+                'argument_counts': [],
                 'resolution': [],
             },
         )
@@ -160,6 +161,17 @@ def _make_candidates(
         resolution = 'resolved' if resolved else 'dependent'
         if resolution not in resolutions:
             resolutions.append(resolution)
+        argument_counts = candidate['argument_counts']
+        assert isinstance(argument_counts, list)
+        children = node.get('children')
+        if isinstance(children, list):
+            argument_count = (
+                len(children)
+                if kind == 'CXXConstructExpr'
+                else max(0, len(children) - 1)
+            )
+            if argument_count not in argument_counts:
+                argument_counts.append(argument_count)
     candidates = sorted(
         grouped.values(), key=lambda item: str(item['candidate_id'])
     )
