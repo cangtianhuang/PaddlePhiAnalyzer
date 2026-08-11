@@ -420,6 +420,7 @@ def _model_function(
     candidate_id: str,
     function: str,
     paddle_root: Path,
+    nested_reason: str,
 ) -> dict[str, object]:
     lowering = lower_ast_function(unit, node)
     location = _location(node, paddle_root)
@@ -469,7 +470,7 @@ def _model_function(
                     'nested', candidate_id, model_id, called, call['location']
                 ),
                 'function': called,
-                'reason': '该调用位于已选依赖的函数体内，需要后续决定是否继续。',
+                'reason': nested_reason,
                 'location': call['location'],
             }
         )
@@ -496,49 +497,23 @@ def _model_function(
     }
 
 
-def _prepare_record(
+def build_function_model_details(
     *,
-    project_root: Path,
-    run_id: str,
     output_directory: Path,
     paddle_root: Path,
     target: AnalysisTarget,
-    paddle_commit: str,
-    source_bundle: DependencySourceBundle,
-    source_evidence_id: str,
+    source_record: dict[str, Any],
+    candidate_id: str,
+    function: str,
     build_bundle: BuildBundle,
     profile: HeaderProfile,
+    gap_prefix: str,
+    nested_reason: str,
 ) -> dict[str, object]:
-    source_record = _source_record(source_bundle)
-    candidate = source_record.get('candidate')
-    if not isinstance(candidate, dict):
-        raise DependencyModelBundleError('依赖源码记录缺少 candidate')
-    candidate_id = str(candidate.get('candidate_id'))
-    function = str(candidate.get('function'))
-    base = {
-        'schema_version': DEPENDENCY_MODEL_SCHEMA_VERSION,
-        'run_id': run_id,
-        'target_id': target.target_id,
-        'paddle_commit': paddle_commit,
-        'candidate': {
-            'candidate_id': candidate_id,
-            'function': function,
-            'kind': candidate.get('kind'),
-        },
-        'source_evidence': {
-            'evidence_id': source_evidence_id,
-            'directory': source_bundle.directory.relative_to(
-                project_root
-            ).as_posix(),
-            'manifest_sha256': source_bundle.manifest_sha256,
-            'record_sha256': source_bundle.record_sha256,
-        },
-    }
     if source_record.get('resolution') != 'source_captured':
         source_gaps = source_record.get('gaps')
         gaps = source_gaps if isinstance(source_gaps, list) else []
         return {
-            **base,
             'resolution': 'gap_recorded',
             'parse': {
                 'status': 'not_applicable',
@@ -625,7 +600,7 @@ def _prepare_record(
             )
             gaps.append(
                 {
-                    'code': 'dependency-ast-parse-failed',
+                    'code': f'{gap_prefix}-ast-parse-failed',
                     'message': f'固定命令无法解析依赖源码：{relative}',
                 }
             )
@@ -664,6 +639,7 @@ def _prepare_record(
                 candidate_id=candidate_id,
                 function=function,
                 paddle_root=paddle_root,
+                nested_reason=nested_reason,
             )
             for node in functions
         )
@@ -674,7 +650,7 @@ def _prepare_record(
     if len(models) < expected_definitions:
         gaps.append(
             {
-                'code': 'dependency-definition-model-missing',
+                'code': f'{gap_prefix}-definition-model-missing',
                 'message': (
                     f'保存了 {expected_definitions} 个定义，但只建立了 '
                     f'{len(models)} 个函数模型。'
@@ -690,7 +666,7 @@ def _prepare_record(
         ):
             gaps.append(
                 {
-                    'code': 'dependency-lowering-incomplete',
+                    'code': f'{gap_prefix}-lowering-incomplete',
                     'message': f'函数 {model["model_id"]} 仍有未支持的语法节点。',
                 }
             )
@@ -717,7 +693,6 @@ def _prepare_record(
         else 'gap_recorded'
     )
     return {
-        **base,
         'resolution': resolution,
         'parse': {
             'status': 'parsed' if models else 'failed',
@@ -732,6 +707,59 @@ def _prepare_record(
             unique_nested[key] for key in sorted(unique_nested)
         ],
         'gaps': gaps,
+    }
+
+
+def _prepare_record(
+    *,
+    project_root: Path,
+    run_id: str,
+    output_directory: Path,
+    paddle_root: Path,
+    target: AnalysisTarget,
+    paddle_commit: str,
+    source_bundle: DependencySourceBundle,
+    source_evidence_id: str,
+    build_bundle: BuildBundle,
+    profile: HeaderProfile,
+) -> dict[str, object]:
+    source_record = _source_record(source_bundle)
+    candidate = source_record.get('candidate')
+    if not isinstance(candidate, dict):
+        raise DependencyModelBundleError('依赖源码记录缺少 candidate')
+    candidate_id = str(candidate.get('candidate_id'))
+    function = str(candidate.get('function'))
+    details = build_function_model_details(
+        output_directory=output_directory,
+        paddle_root=paddle_root,
+        target=target,
+        source_record=source_record,
+        candidate_id=candidate_id,
+        function=function,
+        build_bundle=build_bundle,
+        profile=profile,
+        gap_prefix='dependency',
+        nested_reason='该调用位于已选依赖的函数体内，需要后续决定是否继续。',
+    )
+    return {
+        'schema_version': DEPENDENCY_MODEL_SCHEMA_VERSION,
+        'run_id': run_id,
+        'target_id': target.target_id,
+        'paddle_commit': paddle_commit,
+        'candidate': {
+            'candidate_id': candidate_id,
+            'function': function,
+            'kind': candidate.get('kind'),
+        },
+        'source_evidence': {
+            'evidence_id': source_evidence_id,
+            'directory': source_bundle.directory.relative_to(
+                project_root
+            ).as_posix(),
+            'manifest_sha256': source_bundle.manifest_sha256,
+            'record_sha256': source_bundle.record_sha256,
+        },
+        **details,
     }
 
 

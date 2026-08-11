@@ -836,6 +836,40 @@ def test_status_rejects_modified_model_call_candidates(tmp_path):
         store.status(created.run_id)
 
 
+def test_model_call_model_event_reaches_ready_and_stops():
+    event = {
+        'timestamp': '2026-08-11T00:00:00Z',
+        'tool': 'run-model-call-model',
+        'from_state': 'MODEL_CALL_SOURCES_READY',
+        'to_state': 'MODEL_CALL_MODELS_READY',
+    }
+
+    state = RunStore._validate_event_transition(
+        event,
+        current_state=RunState.MODEL_CALL_SOURCES_READY,
+        index=1,
+    )
+
+    assert state == RunState.MODEL_CALL_MODELS_READY
+    assert RunStore._next_tools(state) == ()
+
+
+def test_model_call_model_event_cannot_skip_source_step():
+    event = {
+        'timestamp': '2026-08-11T00:00:00Z',
+        'tool': 'run-model-call-model',
+        'from_state': 'MODEL_CALLS_SELECTED',
+        'to_state': 'MODEL_CALL_MODELS_READY',
+    }
+
+    with pytest.raises(RunStateError, match='model call model 状态转换'):
+        RunStore._validate_event_transition(
+            event,
+            current_state=RunState.MODEL_CALLS_SELECTED,
+            index=1,
+        )
+
+
 def test_status_rejects_modified_source_ast(tmp_path):
     source_lock, target, commit = _prepare_project(tmp_path)
     _prepare_build_profile(tmp_path, commit)

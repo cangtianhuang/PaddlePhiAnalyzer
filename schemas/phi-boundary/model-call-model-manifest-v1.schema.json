@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://paddlepaddle.org/schemas/phi-boundary/model-call-model-manifest-v1.schema.json",
+  "title": "PaddlePhiAnalyzer model call model manifest v1",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "run_id",
+    "target_id",
+    "paddle_commit",
+    "candidate_id",
+    "source_evidence_id",
+    "source_manifest_sha256",
+    "build_manifest_sha256",
+    "profile",
+    "record"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "run_id": {"$ref": "#/$defs/id"},
+    "target_id": {"type": "string", "minLength": 1, "maxLength": 102},
+    "paddle_commit": {"$ref": "#/$defs/commit"},
+    "candidate_id": {
+      "type": "string",
+      "pattern": "^mcall-[0-9a-f]{16}$"
+    },
+    "source_evidence_id": {"$ref": "#/$defs/sha256"},
+    "source_manifest_sha256": {"$ref": "#/$defs/sha256"},
+    "build_manifest_sha256": {"$ref": "#/$defs/sha256"},
+    "profile": {
+      "type": "object",
+      "required": ["id", "fingerprint"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "fingerprint": {"$ref": "#/$defs/sha256"}
+      },
+      "additionalProperties": false
+    },
+    "record": {
+      "type": "object",
+      "required": [
+        "path",
+        "sha256",
+        "resolution",
+        "attempt_count",
+        "function_count",
+        "new_candidate_count",
+        "gap_count"
+      ],
+      "properties": {
+        "path": {"const": "model-call-model.json"},
+        "sha256": {"$ref": "#/$defs/sha256"},
+        "resolution": {
+          "enum": ["modeled", "modeled_with_gaps", "gap_recorded"]
+        },
+        "attempt_count": {"type": "integer", "minimum": 0},
+        "function_count": {"type": "integer", "minimum": 0},
+        "new_candidate_count": {"type": "integer", "minimum": 0},
+        "gap_count": {"type": "integer", "minimum": 0}
+      },
+      "additionalProperties": false
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$"
+    },
+    "commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  },
+  "additionalProperties": false
+}

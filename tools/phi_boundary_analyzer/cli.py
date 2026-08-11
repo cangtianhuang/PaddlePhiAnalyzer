@@ -349,6 +349,23 @@ def build_parser() -> argparse.ArgumentParser:
         default=Path('.'),
         help='分析器项目根目录',
     )
+    run_model_call_model_parser = subparsers.add_parser(
+        'run-model-call-model',
+        help='建立一个已选模型调用的函数模型',
+        description='使用固定解析环境提取一个模型调用的条件、调用和缺口',
+    )
+    run_model_call_model_parser.add_argument('--run-id', required=True)
+    run_model_call_model_parser.add_argument(
+        '--candidate-id',
+        required=True,
+        help='已经完成源码读取的模型调用编号',
+    )
+    run_model_call_model_parser.add_argument(
+        '--project-root',
+        type=Path,
+        default=Path('.'),
+        help='分析器项目根目录',
+    )
     return parser
 
 
@@ -497,6 +514,15 @@ def _run_model_call_select(args: argparse.Namespace) -> int:
 
 def _run_model_call_source_read(args: argparse.Namespace) -> int:
     result = RunStore(args.project_root).read_model_call_source(
+        args.run_id,
+        args.candidate_id,
+    )
+    print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
+    return 0
+
+
+def _run_model_call_model(args: argparse.Namespace) -> int:
+    result = RunStore(args.project_root).model_model_call(
         args.run_id,
         args.candidate_id,
     )
@@ -680,6 +706,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _run_model_call_select(args)
         if args.command == 'run-model-call-source-read':
             return _run_model_call_source_read(args)
+        if args.command == 'run-model-call-model':
+            return _run_model_call_model(args)
     except (
         AstParseError,
         ParseRecipeError,

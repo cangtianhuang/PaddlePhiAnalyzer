@@ -29,6 +29,20 @@ from tools.phi_boundary_analyzer.dependency_model_bundle import (
 from tools.phi_boundary_analyzer.dependency_source_bundle import (
     DependencySourceBundle,
 )
+from tools.phi_boundary_analyzer.model_call_model_bundle import (
+    _MANIFEST_FIELDS as MODEL_CALL_MANIFEST_FIELDS,
+)
+from tools.phi_boundary_analyzer.model_call_model_bundle import (
+    _RECORD_SUMMARY_FIELDS as MODEL_CALL_RECORD_SUMMARY_FIELDS,
+)
+from tools.phi_boundary_analyzer.model_call_model_bundle import (
+    ModelCallModelBundleError,
+    load_model_call_model_bundle,
+    prepare_model_call_model_bundle,
+)
+from tools.phi_boundary_analyzer.model_call_source_bundle import (
+    ModelCallSourceBundle,
+)
 from tools.phi_boundary_analyzer.profile import HeaderProfile
 from tools.phi_boundary_analyzer.workspace import AnalysisTarget
 
@@ -326,3 +340,126 @@ def test_dependency_model_appends_correction_for_legacy_run_identity(tmp_path):
 
     assert corrected.directory.parent.name == 'dependency-model-corrections'
     assert corrected_record['run_id'] == 'test-run'
+
+
+def _model_call_source(
+    run: Path,
+    dependency_source: DependencySourceBundle,
+) -> ModelCallSourceBundle:
+    source_record = json.loads(
+        (dependency_source.directory / 'dependency-source.json').read_text(
+            encoding='utf-8'
+        )
+    )
+    candidate_id = 'mcall-1111111111111111'
+    source_record['candidate'] = {
+        'candidate_id': candidate_id,
+        'function': source_record['candidate']['function'],
+        'parent_candidate_id': dependency_source.candidate_id,
+        'parent_function': 'LoadKernel',
+        'selection_reason': '该调用处理当前边界数据。',
+        'sites': [],
+    }
+    directory = run / 'model-call-sources' / candidate_id
+    _write_json(directory / 'model-call-source.json', source_record)
+    _write_json(directory / 'model-call-source-manifest.json', {})
+    return ModelCallSourceBundle(
+        directory=directory,
+        manifest=directory / 'model-call-source-manifest.json',
+        manifest_sha256=_sha256(directory / 'model-call-source-manifest.json'),
+        record_sha256=_sha256(directory / 'model-call-source.json'),
+        candidate_id=candidate_id,
+        resolution=str(source_record['resolution']),
+        source_count=len(source_record['sources']),
+        definition_count=sum(
+            item.get('role') == 'definition'
+            for item in source_record['sources']
+        ),
+        gap_count=len(source_record['gaps']),
+    )
+
+
+def test_model_call_model_reuses_function_parser_and_checks_ast(tmp_path):
+    project, paddle, run, target, dependency_source, build, profile = _context(
+        tmp_path
+    )
+    source = _model_call_source(run, dependency_source)
+
+    first = prepare_model_call_model_bundle(
+        project_root=project,
+        run_directory=run,
+        paddle_root=paddle,
+        target=target,
+        paddle_commit=COMMIT,
+        candidate_id=source.candidate_id,
+        source_bundle=source,
+        source_evidence_id=EVIDENCE_ID,
+        build_bundle=build,
+        profile=profile,
+    )
+    second = prepare_model_call_model_bundle(
+        project_root=project,
+        run_directory=run,
+        paddle_root=paddle,
+        target=target,
+        paddle_commit=COMMIT,
+        candidate_id=source.candidate_id,
+        source_bundle=source,
+        source_evidence_id=EVIDENCE_ID,
+        build_bundle=build,
+        profile=profile,
+    )
+
+    assert first == second
+    assert first.function_count == 2
+    schema = json.loads(
+        Path(
+            'schemas/phi-boundary/model-call-model-manifest-v1.schema.json'
+        ).read_text(encoding='utf-8')
+    )
+    manifest = json.loads(first.manifest.read_text(encoding='utf-8'))
+    assert (
+        set(manifest) == MODEL_CALL_MANIFEST_FIELDS == set(schema['required'])
+    )
+    assert set(manifest['record']) == MODEL_CALL_RECORD_SUMMARY_FIELDS
+
+    (first.directory / 'ast-01.json').write_text('{}', encoding='utf-8')
+    with pytest.raises(ModelCallModelBundleError, match='AST 哈希'):
+        load_model_call_model_bundle(
+            project_root=project,
+            directory=first.directory,
+            paddle_root=paddle,
+            target=target,
+            paddle_commit=COMMIT,
+            candidate_id=source.candidate_id,
+            source_bundle=source,
+            source_evidence_id=EVIDENCE_ID,
+            build_bundle=build,
+            profile=profile,
+        )
+
+
+def test_model_call_model_keeps_external_source_gap(tmp_path):
+    project, paddle, run, target, dependency_source, build, profile = _context(
+        tmp_path,
+        external=True,
+    )
+    source = _model_call_source(run, dependency_source)
+
+    bundle = prepare_model_call_model_bundle(
+        project_root=project,
+        run_directory=run,
+        paddle_root=paddle,
+        target=target,
+        paddle_commit=COMMIT,
+        candidate_id=source.candidate_id,
+        source_bundle=source,
+        source_evidence_id=EVIDENCE_ID,
+        build_bundle=build,
+        profile=profile,
+    )
+
+    assert bundle.resolution == 'gap_recorded'
+    assert bundle.attempt_count == 0
+    assert bundle.function_count == 0
+    assert bundle.gap_count == 1

@@ -74,6 +74,7 @@ def test_help_lists_inventory_command_in_chinese():
     assert 'run-model-call-list' in result.stdout
     assert 'run-model-call-select' in result.stdout
     assert 'run-model-call-source-read' in result.stdout
+    assert 'run-model-call-model' in result.stdout
 
 
 def test_unknown_command_returns_nonzero():

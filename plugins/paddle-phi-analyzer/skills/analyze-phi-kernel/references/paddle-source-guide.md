@@ -37,6 +37,8 @@ implementation: paddle/phi/kernels/impl/load_kernel_impl.h
 
 `run-model-call-source-read` 已逐项固定这 7 个调用的查找范围、原文件哈希和源码片段。流读取和尺寸调整没有完整接收者类型，被记录为外部边界；`IsSharedWith` 只找到声明，仍未解决；其他调用保存了 Paddle 定义，但多重载或需要继续建模的情况仍保留为缺口。这些资料只说明后续分析应读取什么，不表示路径已经走通或结果安全。
 
+`run-model-call-model` 已为 7 项建立函数模型或保存缺口。`Convert`、`TensorFromStream` 和 `Copy` 分别保存 6、2 和 10 个函数模型，但仍有未支持语法；`CastCUDAKernel` 的固定解析失败；`read`、`resize` 和 `IsSharedWith` 沿用源码缺口。模型中新出现的调用没有继续展开。
+
 ## 安全边界
 
 - Paddle clone 保持只读。

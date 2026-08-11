@@ -35,7 +35,7 @@ plugins/paddle-phi-analyzer/scripts/phi-tool run-list --project-root .
 
 `run-status` 返回 `integrity=verified` 才表示配置、证据和事件链一致。出现完整性错误时不能创建新运行绕过，也不能自行修补运行目录。
 
-当前实现中，新运行先执行 `run-target-check`；随后按 `run-build-prepare`、`run-source-read`、`run-input-describe`、`run-dependency-list` 和 `run-dependency-select` 的顺序推进。到达 `DEPENDENCIES_SELECTED` 后，对每个 `follow` 候选执行 `run-dependency-source-read --candidate-id <id>`。全部依赖有源码资料或明确缺口后进入 `DEPENDENCY_SOURCES_READY`，再对每个候选执行 `run-dependency-model --candidate-id <id>`。全部模型完成后执行 `run-model-call-list`，再按接口文件调用 `run-model-call-select`。到达 `MODEL_CALLS_SELECTED` 后，只能对每个 `follow` 的 `mcall-...` 候选逐个执行 `run-model-call-source-read --candidate-id <id>`；全部 7 项完成后进入 `MODEL_CALL_SOURCES_READY`，随后必须停止。当前仍未实现这些新调用的统一模型、路径、分类和报告工具，不能使用旧 `parse` 命令冒充正式分析结果。
+当前实现中，新运行先执行 `run-target-check`；随后按 `run-build-prepare`、`run-source-read`、`run-input-describe`、`run-dependency-list` 和 `run-dependency-select` 的顺序推进。到达 `DEPENDENCIES_SELECTED` 后，对每个 `follow` 候选执行 `run-dependency-source-read --candidate-id <id>`。全部依赖有源码资料或明确缺口后进入 `DEPENDENCY_SOURCES_READY`，再对每个候选执行 `run-dependency-model --candidate-id <id>`。全部模型完成后执行 `run-model-call-list`，再按接口文件调用 `run-model-call-select`。到达 `MODEL_CALLS_SELECTED` 后，只能对每个 `follow` 的 `mcall-...` 候选逐个执行 `run-model-call-source-read --candidate-id <id>`；全部源码完成后，再逐个执行 `run-model-call-model --candidate-id <id>`。7 项全部形成模型或明确缺口后进入 `MODEL_CALL_MODELS_READY`，随后必须停止。当前仍未实现统一路径、分类和报告工具，不能使用旧 `parse` 命令冒充正式分析结果。
 
 ## 硬性边界
 
