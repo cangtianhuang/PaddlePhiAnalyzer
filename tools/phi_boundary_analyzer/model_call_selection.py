@@ -379,3 +379,55 @@ def load_model_call_selection(
         request_sha256=request_sha256,
         **counts,
     )
+
+
+def followed_model_call_ids(
+    bundle: ModelCallSelectionBundle,
+) -> tuple[str, ...]:
+    payload = _read_json(
+        bundle.directory / _SELECTION,
+        '模型调用选择',
+    )
+    decisions = payload.get('decisions')
+    if not isinstance(decisions, list):
+        raise ModelCallSelectionError('模型调用选择结构无效')
+    result = []
+    for item in decisions:
+        if not isinstance(item, dict):
+            raise ModelCallSelectionError('模型调用选择内容无效')
+        if item.get('decision') != 'follow':
+            continue
+        candidate_id = item.get('candidate_id')
+        if not isinstance(candidate_id, str):
+            raise ModelCallSelectionError('模型调用选择缺少候选编号')
+        result.append(candidate_id)
+    return tuple(sorted(result))
+
+
+def model_call_follow_reason(
+    bundle: ModelCallSelectionBundle,
+    candidate_id: str,
+) -> str:
+    payload = _read_json(
+        bundle.directory / _SELECTION,
+        '模型调用选择',
+    )
+    decisions = payload.get('decisions')
+    if not isinstance(decisions, list):
+        raise ModelCallSelectionError('模型调用选择结构无效')
+    matches = [
+        item
+        for item in decisions
+        if isinstance(item, dict) and item.get('candidate_id') == candidate_id
+    ]
+    if len(matches) != 1:
+        raise ModelCallSelectionError(f'模型调用选择不存在：{candidate_id}')
+    decision = matches[0]
+    if decision.get('decision') != 'follow':
+        raise ModelCallSelectionError(
+            f'只能读取选择为 follow 的模型调用：{candidate_id}'
+        )
+    reason = decision.get('reason')
+    if not isinstance(reason, str) or not reason:
+        raise ModelCallSelectionError('模型调用选择缺少理由')
+    return reason

@@ -208,6 +208,7 @@ CREATED
   -> DEPENDENCY_MODELS_READY
   -> MODEL_CALLS_LISTED
   -> MODEL_CALLS_SELECTED
+  -> MODEL_CALL_SOURCES_READY
   -> IR_READY
   -> PATHS_CHECKED
   -> CLASSIFIED
@@ -237,6 +238,7 @@ CREATED
 | `run-dependency-model` | `run_id`、候选编号 | 重载、条件、调用、读写关系和缺口 | 已实现 |
 | `run-model-call-list` | `run_id` | 模型中的新调用、过滤记录和位置 | 已实现 |
 | `run-model-call-select` | `run_id`、选择请求 | 每个模型调用的跟进决定和理由 | 已实现 |
+| `run-model-call-source-read` | `run_id`、候选编号 | 已选调用的受限源码、位置和缺口 | 已实现 |
 | 提取边界步骤 | `run_id`、入口 | IR、未支持节点 | 有 fixture 基础 |
 | 生成边界条件 | `run_id`、输入模型 | 合法条件集合 | 只有固定 Tensor 条件 |
 | 检查路径 | `run_id`、条件集合 | 路径、危险点、未完成原因 | 有 fixture 基础 |

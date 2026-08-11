@@ -24,11 +24,24 @@ from tools.phi_boundary_analyzer.model_call_bundle import (
     DependencyModelInput,
     ModelCallBundleError,
     load_model_call_bundle,
+    model_call_candidate_ids,
     prepare_model_call_bundle,
 )
 from tools.phi_boundary_analyzer.model_call_selection import (
     ModelCallSelectionError,
     prepare_model_call_selection,
+)
+from tools.phi_boundary_analyzer.model_call_source_bundle import (
+    _MANIFEST_FIELDS as SOURCE_MANIFEST_FIELDS,
+)
+from tools.phi_boundary_analyzer.model_call_source_bundle import (
+    _RECORD_SUMMARY_FIELDS as SOURCE_RECORD_SUMMARY_FIELDS,
+)
+from tools.phi_boundary_analyzer.model_call_source_bundle import (
+    ModelCallSourceBundleError,
+    _record_payload,
+    load_model_call_source_bundle,
+    prepare_model_call_source_bundle,
 )
 from tools.phi_boundary_analyzer.workspace import AnalysisTarget
 
@@ -305,3 +318,134 @@ def test_model_call_selection_rejects_missing_candidate(tmp_path):
             model_call_bundle=bundle,
             model_call_evidence_id='3' * 64,
         )
+
+
+def test_model_call_source_is_repeatable_and_checks_saved_excerpt(tmp_path):
+    run, target, model_input = _fixture(tmp_path)
+    model_calls = prepare_model_call_bundle(
+        project_root=tmp_path,
+        run_directory=run,
+        target=target,
+        paddle_commit=COMMIT,
+        model_inputs=(model_input,),
+    )
+    candidate_id = model_call_candidate_ids(model_calls)[0]
+    request = tmp_path / '.workspace/requests/model-call-source.json'
+    _write_json(
+        request,
+        {
+            'schema_version': 1,
+            'run_id': run.name,
+            'target_id': target.target_id,
+            'paddle_commit': COMMIT,
+            'model_call_evidence_id': '3' * 64,
+            'model_call_manifest_sha256': model_calls.manifest_sha256,
+            'decisions': [
+                {
+                    'candidate_id': candidate_id,
+                    'decision': 'follow',
+                    'reason': '该调用接收父函数中的边界数据。',
+                }
+            ],
+        },
+    )
+    selection = prepare_model_call_selection(
+        project_root=tmp_path,
+        run_directory=run,
+        request_path=request,
+        target=target,
+        paddle_commit=COMMIT,
+        model_call_bundle=model_calls,
+        model_call_evidence_id='3' * 64,
+    )
+    paddle_root = tmp_path / '.workspace/paddle'
+    source = paddle_root / 'paddle/phi/core/helper.cc'
+    source.parent.mkdir(parents=True)
+    source.write_text('void Nested() {\n}\n', encoding='utf-8')
+
+    first = prepare_model_call_source_bundle(
+        project_root=tmp_path,
+        run_directory=run,
+        paddle_root=paddle_root,
+        target=target,
+        paddle_commit=COMMIT,
+        candidate_id=candidate_id,
+        model_call_bundle=model_calls,
+        selection_bundle=selection,
+    )
+    second = prepare_model_call_source_bundle(
+        project_root=tmp_path,
+        run_directory=run,
+        paddle_root=paddle_root,
+        target=target,
+        paddle_commit=COMMIT,
+        candidate_id=candidate_id,
+        model_call_bundle=model_calls,
+        selection_bundle=selection,
+    )
+
+    assert first == second
+    assert first.resolution == 'source_captured'
+    assert first.definition_count == 1
+    schema = json.loads(
+        Path(
+            'schemas/phi-boundary/model-call-source-manifest-v1.schema.json'
+        ).read_text(encoding='utf-8')
+    )
+    manifest = json.loads(first.manifest.read_text(encoding='utf-8'))
+    assert set(manifest) == SOURCE_MANIFEST_FIELDS == set(schema['required'])
+    assert set(manifest['record']) == SOURCE_RECORD_SUMMARY_FIELDS
+
+    (first.directory / 'source-01.txt').write_text(
+        'changed\n', encoding='utf-8'
+    )
+    with pytest.raises(ModelCallSourceBundleError, match='片段缺失或发生变化'):
+        load_model_call_source_bundle(
+            project_root=tmp_path,
+            directory=first.directory,
+            run_directory=run,
+            paddle_root=paddle_root,
+            target=target,
+            paddle_commit=COMMIT,
+            candidate_id=candidate_id,
+            model_call_bundle=model_calls,
+            selection_bundle=selection,
+        )
+
+
+def test_member_without_receiver_type_stays_external(tmp_path):
+    run, target, _ = _fixture(tmp_path)
+    paddle_root = tmp_path / '.workspace/paddle'
+    source = paddle_root / 'paddle/phi/core/helper.cc'
+    source.parent.mkdir(parents=True)
+    source.write_text('void resize() {\n}\n', encoding='utf-8')
+    output = tmp_path / 'output'
+    output.mkdir()
+
+    record = _record_payload(
+        run_directory=run,
+        paddle_root=paddle_root,
+        target=target,
+        paddle_commit=COMMIT,
+        candidate={
+            'candidate_id': 'mcall-1111111111111111',
+            'function': 'resize',
+            'parent_candidate_id': 'dep-1111111111111111',
+            'parent_function': 'Helper',
+            'kinds': ['CXXMemberCallExpr'],
+            'locations': [
+                {
+                    'path': 'paddle/phi/core/helper.cc',
+                    'line': 1,
+                    'column': 1,
+                }
+            ],
+        },
+        selection_reason='该调用接收父函数中的边界数据。',
+        output_directory=output,
+    )
+
+    assert record['resolution'] == 'external_boundary'
+    assert record['sources'] == []
+    assert record['gaps'][0]['code'] == 'external-member-source'
+    assert list(output.iterdir()) == []

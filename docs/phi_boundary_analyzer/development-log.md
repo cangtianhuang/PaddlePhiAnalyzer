@@ -64,9 +64,9 @@ clone: 浅 clone，工作树干净
 
 ```text
 run_id: load-gpu-float-20260804T085124Z-73bfc151
-state: MODEL_CALLS_SELECTED
+state: MODEL_CALL_SOURCES_READY
 integrity: verified
-tool_version: 0.1.10
+tool_version: 0.1.11
 build evidence: d4a02595b237c108ed7935e9f0bd2d363371e0ce47184e8e0c1d24d1ce7c9f34
 source evidence: 0c503ef4be771bce1044ceef464951bf65d66610c67be9a9521871ddf13bee90
 input evidence: 2492ff3cc717e7ebe415c22c45df081054eb435777897e888a8df06661142a8e
@@ -82,6 +82,14 @@ deserialize model evidence: b77ebe1fe094ed57445333542a17f12519a66a2a7193f52301f3
 cast model evidence: a9cff387084e8d8c261c5ab2f6d90c43ffbec5111cfbdbae51d94c10b3537cbc
 model call evidence: 4cc08c8c549034d2ca9c392a31a11e3c72911c34d8f893bfc0b19628362f5c1c
 model call selection evidence: 3953249b0fb2566b387a8a64755b2e3e071c972914d66c75184faea312166465
+model call source evidence:
+  1932ccbe1ee89f790ea6fc4f253777da9efaa8b5eb2638b7fade986fa57da1c5
+  8935051eed1157f6e3f6a0addddae7d15696e09c415881fd9a826bf11be86e6a
+  0bbfd93a4cb64f81940a7a0cf88c56376d51bc6af8e67e1f1ad8d8b81e3f9dac
+  4d7ef0a58410b0521bb19b48279dc54bf92d3b2b0b4c3a0313550a794ca5b82b
+  1d0ebcbf62c8ba7bf2f01ba3d9d1bae9e2c4afb88aa8725e08311a9071e4de31
+  800d7555f5540badcbc4068bf41ea7e4296f48ed28180fd4aa57df03af554382
+  9d6f9cddf722df799227320e0035e6182071401d0d403ff29ccb89678af8455d
 ```
 
 ## 4. 已有基础
@@ -106,8 +114,8 @@ model call selection evidence: 3953249b0fb2566b387a8a64755b2e3e071c972914d66c751
 - 分析专用 CUDA 12.8 头文件校验通过。
 - 当前镜像原本缺少 profile 指定的 `/usr/bin/clang++-20`；已从 Ubuntu 仓库安装 Clang 20.1.2 及其运行库。安装未改动 NVIDIA/CUDA 包，CUDA 软链接仍为 13.2，驱动仍为 580.126.09。
 - 已增加 `scripts/bootstrap-analysis-environment.sh`，固定安装 Clang、`protoc` 和项目 `.venv`，并在安装前后保护 CUDA 与驱动状态。
-- 分析器 151 项测试通过，Ruff、格式和 Python 语法检查通过。
-- Skill、Plugin、14 个 JSON Schema 和真实运行记录校验通过。
+- 分析器 153 项测试通过，Ruff、格式和 Python 语法检查通过。
+- Skill、Plugin、15 个 JSON Schema 和真实运行记录校验通过。
 - 真实 `target-check` 返回 `ready`，稳定编号为
   `load/GPU/ALL_LAYOUT/float/paddle/phi/kernels/gpu/load_kernel.cu:17`。
 - 真实 `run-source-read` 返回 `ok`，记录 1107 个 AST 节点和 15 行 Clang 诊断；重复执行得到相同证据编号。
@@ -119,12 +127,13 @@ model call selection evidence: 3953249b0fb2566b387a8a64755b2e3e071c972914d66c751
 - `run-dependency-model` 每次只处理一个已有源码候选，并绑定最近一次已审计的源码证据。当前已建立 1 个 `dtype` 模型、3 个反序列化重载模型，以及 `CastKernel` 的通用模板和本次 `float/GPUContext` 版本；标准库边界形成明确缺口。
 - 依赖模型保存固定解析命令、AST、诊断、参数、条件、返回、直接调用、对象读写关系、新调用候选和未支持项。首版模型记录的内部运行编号有误，旧证据未改写；`0.1.9` 追加更正资料并增加身份校验。
 - `run-model-call-list` 将 60 条模型调用记录按父依赖和函数名合并为 16 个选择项，并为 24 条低价值调用保存过滤分类和原因。过滤只覆盖编译器内建、错误文字处理、对象移动和语言运算符，不隐藏普通 Paddle 调用。
-- `run-model-call-select` 已保存 16 项决定：继续跟进 7 项，排除 9 项。保留项为 `Convert`、`TensorFromStream`、流读取、尺寸调整、`CastCUDAKernel`、`Copy` 和 `IsSharedWith`。当前事件和证据均为 33 条，完整性为 `verified`。
+- `run-model-call-select` 已保存 16 项决定：继续跟进 7 项，排除 9 项。保留项为 `Convert`、`TensorFromStream`、流读取、尺寸调整、`CastCUDAKernel`、`Copy` 和 `IsSharedWith`。
+- `run-model-call-source-read` 已逐项保存 7 项的查找范围、原文件哈希、源码片段和缺口。流读取和尺寸调整因接收者类型未确认而记录为外部边界；`IsSharedWith` 只找到声明，保留为未解决；其余项目保存了受限 Paddle 定义。第一版尺寸调整资料曾命中无关的同名函数，旧证据未改写；`0.1.11` 追加更正资料。当前事件和证据均为 47 条，完整性为 `verified`。
 
 ## 6. 仍需解决的问题
 
 1. 输入描述已接入，但 `file_path` 的文件可读条件以及 `shape`、`load_as_fp16` 在被调用函数中的限制仍未确认。
-2. 模型新调用已经完成范围选择，但 7 个 `follow` 项尚无受限源码和函数模型；不能手工展开 `TensorFromStream` 或 `CastCUDAKernel` 冒充工具证据。
+2. 7 个 `follow` 项已有受限源码资料，但尚无统一函数模型、路径连接和边界结论；不能把源码片段直接当作安全证明。
 3. 入口与依赖 AST 尚未连接成统一边界步骤、路径检查和分类。
 4. 模型仍有不支持的语法节点，当前必须保留为“无法判断”。
 5. 分类和执行结果是分散 JSON，没有统一报告和证据引用校验。
@@ -136,9 +145,10 @@ model call selection evidence: 3953249b0fb2566b387a8a64755b2e3e071c972914d66c751
 
 - 当前开发对象是 PaddlePhiAnalyzer 的通用工具、状态机和证据格式，不是修改或专项研究 Paddle PHI 实现。
 - `load-gpu-float` 是唯一验收目标；`DeserializeFromStream`、`DenseTensor::dtype` 和 `CastKernel` 都只是该目标调用图中的依赖节点。
-- 正式运行已到达 `MODEL_CALLS_SELECTED`，表示模型调用汇总、过滤和逐项范围选择已完成验收，不表示新调用源码、路径或结论已经完成。
-- 下一项应为 7 个已选模型调用增加受限源码跟进，并连接入口参数、反序列化结果和类型转换条件；不能跟进已排除调用，也不能默认递归展开。
-- `CastKernel` 被保留是因为它是 `LoadKernel` 的直接条件调用，并以同一个 `out` 读写转换结果，可用于验收后端定位和对象关系提取。`CastCUDAKernel` 已由新工具生成候选并选择跟进，但当前尚未开放它的源码读取，不能手工展开。
+- 正式运行已到达 `MODEL_CALL_SOURCES_READY`，表示 7 个已选模型调用的源码资料已经逐项固定，不表示路径或结论已经完成。
+- `run-model-call-source-read` 一次只接受一个 `follow` 候选，保存查找路径、原文件哈希、源码片段和缺口。`read` 和 `resize` 被记录为外部边界；`Convert`、`TensorFromStream`、`CastCUDAKernel`、`Copy` 保存了受限定义，`IsSharedWith` 只保存到声明。
+- 下一项应为这些资料建立统一调用模型，并连接入口参数、反序列化结果和类型转换条件；不能跟进已排除调用，也不能默认递归展开。
+- `CastKernel` 被保留是因为它是 `LoadKernel` 的直接条件调用，并以同一个 `out` 读写转换结果，可用于验收后端定位和对象关系提取。`CastCUDAKernel` 已由新工具生成候选、选择跟进并固定源码，但尚未建立调用模型，不能手工冒充后续证据。
 
 ## 7. 调整后的开发阶段
 
@@ -152,13 +162,17 @@ model call selection evidence: 3953249b0fb2566b387a8a64755b2e3e071c972914d66c751
 
 ### 阶段 C：输入与公共函数
 
-已为 `file_path`、`seek`、`shape`、`load_as_fp16` 和 `out` 建立可复核的输入描述，并确定性列出 `std::ifstream`、`DeserializeFromStream`、`DenseTensor::dtype` 和 `CastKernel`。4 项首轮决定均已有受限源码资料或明确外部边界，依赖模型工具也已通过这些候选完成验收。模型调用已经经过第二轮受控选择，下一步只为 7 个 `follow` 项补充源码资料并建立边界条件，不启动专项分析。
+已为 `file_path`、`seek`、`shape`、`load_as_fp16` 和 `out` 建立可复核的输入描述，并确定性列出 `std::ifstream`、`DeserializeFromStream`、`DenseTensor::dtype` 和 `CastKernel`。4 项首轮决定均已有受限源码资料或明确外部边界，依赖模型工具也已通过这些候选完成验收。模型调用已经经过第二轮受控选择，7 个 `follow` 项也已逐项固定源码；下一步建立调用模型和边界条件，不启动专项分析。
 
-### 阶段 D：规则与统一报告
+### 阶段 D：已选调用模型
+
+逐个读取 7 个已选调用的源码后，建立同一格式的参数、条件、返回值、对象读写和新调用记录。源码找不到或类型不完整时保留“无法判断”，不把缺口当作通过。
+
+### 阶段 E：规则与统一报告
 
 补齐当前目标实际需要的规则，生成同源的 `report.json` 和 `report.md`，并验证所有结论引用同一 commit、目标和运行的证据。
 
-### 阶段 E：外部 Agent 接入稳定化
+### 阶段 F：外部 Agent 接入稳定化
 
 根据真实闭环修订仓库说明和 Skill，稳定 Plugin 包装并完成安装验证。接口稳定后再评估 MCP 适配，不维护重复分析逻辑。
 

@@ -647,7 +647,7 @@ def load_model_call_bundle(
 
 
 def model_call_candidate_ids(bundle: ModelCallBundle) -> tuple[str, ...]:
-    record = _read_json(bundle.directory / _RECORD, '模型调用候选')
+    record = read_model_call_record(bundle)
     candidates = record.get('candidates')
     if not isinstance(candidates, list):
         raise ModelCallBundleError('模型调用候选无效')
@@ -656,3 +656,25 @@ def model_call_candidate_ids(bundle: ModelCallBundle) -> tuple[str, ...]:
         for item in candidates
         if isinstance(item, dict) and isinstance(item.get('candidate_id'), str)
     )
+
+
+def read_model_call_record(bundle: ModelCallBundle) -> dict[str, Any]:
+    return _read_json(bundle.directory / _RECORD, '模型调用候选')
+
+
+def model_call_candidate(
+    bundle: ModelCallBundle,
+    candidate_id: str,
+) -> dict[str, Any]:
+    record = read_model_call_record(bundle)
+    candidates = record.get('candidates')
+    if not isinstance(candidates, list):
+        raise ModelCallBundleError('模型调用候选无效')
+    matches = [
+        item
+        for item in candidates
+        if isinstance(item, dict) and item.get('candidate_id') == candidate_id
+    ]
+    if len(matches) != 1:
+        raise ModelCallBundleError(f'模型调用候选不存在：{candidate_id}')
+    return matches[0]
