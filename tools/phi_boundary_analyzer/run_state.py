@@ -89,6 +89,7 @@ from .model_call_source_bundle import (
 )
 from .path_bundle import load_path_bundle, prepare_path_bundle
 from .profile import load_locked_header_profile
+from .report_bundle import load_report_bundle, prepare_report_bundle
 from .source_bundle import load_source_bundle, prepare_source_bundle
 from .workspace import (
     AnalysisTarget,
@@ -160,6 +161,7 @@ class RunState(str, Enum):
     BOUNDARY_CONDITIONS_READY = 'BOUNDARY_CONDITIONS_READY'
     PATHS_CHECKED = 'PATHS_CHECKED'
     CLASSIFIED = 'CLASSIFIED'
+    REPORTED = 'REPORTED'
 
 
 def _now() -> str:
@@ -653,6 +655,11 @@ class RunStore:
             for item in record.evidence_ids
         ):
             self._audit_classification_state(record, evidence_by_id)
+        if record.state == RunState.REPORTED or any(
+            evidence_by_id[item].get('tool') == 'run-report-build'
+            for item in record.evidence_ids
+        ):
+            self._audit_report_state(record, evidence_by_id)
         return {
             'integrity': 'verified',
             'evidence_count': len(evidence_by_id),
@@ -1791,6 +1798,52 @@ class RunStore:
         if data != bundle.to_dict(self.project_root):
             raise RunStateError('分类资料与状态证据不一致')
 
+    def _audit_report_state(
+        self,
+        record: RunRecord,
+        evidence_by_id: dict[str, dict[str, Any]],
+    ) -> None:
+        report_evidence_id = next(
+            (
+                item
+                for item in reversed(record.evidence_ids)
+                if evidence_by_id[item].get('tool') == 'run-report-build'
+            ),
+            None,
+        )
+        if report_evidence_id is None:
+            raise RunStateError('REPORTED 缺少报告证据')
+        data = evidence_by_id[report_evidence_id].get('data')
+        if not isinstance(data, dict):
+            raise RunStateError('REPORTED 报告证据缺少 data')
+        target, path_bundle = self._path_context(record, evidence_by_id)
+        path_evidence_id = self._latest_evidence_id(
+            record, tool='run-path-check'
+        )
+        classification_evidence_id = self._latest_evidence_id(
+            record, tool='run-classify'
+        )
+        classification = load_classification_bundle(
+            project_root=self.project_root,
+            directory=self._run_directory(record.run_id) / 'classification',
+            run_directory=self._run_directory(record.run_id),
+            target=target,
+            paddle_commit=record.paddle_commit,
+            path_bundle=path_bundle,
+            path_evidence_id=path_evidence_id,
+        )
+        bundle = load_report_bundle(
+            project_root=self.project_root,
+            directory=self._run_directory(record.run_id) / 'report',
+            run_directory=self._run_directory(record.run_id),
+            target=target,
+            paddle_commit=record.paddle_commit,
+            classification=classification,
+            classification_evidence_id=classification_evidence_id,
+        )
+        if data != bundle.to_dict(self.project_root):
+            raise RunStateError('报告资料与状态证据不一致')
+
     def _dependency_context(self, record: RunRecord) -> tuple[Any, ...]:
         _, _, target, paddle_root, source_bundle = self._source_context(record)
         input_bundle = load_input_bundle(
@@ -2253,6 +2306,12 @@ class RunStore:
                 or to_state != RunState.CLASSIFIED
             ):
                 raise RunStateError('事件包含不允许的 classification 状态转换')
+        elif tool == 'run-report-build':
+            if (
+                current_state != RunState.CLASSIFIED
+                or to_state != RunState.REPORTED
+            ):
+                raise RunStateError('事件包含不允许的 report 状态转换')
         else:
             raise RunStateError('事件包含当前状态机不允许的工具')
         return to_state
@@ -3598,6 +3657,54 @@ class RunStore:
                 next_state=next_state,
             )
 
+    def build_report(self, run_id: str) -> ToolResult:
+        with self._lock(run_id):
+            record = self._load_unlocked(run_id)
+            self._audit_unlocked(record)
+            if record.state not in {RunState.CLASSIFIED, RunState.REPORTED}:
+                raise RunStateError('run-report-build 只接受 CLASSIFIED 运行')
+            evidence_by_id = self._audit_evidence(record)
+            target, path_bundle = self._path_context(record, evidence_by_id)
+            path_evidence_id = self._latest_evidence_id(
+                record, tool='run-path-check'
+            )
+            classification_evidence_id = self._latest_evidence_id(
+                record, tool='run-classify'
+            )
+            classification = load_classification_bundle(
+                project_root=self.project_root,
+                directory=self._run_directory(run_id) / 'classification',
+                run_directory=self._run_directory(run_id),
+                target=target,
+                paddle_commit=record.paddle_commit,
+                path_bundle=path_bundle,
+                path_evidence_id=path_evidence_id,
+            )
+            bundle = prepare_report_bundle(
+                project_root=self.project_root,
+                run_directory=self._run_directory(run_id),
+                target=target,
+                paddle_commit=record.paddle_commit,
+                classification=classification,
+                classification_evidence_id=classification_evidence_id,
+            )
+            next_state = RunState.REPORTED
+            result = ToolResult(
+                tool='run-report-build',
+                run_id=run_id,
+                target_id=record.target_id,
+                paddle_commit=record.paddle_commit,
+                status='ok',
+                data=bundle.to_dict(self.project_root),
+                diagnostics=(),
+                next_allowed_tools=self._next_tools(next_state),
+            )
+            return self._record_result(
+                record=record,
+                result=result,
+                next_state=next_state,
+            )
+
     def _latest_model_call_source(
         self,
         record: RunRecord,
@@ -3806,6 +3913,8 @@ class RunStore:
         if state == RunState.PATHS_CHECKED:
             return ('run-classify',)
         if state == RunState.CLASSIFIED:
+            return ('run-report-build',)
+        if state == RunState.REPORTED:
             return ()
         return ()
 

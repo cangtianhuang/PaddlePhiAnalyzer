@@ -101,13 +101,13 @@ plugins/paddle-phi-analyzer/scripts/phi-tool run-create \
 - 已固定首个目标 `phi::LoadKernel`，并确认注册唯一匹配。
 - 已建立 `AGENTS.md`、项目内 Skill/Plugin、运行发现、创建、完整性审计、状态查询和目标门禁接口。
 - 已将同版本生成头文件、最小编译记录和固定 profile 接入运行状态，资料被改动时完整性检查会停止。
-- 真实 Paddle 目前贯通到 `CLASSIFIED`，输入、两轮依赖选择、受限源码、函数模型、统一边界资料、边界条件、路径和分类资料均已保存并由状态查询复核。
-- 最新正式运行是 `load-gpu-float-20260811T101827Z-b0017764`，工具版本 `0.1.18`，状态为 `CLASSIFIED`，完整性为 `verified`。
+- 真实 Paddle 目前贯通到 `REPORTED`，输入、两轮依赖选择、受限源码、函数模型、边界条件、路径、分类和报告均已保存并由状态查询复核。
+- 最新正式运行是 `load-gpu-float-20260812T023132Z-f9687d6c`，工具版本 `0.1.19`，状态为 `REPORTED`，完整性为 `verified`。
 - 入口的 6 个参数、4 个直接依赖和 6 个关键内部调用均已形成固定证据；10 条调用连接全部恢复了参数对应关系。
 - 路径工具列出 7 条主要路径：文件打开失败、空输出和非法负偏移共 3 条会提前拒绝；其余 4 条读取路径都能到达缺少检查的位置。
 - 分类结果为 `BUG`：确认 4 项缺少边界检查，分别涉及文件短读、偏移乘法、外部 shape 和字节数乘法。最终保留 4 项发现、0 项资料缺口。
 - 旧运行中的 47 项原始缺口已经逐项收敛：43 项由源码定位、公开接口规则、语法处理、参数对应和路径规则修复；剩余 4 项转成有证据的确定问题，不再以“无法判断”保留。
-- 下一阶段生成并校验统一的 `report.json` 和通俗 `report.md`；当前还没有可交付的最终报告。
+- 最终报告位于该运行的 `report/report.json` 和 `report/report.md`；两者来自同一分类资料，并由清单哈希和运行证据共同校验。
 
 当前状态和后续步骤见[开发状态](docs/phi_boundary_analyzer/development-log.md)与[Agent 工具集和 `LoadKernel` 计划](docs/superpowers/plans/2026-08-04-agent-toolkit-load-kernel.md)。
 

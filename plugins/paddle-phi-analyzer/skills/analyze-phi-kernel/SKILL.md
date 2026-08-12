@@ -23,11 +23,12 @@ description: 使用 PaddlePhiAnalyzer 的运行状态工具和不可变证据，
 12. 到达 `IR_READY` 后调用一次 `run-boundary-condition-build`。只接受工具从固定 AST 恢复的参数对应；不要根据函数名自行补全歧义或缺失模型。
 13. 到达 `BOUNDARY_CONDITIONS_READY` 后调用一次 `run-path-check`。只解释资料中的路径、条件和缺口；不能把单条 `outcome=rejected` 路径说成整个目标已通过。
 14. 到达 `PATHS_CHECKED` 后调用一次 `run-classify`。只能解释分类工具给出的整体结果和逐路径结果，不能自行删除缺口或改写分类。
-15. 把工具 JSON 作为状态和证据来源，不能根据退出文字或源码阅读自行判断成功。
-16. 遇到 `status=error` 时停止，解释诊断但不绕过门禁。
+15. 到达 `CLASSIFIED` 后调用一次 `run-report-build`。使用生成的 `report.json` 和 `report.md`，不能手写替代正式报告。
+16. 把工具 JSON 作为状态和证据来源，不能根据退出文字或源码阅读自行判断成功。
+17. 遇到 `status=error` 时停止，解释诊断但不绕过门禁。
 17. 最终报告必须保留所有尚未解决的相关路径。除非人工显式修改仓库目标，否则不开始其他 Kernel，也不更新 Paddle。
 
-当前实现到 `CLASSIFIED` 为止。最新固定运行 `load-gpu-float-20260811T101827Z-b0017764` 的整体结果是 `BUG`：3 条路径为 `CLEAN_REJECT`，4 条路径为 `BUG`；分类包含 4 项确定发现和 0 项资料缺口。旧运行的 47 项原始缺口已收敛为这 4 项发现，不能继续引用旧数字作为当前状态。到达该状态后停止；统一报告工具尚未开放。
+当前实现到 `REPORTED` 为止。最新固定运行 `load-gpu-float-20260812T023132Z-f9687d6c` 的整体结果是 `BUG`：3 条路径为 `CLEAN_REJECT`，4 条路径为 `BUG`；分类包含 4 项确定发现和 0 项资料缺口。正式报告位于运行目录的 `report/report.json` 和 `report/report.md`。到达 `REPORTED` 后停止。
 
 ## 按需参考
 

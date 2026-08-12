@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://paddlepaddle.org/schemas/phi-boundary/report-manifest-v1.schema.json",
+  "title": "PaddlePhiAnalyzer report manifest v1",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "report_format",
+    "run_id",
+    "target_id",
+    "paddle_commit",
+    "classification_evidence_id",
+    "classification_manifest_sha256",
+    "classification_record_sha256",
+    "record",
+    "markdown"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "report_format": {"const": "phi-kernel-report-v1"},
+    "run_id": {"$ref": "#/$defs/id"},
+    "target_id": {"type": "string", "minLength": 1, "maxLength": 102},
+    "paddle_commit": {"$ref": "#/$defs/commit"},
+    "classification_evidence_id": {"$ref": "#/$defs/sha256"},
+    "classification_manifest_sha256": {"$ref": "#/$defs/sha256"},
+    "classification_record_sha256": {"$ref": "#/$defs/sha256"},
+    "record": {"$ref": "#/$defs/file"},
+    "markdown": {"$ref": "#/$defs/file"}
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$"
+    },
+    "commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "file": {
+      "type": "object",
+      "required": ["path", "sha256"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "sha256": {"$ref": "#/$defs/sha256"}
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

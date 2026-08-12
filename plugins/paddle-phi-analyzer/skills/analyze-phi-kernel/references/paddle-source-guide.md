@@ -47,6 +47,8 @@ implementation: paddle/phi/kernels/impl/load_kernel_impl.h
 
 `run-classify` 使用 `path-classification-v1` 综合这 7 条路径。3 条入口拒绝路径得到 `CLEAN_REJECT`，4 条读取路径得到 `BUG`，整体结果为 `BUG`。分类包含 4 项确定发现和 0 项资料缺口；仍没有资格产生 `SUPPORTED_STATIC`。
 
+`run-report-build` 已从同一分类生成结构化报告和通俗报告。最新运行号是 `load-gpu-float-20260812T023132Z-f9687d6c`，状态为 `REPORTED`，完整性为 `verified`。报告只整理上述分类，不增加新的源码判断。
+
 ## 安全边界
 
 - Paddle clone 保持只读。

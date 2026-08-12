@@ -20,7 +20,7 @@ plugins/paddle-phi-analyzer/scripts/phi-tool <command> [arguments]
 {
   "schema_version": 1,
   "tool": "run-status",
-  "tool_version": "0.1.18",
+  "tool_version": "0.1.19",
   "run_id": "...",
   "target_id": "load-gpu-float",
   "paddle_commit": "...",
@@ -345,6 +345,18 @@ plugins/paddle-phi-analyzer/scripts/phi-tool run-classify \
 
 分类工具可以把 `boundary-condition-missing-guard` 转成 `findings` 和 `BUG` 路径；普通缺口仍产生 `UNKNOWN`。只存在提前拒绝路径时可以得到 `CLEAN_REJECT`。`SUPPORTED_STATIC` 的门禁仍未开放。确定问题和资料缺口分开保存，不能把缺口当作问题，也不能把问题降回缺口。
 
+## `run-report-build`
+
+输入：`--run-id <id>`。
+
+只接受完整性已验证的 `CLASSIFIED` 运行。工具读取正式分类，不重新分析或修改结论，在 `.workspace/runs/<run-id>/report/` 生成：
+
+- `report.json`：面向外部 Agent 和后续工具的结构化报告；
+- `report.md`：由相同数据生成的通俗报告；
+- `report-manifest.json`：绑定分类证据、分类资料和两个报告文件的哈希。
+
+成功后状态进入 `REPORTED`，不再允许其他分析工具。修改任一报告文件后，`run-status` 必须返回完整性错误。
+
 ## 当前状态机
 
 ```text
@@ -354,10 +366,12 @@ CREATED -> TARGET_VERIFIED -> BUILD_READY -> SOURCE_READY
         -> DEPENDENCY_MODELS_READY -> MODEL_CALLS_LISTED
         -> MODEL_CALLS_SELECTED -> MODEL_CALL_SOURCES_READY
         -> MODEL_CALL_MODELS_READY -> IR_READY
-        -> BOUNDARY_CONDITIONS_READY -> PATHS_CHECKED -> CLASSIFIED
+        -> BOUNDARY_CONDITIONS_READY -> PATHS_CHECKED -> CLASSIFIED -> REPORTED
 ```
 
 创建运行后只允许 `run-target-check`，后续只调用 `next_allowed_tools`。到达 `DEPENDENCIES_SELECTED` 后允许 `run-dependency-source-read`；到达 `DEPENDENCY_SOURCES_READY` 后允许 `run-dependency-model`；到达 `DEPENDENCY_MODELS_READY` 后允许列出并选择模型调用；到达 `MODEL_CALLS_SELECTED` 后允许逐项读取已选调用源码；到达 `MODEL_CALL_SOURCES_READY` 后允许逐项建立函数模型；到达 `MODEL_CALL_MODELS_READY` 后只允许连接统一边界资料；到达 `IR_READY` 后只允许建立边界条件资料；到达 `BOUNDARY_CONDITIONS_READY` 后只允许检查路径；到达 `PATHS_CHECKED` 后只允许分类。到达 `CLASSIFIED` 后必须停止，统一报告尚未开放。首轮没有 `follow` 候选时，仍会生成空的模型调用候选，并要求提交空选择以形成完整证据。
+
+到达 `CLASSIFIED` 后只允许调用 `run-report-build`，进入 `REPORTED` 后停止；旧说明中的“报告尚未开放”不再适用。
 
 ## 旧命令
 

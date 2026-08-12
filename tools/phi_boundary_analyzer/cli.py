@@ -426,6 +426,17 @@ def build_parser() -> argparse.ArgumentParser:
         default=Path('.'),
         help='分析器项目根目录',
     )
+    run_report_parser = subparsers.add_parser(
+        'run-report-build',
+        help='从正式分类生成 JSON 和通俗 Markdown 报告',
+    )
+    run_report_parser.add_argument('--run-id', required=True)
+    run_report_parser.add_argument(
+        '--project-root',
+        type=Path,
+        default=Path('.'),
+        help='分析器项目根目录',
+    )
     return parser
 
 
@@ -620,6 +631,12 @@ def _run_classify(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_report_build(args: argparse.Namespace) -> int:
+    result = RunStore(args.project_root).build_report(args.run_id)
+    print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
+    return 0
+
+
 def _select_compile_command(
     commands: dict[Path, CompileCommand],
     *,
@@ -808,6 +825,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _run_path_check(args)
         if args.command == 'run-classify':
             return _run_classify(args)
+        if args.command == 'run-report-build':
+            return _run_report_build(args)
     except (
         AstParseError,
         ParseRecipeError,

@@ -306,6 +306,7 @@ def test_serialized_outputs_match_checked_in_schema_fields(tmp_path):
     )
     assert 'PATHS_CHECKED' in run_schema['properties']['state']['enum']
     assert 'CLASSIFIED' in run_schema['properties']['state']['enum']
+    assert 'REPORTED' in run_schema['properties']['state']['enum']
 
 
 def test_create_run_rejects_compatible_existing_run(tmp_path):
@@ -1031,7 +1032,7 @@ def test_path_event_opens_classification():
     assert RunStore._next_tools(state) == ('run-classify',)
 
 
-def test_classification_event_reaches_classified_and_stops():
+def test_classification_event_reaches_classified_and_allows_report():
     event = {
         'timestamp': '2026-08-11T00:00:00Z',
         'tool': 'run-classify',
@@ -1046,7 +1047,7 @@ def test_classification_event_reaches_classified_and_stops():
     )
 
     assert state == RunState.CLASSIFIED
-    assert RunStore._next_tools(state) == ()
+    assert RunStore._next_tools(state) == ('run-report-build',)
 
 
 def test_classification_event_cannot_skip_path_check():
@@ -1061,6 +1062,30 @@ def test_classification_event_cannot_skip_path_check():
         RunStore._validate_event_transition(
             event,
             current_state=RunState.BOUNDARY_CONDITIONS_READY,
+            index=1,
+        )
+
+
+def test_report_event_only_accepts_classified_state():
+    event = {
+        'timestamp': '2026-08-12T00:00:00Z',
+        'tool': 'run-report-build',
+        'from_state': 'CLASSIFIED',
+        'to_state': 'REPORTED',
+    }
+
+    assert (
+        RunStore._validate_event_transition(
+            event,
+            current_state=RunState.CLASSIFIED,
+            index=1,
+        )
+        == RunState.REPORTED
+    )
+    with pytest.raises(RunStateError, match='report 状态转换'):
+        RunStore._validate_event_transition(
+            {**event, 'from_state': 'PATHS_CHECKED'},
+            current_state=RunState.PATHS_CHECKED,
             index=1,
         )
 

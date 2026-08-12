@@ -63,12 +63,13 @@ clone: 浅 clone，工作树干净
 最新正式运行：
 
 ```text
-run_id: load-gpu-float-20260811T101827Z-b0017764
-state: CLASSIFIED
+run_id: load-gpu-float-20260812T023132Z-f9687d6c
+state: REPORTED
 integrity: verified
-tool_version: 0.1.18
-revision_of: load-gpu-float-20260811T095320Z-3dfc7acc
-classification evidence: 7dc8dfd074e209b80ae54fdd2af3a03ea3cd1b25d51937718012ee362e0295aa
+tool_version: 0.1.19
+revision_of: load-gpu-float-20260811T101827Z-b0017764
+classification evidence: 6adf1f8dd765a9cc995f62b347af498c48d07287dc1bad9fad1595bbb73b4f02
+report evidence: d2a530b7b826a5261202e1c9387766544121cefad3a840c588bf128f5a3b7980
 result: BUG
 paths: 3 CLEAN_REJECT + 4 BUG
 findings: 4
@@ -150,8 +151,8 @@ classification evidence: 45dda3f6566b18542006b7a2881cb1073803e5b77f5bd5be8749957
 - 分析专用 CUDA 12.8 头文件校验通过。
 - 当前镜像原本缺少 profile 指定的 `/usr/bin/clang++-20`；已从 Ubuntu 仓库安装 Clang 20.1.2 及其运行库。安装未改动 NVIDIA/CUDA 包，CUDA 软链接仍为 13.2，驱动仍为 580.126.09。
 - 已增加 `scripts/bootstrap-analysis-environment.sh`，固定安装 Clang、`protoc` 和项目 `.venv`，并在安装前后保护 CUDA 与驱动状态。
-- 分析器 190 项测试通过，Ruff、格式和 Python 语法检查通过。
-- Skill、Plugin、20 个 JSON Schema、真实运行记录和分类清单校验通过。
+- 分析器 194 项测试通过，Ruff、格式和 Python 语法检查通过。
+- Skill、Plugin、22 个 JSON Schema、真实运行记录、分类和报告清单校验通过。
 - 真实 `target-check` 返回 `ready`，稳定编号为
   `load/GPU/ALL_LAYOUT/float/paddle/phi/kernels/gpu/load_kernel.cu:17`。
 - 真实 `run-source-read` 返回 `ok`，记录 1107 个 AST 节点和 15 行 Clang 诊断；重复执行得到相同证据编号。
@@ -173,16 +174,15 @@ classification evidence: 45dda3f6566b18542006b7a2881cb1073803e5b77f5bd5be8749957
 
 ## 6. 后续工作
 
-1. 从分类资料生成同源的 `report.json` 和通俗 `report.md`。
-2. 校验报告中的 commit、目标、路径、发现和证据编号一致。
-3. 为 4 项发现补充更具体的 Paddle 源码行号和修复建议，但不能修改固定 Paddle clone。
-4. 增加真实运行恢复、明确发现和报告生成的端到端测试。
+1. 为 4 项发现补充更具体的源码位置和修复建议，但不能修改固定 Paddle clone。
+2. 增加报告层的端到端恢复和损坏检测测试。
+3. 审核当前 `LoadKernel` 报告后，再决定是否进入第二个 Kernel。
 
 ### 开发锚点
 
 - 当前开发对象是 PaddlePhiAnalyzer 的通用工具、状态机和证据格式，不是修改或专项研究 Paddle PHI 实现。
 - `load-gpu-float` 是唯一验收目标；`DeserializeFromStream`、`DenseTensor::dtype` 和 `CastKernel` 都只是该目标调用图中的依赖节点。
-- 正式运行已到达 `CLASSIFIED`。整体结果是 `BUG`；3 条路径提前拒绝，另外 4 条路径确认会到达缺少检查的位置。
+- 正式运行已到达 `REPORTED`。整体结果是 `BUG`；3 条路径提前拒绝，另外 4 条路径确认会到达缺少检查的位置。
 - `run-model-call-source-read` 一次只接受一个 `follow` 候选，保存查找路径、原文件哈希、源码片段和缺口。`read` 和 `resize` 被记录为外部边界；`Convert`、`TensorFromStream`、`CastCUDAKernel`、`Copy` 保存了受限定义，`IsSharedWith` 只保存到声明。
 - 下一项应从分类资料生成同源的 `report.json` 和通俗 `report.md`，再校验其中的 commit、目标、源码位置和证据编号；不能跟进模型中新列出的调用，也不能默认递归展开。
 - `CastKernel` 被保留是因为它是 `LoadKernel` 的直接条件调用，并以同一个 `out` 读写转换结果，可用于验收后端定位和对象关系提取。`CastCUDAKernel` 已由新工具生成候选、选择跟进并固定源码；函数模型也已尝试建立，但固定解析失败，当前保留 2 个明确缺口，不能手工补成已完成结论。
@@ -207,7 +207,7 @@ classification evidence: 45dda3f6566b18542006b7a2881cb1073803e5b77f5bd5be8749957
 
 ### 阶段 E：规则与统一报告
 
-统一边界资料、边界条件、7 条主要路径和正式分类已经生成并绑定全部上游证据。当前整体结果为 `BUG`，包含 3 条提前拒绝路径、4 条问题路径、4 项确定发现和 0 项资料缺口。阶段 E 下一步生成同源的 `report.json` 和 `report.md`，并验证所有结论引用同一 commit、目标和运行的证据。
+统一边界资料、7 条主要路径、正式分类和双格式报告已经生成并绑定全部上游证据。当前整体结果为 `BUG`，包含 3 条提前拒绝路径、4 条问题路径、4 项确定发现和 0 项资料缺口。`report.json` 面向工具，`report.md` 面向人工阅读；两者由同一分类资料生成并校验哈希。
 
 ### 阶段 F：外部 Agent 接入稳定化
 

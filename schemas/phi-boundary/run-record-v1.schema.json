@@ -40,7 +40,8 @@
         "IR_READY",
         "BOUNDARY_CONDITIONS_READY",
         "PATHS_CHECKED",
-        "CLASSIFIED"
+        "CLASSIFIED",
+        "REPORTED"
       ]
     },
     "source_lock": {

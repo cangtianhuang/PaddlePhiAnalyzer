@@ -35,7 +35,7 @@ plugins/paddle-phi-analyzer/scripts/phi-tool run-list --project-root .
 
 `run-status` 返回 `integrity=verified` 才表示配置、证据和事件链一致。出现完整性错误时不能创建新运行绕过，也不能自行修补运行目录。
 
-当前实现中，新运行先执行 `run-target-check`，随后严格按 `next_allowed_tools` 推进。依赖和内部调用都一次处理一个候选；本目标当前选择 4 个直接依赖和 6 个关键内部调用。`run-boundary-condition-build` 会恢复参数对应，并区分“资料仍缺失”和“源码明确缺少检查”；`run-path-check` 列出 7 条主要路径；`run-classify` 可以产生 `BUG`、`UNKNOWN` 或 `CLEAN_REJECT`。到达 `CLASSIFIED` 后必须停止，统一报告工具仍未开放，不能使用旧 `parse` 命令冒充正式报告。
+当前实现中，新运行先执行 `run-target-check`，随后严格按 `next_allowed_tools` 推进。依赖和内部调用都一次处理一个候选；本目标当前选择 4 个直接依赖和 6 个关键内部调用。`run-boundary-condition-build` 会恢复参数对应，并区分“资料仍缺失”和“源码明确缺少检查”；`run-path-check` 列出 7 条主要路径；`run-classify` 生成正式分类。到达 `CLASSIFIED` 后执行 `run-report-build`，生成同源的 `report.json` 和 `report.md`。到达 `REPORTED` 后停止，不能手写报告或使用旧 `parse` 命令冒充正式结果。
 
 ## 硬性边界
 
