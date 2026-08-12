@@ -113,6 +113,9 @@ Paddle: develop@7b50774466bd4325e3e3bb77484c28fa898902ed
 - [ ] 验证 Plugin 在干净环境中可以发现工具并恢复既有运行。
 - [ ] 接口稳定后再评估是否增加 MCP 适配层。
 
+详细的双 Agent 验收计划、Codex 启动方式和执行/审查边界见：
+`docs/superpowers/plans/2026-08-12-agent-framework-acceptance.md`。
+
 完成条件：任意外部 Agent 可以通过仓库说明或 Skill 完成 `LoadKernel` 工作流，输出与直接调用确定性工具一致。
 
 ## 9. 暂不开展

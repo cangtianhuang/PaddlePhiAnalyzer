@@ -211,6 +211,8 @@ classification evidence: 45dda3f6566b18542006b7a2881cb1073803e5b77f5bd5be8749957
 
 ### 阶段 F：外部 Agent 接入稳定化
 
-根据真实闭环修订仓库说明和 Skill，稳定 Plugin 包装并完成安装验证。接口稳定后再评估 MCP 适配，不维护重复分析逻辑。
+框架接口、Skill、Plugin、状态机、证据链和双格式报告已经完成。当前只编写了外部 Agent 验收计划，尚未启动执行 Agent 或审查 Agent，也没有创建新的正式 Kernel 运行。
+
+计划文件：`docs/superpowers/plans/2026-08-12-agent-framework-acceptance.md`。
 
 `LoadKernel` 完成前不启动其他 Kernel。

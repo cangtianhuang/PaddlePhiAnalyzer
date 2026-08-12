@@ -2,6 +2,9 @@
 
 PaddlePhiAnalyzer 是一套供外部 Agent 调用的只读 PHI 分析工具。项目不创建或运行 Agent；外部 Agent 负责理解一个 Kernel、选择必要依赖和解释报告，确定性工具负责版本校验、源码读取、路径计算、规则执行和证据保存。
 
+当前停留在框架建设和外部 Agent 验收阶段。验收计划见
+[外部 Agent 框架验收计划](docs/superpowers/plans/2026-08-12-agent-framework-acceptance.md)。验收期间不启动新的 Kernel 分析。
+
 一次工作只分析固定 Paddle commit 中的一个 Kernel，当前目标是：
 
 ```text
