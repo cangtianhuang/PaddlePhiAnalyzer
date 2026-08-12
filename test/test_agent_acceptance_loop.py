@@ -94,3 +94,21 @@ def test_loop_does_not_start_reviewer_after_executor_failure(tmp_path):
     payload = json.loads(summaries[0].read_text())
     assert payload['result'] == 'FAIL'
     assert payload['reviewer']['exit_code'] == 125
+
+
+def test_default_commands_use_ducx_username_and_yolo(monkeypatch):
+    monkeypatch.delenv('PADDLE_PHI_EXECUTOR_CMD', raising=False)
+    monkeypatch.delenv('PADDLE_PHI_REVIEWER_CMD', raising=False)
+
+    assert _MODULE._command(None, 'PADDLE_PHI_EXECUTOR_CMD') == [
+        'ducx',
+        '--username',
+        'lihaoyang08',
+        '--yolo',
+    ]
+    assert _MODULE._command(None, 'PADDLE_PHI_REVIEWER_CMD') == [
+        'ducx',
+        '--username',
+        'lihaoyang08',
+        '--yolo',
+    ]

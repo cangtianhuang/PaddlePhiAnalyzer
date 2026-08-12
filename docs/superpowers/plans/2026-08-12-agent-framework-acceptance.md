@@ -134,7 +134,13 @@ cd /root/paddlejob/share-storage/gpfs/system-public/lihaoyang08/PaddlePhiAnalyze
 scripts/run-agent-acceptance-loop.sh --scenario report-replay
 ```
 
-脚本默认按 `ducx exec <任务说明>` 启动两个 Agent。只有执行 Agent 正常退出并写出 `executor-log.md` 后，才会启动审查 Agent。最后在 `.workspace/agent-acceptance/<timestamp-id>/` 生成 `leader-summary.json` 和 `leader-summary.md`。主 Codex 会话读取 summary、`executor-log.md` 和 `review-log.md` 后向用户汇报。
+脚本默认按 `ducx --username lihaoyang08 --yolo <任务说明>` 启动两个 Agent。只有执行 Agent 正常退出并写出 `executor-log.md` 后，才会启动审查 Agent。最后在 `.workspace/agent-acceptance/<timestamp-id>/` 生成 `leader-summary.json` 和 `leader-summary.md`。主 Codex 会话读取 summary、`executor-log.md` 和 `review-log.md` 后向用户汇报。
+
+当前镜像尚未安装 `ducx`，因此该默认命令只能在提供 ducX 的会话环境中实际启动。也可以用 `PADDLE_PHI_EXECUTOR_CMD` 和 `PADDLE_PHI_REVIEWER_CMD` 注入等价的可执行命令进行本地测试。
+
+在一个已经启动的 ducX/Codex 会话中，可以直接执行上面的脚本。脚本会尝试再启动两个独立的 ducX 子进程；这是否被允许取决于 ducX 是否支持嵌套会话、是否需要交互终端以及会话资源限制。若 ducX 禁止嵌套，脚本会记录子进程失败并输出 `FAIL` 摘要，不会把当前主会话冒充成执行或审查 Agent。
+
+这个脚本是轻量协调器，不负责分析 Kernel。它只启动两个外部 Agent、等待前一个完成、检查退出码和日志，并生成编排摘要；具体工具选择、证据核对和结论仍由 Agent 完成。这样可以保留“启动一次后自动执行和审查”的便利，同时避免把项目变成内部 Agent。
 
 可以用 `PADDLE_PHI_EXECUTOR_CMD` 和 `PADDLE_PHI_REVIEWER_CMD` 覆盖命令。脚本会把任务说明作为最后一个参数传入，并设置 `PADDLE_PHI_ACCEPTANCE_DIR`。执行失败、日志缺失或审查失败都会让 summary 为 `FAIL`，不会创建正式 Kernel 运行。
 

@@ -21,8 +21,8 @@ from pathlib import Path
 
 def _command(value: str | None, env_name: str) -> list[str]:
     defaults = {
-        'PADDLE_PHI_EXECUTOR_CMD': 'ducx exec',
-        'PADDLE_PHI_REVIEWER_CMD': 'ducx exec',
+        'PADDLE_PHI_EXECUTOR_CMD': 'ducx --username lihaoyang08 --yolo',
+        'PADDLE_PHI_REVIEWER_CMD': 'ducx --username lihaoyang08 --yolo',
     }
     raw = value or os.environ.get(env_name) or defaults[env_name]
     command = shlex.split(raw)
