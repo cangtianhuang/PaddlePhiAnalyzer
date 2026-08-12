@@ -220,3 +220,28 @@ classification evidence: 45dda3f6566b18542006b7a2881cb1073803e5b77f5bd5be8749957
 当前测试总数：197 项。
 
 `LoadKernel` 完成前不启动其他 Kernel。
+
+## 8. 调整后的开发阶段
+
+### 阶段 G：统一 Agent 入口收敛（当前阶段）
+
+根目录统一入口 `./paddle-phi-agent.sh` 已实现。它只负责准备工作目录和任务材料、检查前置条件、汇总两个子 Agent 的结构化结果；它不会启动 Agent，也不会自行分析 Kernel 或修改正式运行。
+
+当前入口命令为：
+
+```bash
+./paddle-phi-agent.sh check
+./paddle-phi-agent.sh prepare --mode kernel --target configs/analysis-target.json
+./paddle-phi-agent.sh finalize --run-dir <run-dir> \
+  --executor-exit-code <code> --reviewer-exit-code <code>
+```
+
+三方职责固定如下：
+
+- 主 Agent 读取任务材料，先创建 Executor，确认 Executor 的日志和结果后，再创建 Reviewer；最后结合工具输出、两份日志和 `leader-summary` 编写通俗、可追溯的最终说明。
+- Executor 负责调用 `phi-tool run-*` 并分析指定 Kernel 或文件。Kernel 模式必须从 `run-list` 开始并遵守 `next_allowed_tools`；File 模式只能检查 manifest 指定的文件或临时 fixture。它必须记录命令、退出码、`run_id`、`evidence_id`、缺口和结论。
+- Reviewer 独立复核 Executor 的操作、状态转换、证据归属、报告一致性和结论依据，同时检查测试框架、工具接口、文档及 Executor 是否存在需要修复的问题。
+
+当前流程采用严格失败策略：缺少必需环境、工具返回错误、状态或完整性校验失败时立即停止，不重试、不创建替代运行、不修复正式运行目录，也不把资料缺失当作通过。子 Agent 由主 Agent 创建；`ducX` 或任何其他内置 Agent 启动命令不是当前流程的一部分。
+
+阶段 F 中关于旧验收循环的记录（包括曾经检查 `ducX` 不在 `PATH`、任务生成和摘要校验等事实）仅用于保留历史演进，不再作为当前操作说明。旧的 `scripts/run-agent-acceptance-loop.sh/.py` 仍暂时保留，计划在阶段 4 删除；删除前需迁移其必要测试并确认没有正式消费者。`phi-tool run-*`、状态机、证据链、报告 schema 和底层解析实现继续作为正式核心能力保留。

@@ -2,7 +2,7 @@
 
 ## 项目用途
 
-本仓库是一套确定性的 PHI 分析工具，一次只分析一个固定 Paddle 版本中的一个 Kernel。外部 Agent 负责选择相关依赖和解释证据；仓库工具负责版本检查、状态变化、路径计算、分类和报告数据。
+本仓库是一套确定性的 PHI 分析工具，一次只分析一个固定 Paddle 版本中的一个 Kernel。主 Agent 通过根目录统一入口编排 Executor 和 Reviewer；Executor 负责调用工具并分析 Kernel 或文件，Reviewer 负责独立复核；仓库工具负责版本检查、状态变化、路径计算、分类和报告数据。
 
 当前目标：
 
@@ -15,7 +15,20 @@ load / GPU / ALL_LAYOUT / float / phi::LoadKernel
 
 当前工作停留在框架建设和外部 Agent 验收阶段。除非用户明确解除此限制，否则不得创建新的正式 Kernel 分析运行，不得读取新的 Kernel 源码或解释已有 Kernel 风险。验收流程见 `docs/superpowers/plans/2026-08-12-agent-framework-acceptance.md`。
 
-自动验收入口是 `scripts/run-agent-acceptance-loop.sh`。它只准备子 Agent 任务并汇总结果，不启动 ducX。主 Agent 必须用 `ducx --username lihaoyang08 --yolo` 明确创建执行子 Agent，完成后再明确创建审查子 Agent；leader 只根据 summary 和两份日志汇报，不手工改写 Agent 结论。
+## 统一 Agent 入口
+
+Agent 编排的唯一入口是仓库根目录的 `./paddle-phi-agent.sh`。入口只负责环境检查、创建一次工作目录、生成 Executor/Reviewer 任务文件和汇总结果，不启动 Agent 进程，也不替 Agent 分析或修改证据。
+
+```bash
+./paddle-phi-agent.sh check
+./paddle-phi-agent.sh prepare --mode kernel --target configs/analysis-target.json
+./paddle-phi-agent.sh prepare --mode file --target <file>
+./paddle-phi-agent.sh finalize --run-dir <dir> --executor-exit-code <n> --reviewer-exit-code <n>
+```
+
+主 Agent 必须先创建并等待 Executor，再创建 Reviewer。Executor 严格按照 `next_allowed_tools` 调用 `phi-tool run-*`，分析指定 Kernel 或文件并保存日志；Reviewer 独立复核工具结果、证据、Executor 行为以及测试框架问题。两者完成后，主 Agent 读取工具 JSON、两份日志和汇总文件，出具简单易懂且有证据引用的最终报告。
+
+入口和子 Agent 采用严格失败策略：缺少依赖、工具错误、状态错误或完整性错误都立即停止，不自动重试、不创建新运行绕过，也不手工修补运行目录。
 
 ## 开始工作
 

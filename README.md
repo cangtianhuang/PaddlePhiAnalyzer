@@ -1,11 +1,11 @@
 # PaddlePhiAnalyzer
 
-PaddlePhiAnalyzer 是一套供外部 Agent 调用的只读 PHI 分析工具。项目不创建或运行 Agent；外部 Agent 负责理解一个 Kernel、选择必要依赖和解释报告，确定性工具负责版本校验、源码读取、路径计算、规则执行和证据保存。
+PaddlePhiAnalyzer 是一套供 Agent 使用的只读 PHI 分析工具。根目录的 `./paddle-phi-agent.sh` 是唯一 Agent 编排入口：主 Agent 创建 Executor 和 Reviewer，确定性工具负责版本校验、源码读取、路径计算、规则执行和证据保存。
 
 当前停留在框架建设和外部 Agent 验收阶段。验收计划见
 [外部 Agent 框架验收计划](docs/superpowers/plans/2026-08-12-agent-framework-acceptance.md)。验收期间不启动新的 Kernel 分析。
 
-验收计划包含主 Agent 协调流程：脚本准备执行/审查任务，主 Agent 使用 `ducx --username lihaoyang08 --yolo` 明确创建两个子 Agent，完成后脚本生成 leader summary。项目不再尝试从脚本内部启动 ducX。
+当前工作流由主 Agent 明确创建两个子 Agent：Executor 先执行，Reviewer 后审查，最后由主 Agent 汇总为最终报告。入口只准备任务和输出，不启动 Agent 进程。
 
 一次工作只分析固定 Paddle commit 中的一个 Kernel，当前目标是：
 
@@ -18,14 +18,19 @@ load / GPU / ALL_LAYOUT / float / phi::LoadKernel
 ## 架构原则
 
 ```text
-外部 Agent 读取 AGENTS.md 或项目 Skill
-  -> 按工具返回状态编排和解释
-  -> 确定性工具执行检查
+主 Agent
+  -> ./paddle-phi-agent.sh check/prepare
+  -> Executor 调用 phi-tool，分析 Kernel 或文件
+  -> 确定性工具执行检查并保存状态/证据
+  -> Reviewer 独立复核证据、结论、工具和测试框架
+  -> 主 Agent 汇总输出最终报告
   -> 运行目录保存状态和证据
   -> 报告工具生成机器报告和通俗报告
 ```
 
 外部 Agent 不能凭源码阅读直接给出“发现问题”或“当前规则内通过”，也不能跳过版本和状态门禁。进入仓库后的第一入口是 `AGENTS.md`；支持 Plugin 的环境可以加载 `plugins/paddle-phi-analyzer/`。完整架构见[面向 Agent 的工具集设计](docs/superpowers/specs/2026-08-04-agent-oriented-phi-analysis-toolkit-design.md)。
+
+统一入口支持两种模式：`--mode kernel` 用于按状态机分析一个固定 Kernel；`--mode file` 用于检查指定文件、配置、报告或测试行为。任何缺少依赖、工具错误、状态错误或完整性错误都立即停止，不自动重试或创建新运行绕过。
 
 ## 核心流程
 

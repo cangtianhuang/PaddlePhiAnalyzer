@@ -1,5 +1,13 @@
 # Agent 工具接口
 
+## Agent 编排约束
+
+根目录 `./paddle-phi-agent.sh` 是唯一 Agent 编排入口。它提供 `check`、`prepare` 和 `finalize`，只生成工作目录、Executor/Reviewer 任务文件和汇总输出；它不启动 Agent，也不解释 Kernel 结论。主 Agent 必须先创建 Executor，再创建 Reviewer，最后依据工具 JSON、证据和两份日志出具最终报告。
+
+入口支持 `kernel` 和 `file` 两种模式。`kernel` 模式严格推进本文件定义的 `run-*` 状态机；`file` 模式检查指定文件、配置、报告或测试行为。两种模式都要求记录命令、返回码、状态和相关证据编号。
+
+缺少必需依赖、工具返回错误、状态不允许或完整性校验失败时，Agent 必须立即停止并保留错误输出。不得自动重试、创建新运行掩盖问题、修改运行目录或用其他命令替代正式工具。
+
 ## 调用方式
 
 在仓库根目录执行：
@@ -105,7 +113,7 @@ plugins/paddle-phi-analyzer/scripts/phi-tool run-status \
 
 `data.integrity=verified` 表示当前配置哈希、目标和 commit、证据内容编号、证据归属、事件顺序及最终状态一致。`evidence_count` 和 `event_count` 应相同。任何一项不一致都会返回错误，不得绕过或自动修补。
 
-运行工具返回错误时，`next_allowed_tools` 只引导回 `run-list`，由外部 Agent 重新发现真实状态。
+运行工具返回错误时，当前工作流立即停止；`run-list` 仅可由主 Agent 或 Reviewer 在后续调查中显式调用，用于重新确认真实状态，不能据此继续原流程或绕过错误。
 
 ### 修订已有运行
 
@@ -373,6 +381,6 @@ CREATED -> TARGET_VERIFIED -> BUILD_READY -> SOURCE_READY
 
 到达 `CLASSIFIED` 后只允许调用 `run-report-build`，进入 `REPORTED` 后停止；旧说明中的“报告尚未开放”不再适用。
 
-## 旧命令
+## 历史命令（不属于当前 Agent 工作流）
 
-`inventory`、`target-check` 和 `parse` 早于运行状态接口，目前只用于开发和局部调试。它们的输出不是正式运行证据，外部 Agent 不能用它们绕过缺失的运行工具。
+`inventory`、`target-check` 和 `parse` 是早于运行状态接口的历史开发命令。它们的输出不是正式运行证据，当前 Agent 不得调用或用它们绕过 `run-*` 状态机。底层解析实现只有在被正式 `run-*` 工具使用时才保留。

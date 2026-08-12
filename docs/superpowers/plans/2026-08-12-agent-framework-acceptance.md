@@ -1,4 +1,4 @@
-# 外部 Agent 框架验收计划
+# 外部 Agent 框架验收计划（历史记录）
 
 **更新时间：** 2026-08-12
 
@@ -123,26 +123,28 @@ integrity: verified
 - 不把“没有发现问题”误写成“工具证明安全”；
 - 不新增或修改 Kernel 分析证据。
 
-## 6. Codex 启动方式
+## 6. Agent 启动方式
 
-### 主 Agent 协调（唯一支持方式）
+### 当前唯一支持方式
 
-仓库提供任务准备和结果汇总脚本。它不启动 ducX 子进程，主 Agent 必须明确创建两个子 Agent：
+本计划记录的历史验收已经迁移到根目录统一入口。当前主 Agent 使用：
 
 ```bash
-cd /root/paddlejob/share-storage/gpfs/system-public/lihaoyang08/PaddlePhiAnalyzer
-scripts/run-agent-acceptance-loop.sh prepare --scenario report-replay
+./paddle-phi-agent.sh check
+./paddle-phi-agent.sh prepare --mode kernel --target configs/analysis-target.json
+./paddle-phi-agent.sh prepare --mode file --target <file>
+./paddle-phi-agent.sh finalize --run-dir <run_dir> \
+  --executor-exit-code <执行返回码> \
+  --reviewer-exit-code <审查返回码>
 ```
 
-脚本输出 `run_dir`、`executor/prompt.txt` 和 `reviewer/prompt.txt`。主 Agent 使用 `ducx --username lihaoyang08 --yolo` 明确创建执行子 Agent；确认执行日志存在后，再明确创建审查子 Agent。
+`prepare` 只生成工作目录和两个任务文件；主 Agent 先创建 Executor，确认 `executor-log.md` 完成后再创建 Reviewer。Reviewer 只能根据 Executor 日志、工具 JSON 和仓库文件独立复核。`finalize` 只校验两个结果并生成汇总，最终报告由主 Agent 编写。
 
-当前镜像尚未安装 `ducx`，所以只能在提供 ducX 子 Agent 能力的主会话中执行上述步骤。
+入口不启动任何内置 Agent 命令，也不自动重试、创建新运行或修补运行目录。`kernel` 模式遵循本计划定义的状态机边界，`file` 模式用于检查指定文件、配置、报告或测试框架。
 
-主 Agent 在两个子 Agent 都结束后执行 `scripts/run-agent-acceptance-loop.sh finalize --run-dir <run_dir> --executor-exit-code <执行返回码> --reviewer-exit-code <审查返回码>` 生成汇总。
+### 历史迁移说明
 
-这个脚本只负责创建任务文件、检查两个子 Agent 的结果和生成摘要，不负责分析 Kernel。
-
-不再支持脚本内部启动 Agent，也不再提供命令覆盖变量。
+早期验收曾使用 `scripts/run-agent-acceptance-loop.sh` 准备和汇总任务，并依赖外部 Agent 启动命令。这些名称和命令仅用于解释已有验收日志，不属于当前操作方式；新的实现和文档只使用 `./paddle-phi-agent.sh`。
 
 ### 子 Agent 任务说明
 
