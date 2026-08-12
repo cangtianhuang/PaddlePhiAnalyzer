@@ -125,6 +125,19 @@ integrity: verified
 
 ## 6. Codex 启动方式
 
+### 自动循环（推荐）
+
+仓库提供协调脚本，自动完成“执行 Agent -> 审查 Agent -> leader 汇总”：
+
+```bash
+cd /root/paddlejob/share-storage/gpfs/system-public/lihaoyang08/PaddlePhiAnalyzer
+scripts/run-agent-acceptance-loop.sh --scenario report-replay
+```
+
+脚本默认按 `ducx exec <任务说明>` 启动两个 Agent。只有执行 Agent 正常退出并写出 `executor-log.md` 后，才会启动审查 Agent。最后在 `.workspace/agent-acceptance/<timestamp-id>/` 生成 `leader-summary.json` 和 `leader-summary.md`。主 Codex 会话读取 summary、`executor-log.md` 和 `review-log.md` 后向用户汇报。
+
+可以用 `PADDLE_PHI_EXECUTOR_CMD` 和 `PADDLE_PHI_REVIEWER_CMD` 覆盖命令。脚本会把任务说明作为最后一个参数传入，并设置 `PADDLE_PHI_ACCEPTANCE_DIR`。执行失败、日志缺失或审查失败都会让 summary 为 `FAIL`，不会创建正式 Kernel 运行。
+
 推荐使用两个独立 Codex 会话，共享同一个工作区但使用不同任务身份。
 
 ### 方式一：两个独立会话

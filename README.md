@@ -5,6 +5,8 @@ PaddlePhiAnalyzer 是一套供外部 Agent 调用的只读 PHI 分析工具。�
 当前停留在框架建设和外部 Agent 验收阶段。验收计划见
 [外部 Agent 框架验收计划](docs/superpowers/plans/2026-08-12-agent-framework-acceptance.md)。验收期间不启动新的 Kernel 分析。
 
+验收计划包含自动循环脚本：按顺序启动执行 Agent、审查 Agent，并生成 leader summary。默认 Agent 命令是 `ducx exec`；主 Codex 会话读取 summary 和两份日志后向用户汇报。
+
 一次工作只分析固定 Paddle commit 中的一个 Kernel，当前目标是：
 
 ```text

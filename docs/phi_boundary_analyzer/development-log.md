@@ -211,8 +211,12 @@ classification evidence: 45dda3f6566b18542006b7a2881cb1073803e5b77f5bd5be8749957
 
 ### 阶段 F：外部 Agent 接入稳定化
 
-框架接口、Skill、Plugin、状态机、证据链和双格式报告已经完成。当前只编写了外部 Agent 验收计划，尚未启动执行 Agent 或审查 Agent，也没有创建新的正式 Kernel 运行。
+框架接口、Skill、Plugin、状态机、证据链、双格式报告和自动验收循环已经完成。当前尚未启动真实执行 Agent 或审查 Agent，也没有创建新的正式 Kernel 运行。
 
 计划文件：`docs/superpowers/plans/2026-08-12-agent-framework-acceptance.md`。
+
+已增加自动循环入口 `scripts/run-agent-acceptance-loop.sh`。当前镜像没有 `ducx` 可执行文件，因此尚未进行真实 Agent 启动；协调顺序、失败停止和日志要求已用假 Agent 测试覆盖。
+
+当前测试总数：196 项。
 
 `LoadKernel` 完成前不启动其他 Kernel。
