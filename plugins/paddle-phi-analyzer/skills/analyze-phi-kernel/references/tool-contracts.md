@@ -170,7 +170,7 @@ plugins/paddle-phi-analyzer/scripts/phi-tool run-source-read \
 
 该命令在 `BUILD_READY` 之后的已开放状态运行。它使用构建资料中的规范化 Clang 命令，读取目标入口的结构化 AST；同时保存解析记录、Clang 诊断和所有输入/产物哈希。它不生成目标文件、不链接、不运行 GPU。复查不会让已经到达的后续状态倒退。
 
-成功后进入 `SOURCE_READY`。旧 `parse` 命令仍不是正式运行工具，不能替代该命令。
+成功后进入 `SOURCE_READY`。源码读取只能通过该正式运行工具完成。
 
 ### 描述输入
 
@@ -383,4 +383,4 @@ CREATED -> TARGET_VERIFIED -> BUILD_READY -> SOURCE_READY
 
 ## 历史命令（不属于当前 Agent 工作流）
 
-`inventory`、`target-check` 和 `parse` 是早于运行状态接口的历史开发命令。它们的输出不是正式运行证据，当前 Agent 不得调用或用它们绕过 `run-*` 状态机。底层解析实现只有在被正式 `run-*` 工具使用时才保留。
+`inventory` 和 `target-check` 是早于运行状态接口的历史开发命令。它们的输出不是正式运行证据，当前 Agent 不得调用或用它们绕过 `run-*` 状态机。底层解析实现只有在被正式 `run-*` 工具使用时才保留；公开 `parse` 命令已删除。

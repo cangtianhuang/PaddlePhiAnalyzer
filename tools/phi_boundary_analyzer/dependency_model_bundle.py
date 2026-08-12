@@ -1129,12 +1129,7 @@ def load_dependency_model_bundle(
     record = _read_json(record_path, '依赖模型记录')
     record_run_id = record.get('run_id')
     if record_run_id != directory.parent.parent.name:
-        is_legacy_identity_bug = (
-            record_run_id == 'runs'
-            and directory.parent.name == 'dependency-models'
-        )
-        if not is_legacy_identity_bug:
-            raise DependencyModelBundleError('依赖模型记录的 run_id 不一致')
+        raise DependencyModelBundleError('依赖模型记录的 run_id 不一致')
     if record.get('target_id') != target.target_id:
         raise DependencyModelBundleError('依赖模型记录的 target_id 不一致')
     if record.get('paddle_commit') != paddle_commit:

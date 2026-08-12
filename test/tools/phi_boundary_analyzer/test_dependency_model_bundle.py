@@ -329,53 +329,6 @@ def test_dependency_model_rejects_modified_ast(tmp_path):
         )
 
 
-def test_dependency_model_appends_correction_for_legacy_run_identity(tmp_path):
-    project, paddle, run, target, source_bundle, build, profile = _context(
-        tmp_path
-    )
-    original = prepare_dependency_model_bundle(
-        project_root=project,
-        run_directory=run,
-        paddle_root=paddle,
-        target=target,
-        paddle_commit=COMMIT,
-        candidate_id=source_bundle.candidate_id,
-        source_bundle=source_bundle,
-        source_evidence_id=EVIDENCE_ID,
-        build_bundle=build,
-        profile=profile,
-    )
-    record_path = original.directory / 'dependency-model.json'
-    record = json.loads(record_path.read_text(encoding='utf-8'))
-    record['run_id'] = 'runs'
-    _write_json(record_path, record)
-    manifest_path = original.directory / 'dependency-model-manifest.json'
-    manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
-    manifest['record']['sha256'] = _sha256(record_path)
-    _write_json(manifest_path, manifest)
-
-    corrected = prepare_dependency_model_bundle(
-        project_root=project,
-        run_directory=run,
-        paddle_root=paddle,
-        target=target,
-        paddle_commit=COMMIT,
-        candidate_id=source_bundle.candidate_id,
-        source_bundle=source_bundle,
-        source_evidence_id=EVIDENCE_ID,
-        build_bundle=build,
-        profile=profile,
-    )
-    corrected_record = json.loads(
-        (corrected.directory / 'dependency-model.json').read_text(
-            encoding='utf-8'
-        )
-    )
-
-    assert corrected.directory.parent.name == 'dependency-model-corrections'
-    assert corrected_record['run_id'] == 'test-run'
-
-
 def _model_call_source(
     run: Path,
     dependency_source: DependencySourceBundle,

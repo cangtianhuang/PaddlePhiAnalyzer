@@ -215,7 +215,7 @@ classification evidence: 45dda3f6566b18542006b7a2881cb1073803e5b77f5bd5be8749957
 
 计划文件：`docs/superpowers/plans/2026-08-12-agent-framework-acceptance.md`。
 
-验收循环已改为主 Agent 协调模式：`scripts/run-agent-acceptance-loop.sh prepare` 只创建两个子 Agent 的任务说明和验收目录；主 Agent 必须显式启动执行子 Agent，确认其日志后再启动审查子 Agent；最后运行 `scripts/run-agent-acceptance-loop.sh finalize --run-dir <目录>` 生成摘要。脚本不再启动 ducX 子进程。当前镜像没有 `ducx` 可执行文件，因此未进行真实子 Agent 启动；任务生成、失败停止和摘要校验已用测试覆盖。
+早期验收循环曾由 `scripts/run-agent-acceptance-loop.sh` 创建任务目录并汇总子 Agent 结果；该入口已由根目录 `./paddle-phi-agent.sh` 取代。历史验收未启动 ducX 子进程，相关结果仅用于记录框架演进，不作为当前操作方式。
 
 当前测试总数：197 项。
 
@@ -244,4 +244,10 @@ classification evidence: 45dda3f6566b18542006b7a2881cb1073803e5b77f5bd5be8749957
 
 当前流程采用严格失败策略：缺少必需环境、工具返回错误、状态或完整性校验失败时立即停止，不重试、不创建替代运行、不修复正式运行目录，也不把资料缺失当作通过。子 Agent 由主 Agent 创建；`ducX` 或任何其他内置 Agent 启动命令不是当前流程的一部分。
 
-阶段 F 中关于旧验收循环的记录（包括曾经检查 `ducX` 不在 `PATH`、任务生成和摘要校验等事实）仅用于保留历史演进，不再作为当前操作说明。旧的 `scripts/run-agent-acceptance-loop.sh/.py` 仍暂时保留，计划在阶段 4 删除；删除前需迁移其必要测试并确认没有正式消费者。`phi-tool run-*`、状态机、证据链、报告 schema 和底层解析实现继续作为正式核心能力保留。
+阶段 F 中关于旧验收循环的记录（包括曾经检查 `ducX` 不在 `PATH`、任务生成和摘要校验等事实）仅用于保留历史演进，不再作为当前操作说明。旧的 `scripts/run-agent-acceptance-loop.sh/.py` 及其专用测试已删除；统一入口的行为由 `test/test_agent_workflow.py` 覆盖。`phi-tool run-*`、状态机、证据链、报告 schema 和底层解析实现继续作为正式核心能力保留。
+
+### 阶段 H：旧兼容层删除完成
+
+公开 `parse` CLI、仅服务它的 CLI 解析 helper 和专用测试已删除；`ClangAstFrontend.parse`、`parse-recipe`、source/dependency/model-call bundle 中的内部解析记录继续保留。历史 `run_id == 'runs'` 兼容旁路及其 correction 测试也已删除，损坏的运行身份现在直接失败。旧 Agent 验收脚本及专用测试已删除，根目录 `./paddle-phi-agent.sh` 是唯一编排入口。
+
+阶段 H 验证：`test/tools/phi_boundary_analyzer` 与 `test/test_agent_workflow.py` 共 201 项通过；ruff 检查、格式检查和 compileall 通过。未创建新的正式 Kernel 运行，未修改 Paddle checkout、固定配置、CUDA 或已有证据。

@@ -14,23 +14,11 @@
 
 import argparse
 import json
-import re
-import subprocess
 import sys
 from collections.abc import Sequence
 from pathlib import Path
-from time import monotonic
 
-from .clang_ast import AstParseError, ClangAstFrontend
-from .compile_db import (
-    CompileCommand,
-    load_compilation_database,
-    normalize_nvcc_command,
-    remap_compile_command,
-)
 from .inventory import scan_registration_file
-from .profile import load_header_profile
-from .recipe import ParseRecipeError, create_parse_recipe
 from .run_state import RunStateError, RunStore, tool_error_result
 from .workspace import (
     WorkspaceConfigError,
@@ -80,46 +68,6 @@ def build_parser() -> argparse.ArgumentParser:
         choices=('json',),
         default='json',
         help='输出格式',
-    )
-    parse_parser = subparsers.add_parser(
-        'parse',
-        help='重放一次 Clang 语义解析',
-        description='使用固定 Header 和编译记录重放一次 Clang 语义解析',
-    )
-    parse_parser.add_argument(
-        '--profile',
-        required=True,
-        type=Path,
-        help='Header profile 的 manifest 文件',
-    )
-    parse_parser.add_argument(
-        '--build-dir',
-        required=True,
-        type=Path,
-        help='只读复用的 Paddle build 目录',
-    )
-    parse_parser.add_argument(
-        '--source',
-        required=True,
-        type=Path,
-        help='当前 worktree 中待解析的源码',
-    )
-    parse_parser.add_argument(
-        '--entry',
-        required=True,
-        help='需要保留的函数名',
-    )
-    parse_parser.add_argument(
-        '--source-root',
-        required=True,
-        type=Path,
-        help='当前 worktree 根目录',
-    )
-    parse_parser.add_argument(
-        '--cache-dir',
-        required=True,
-        type=Path,
-        help='JSON AST 缓存目录',
     )
     target_parser = subparsers.add_parser(
         'target-check',
@@ -637,135 +585,6 @@ def _run_report_build(args: argparse.Namespace) -> int:
     return 0
 
 
-def _select_compile_command(
-    commands: dict[Path, CompileCommand],
-    *,
-    source: Path,
-    source_root: Path,
-) -> tuple[CompileCommand, Path]:
-    source = source.resolve()
-    source_root = source_root.resolve()
-    try:
-        relative_source = source.relative_to(source_root)
-    except ValueError as error:
-        raise ValueError(f'源码不在 --source-root 下：{source}') from error
-    matches = [
-        command
-        for command in commands.values()
-        if command.source.parts[-len(relative_source.parts) :]
-        == relative_source.parts
-    ]
-    if not matches:
-        raise ValueError(f'编译数据库中找不到源码：{relative_source}')
-    if len(matches) != 1:
-        raise ValueError(f'编译数据库中存在多个同路径源码：{relative_source}')
-    command = matches[0]
-    original_root = command.source.parents[len(relative_source.parts) - 1]
-    return command, original_root
-
-
-def _git_commit(source_root: Path) -> str:
-    result = subprocess.run(
-        ['git', '-C', str(source_root), 'rev-parse', 'HEAD'],
-        check=False,
-        capture_output=True,
-        text=True,
-    )
-    if result.returncode != 0:
-        return 'unversioned'
-    return result.stdout.strip()
-
-
-def _build_commit(build_dir: Path) -> str | None:
-    values = []
-    sidecar = build_dir / '.phi-boundary-build-commit'
-    if sidecar.is_file():
-        value = sidecar.read_text(encoding='utf-8').strip()
-        if value:
-            values.append(value)
-
-    pattern = re.compile(
-        r'^GIT COMMIT ID:\s*([0-9a-fA-F]{40})\s*$', re.MULTILINE
-    )
-    for relative_path in (
-        'paddle_inference_install_dir/version.txt',
-        'paddle_inference_c_install_dir/version.txt',
-    ):
-        version_file = build_dir / relative_path
-        if not version_file.is_file():
-            continue
-        match = pattern.search(version_file.read_text(encoding='utf-8'))
-        if match is not None:
-            values.append(match.group(1).lower())
-
-    distinct_values = tuple(dict.fromkeys(values))
-    if len(distinct_values) > 1:
-        raise ValueError('build commit 证据不一致')
-    return distinct_values[0] if distinct_values else None
-
-
-def _run_parse(args: argparse.Namespace) -> int:
-    started = monotonic()
-    profile = load_header_profile(args.profile)
-    database = load_compilation_database(args.build_dir.resolve())
-    raw_command, original_source_root = _select_compile_command(
-        database.commands,
-        source=args.source,
-        source_root=args.source_root,
-    )
-    mapped_command = remap_compile_command(
-        raw_command,
-        original_source_root=original_source_root,
-        source_root=args.source_root,
-    )
-    normalized = normalize_nvcc_command(mapped_command, profile=profile)
-    frontend = ClangAstFrontend(
-        clang=profile.clang,
-        cache_dir=args.cache_dir,
-    )
-    recipe = create_parse_recipe(
-        raw_command=raw_command,
-        normalized_command=normalized,
-        profile=profile,
-        clang_version=frontend.clang_version,
-        build_dir=args.build_dir,
-        compdb_fingerprint=database.fingerprint,
-        compdb_origin=database.origin,
-        entry=args.entry,
-        original_source_root=original_source_root,
-        source_root=args.source_root,
-        source_commit=_git_commit(args.source_root),
-        build_commit=_build_commit(args.build_dir),
-        environment=frontend.environment,
-    )
-    unit = frontend.parse(
-        normalized,
-        filter_name=args.entry,
-        recipe=recipe,
-    )
-    entry = unit.require_function(args.entry)
-    payload = {
-        'recipe': recipe.to_dict(),
-        'parse': {
-            'source': str(unit.source),
-            'entry': args.entry,
-            'entry_type': entry.type_name,
-            'ast_nodes': len(unit.root.walk()),
-            'from_cache': unit.from_cache,
-            'elapsed_seconds': round(monotonic() - started, 6),
-        },
-        'diagnostics': [
-            {
-                'argument': diagnostic.argument,
-                'reason': diagnostic.reason,
-            }
-            for diagnostic in normalized.diagnostics
-        ],
-    }
-    print(json.dumps(payload, ensure_ascii=False, indent=2))
-    return 0
-
-
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -781,8 +600,6 @@ def main(argv: Sequence[str] | None = None) -> int:
                 layout=args.layout,
                 dtype=args.dtype,
             )
-        if args.command == 'parse':
-            return _run_parse(args)
         if args.command == 'target-check':
             return _run_target_check(args)
         if args.command == 'run-create':
@@ -828,8 +645,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == 'run-report-build':
             return _run_report_build(args)
     except (
-        AstParseError,
-        ParseRecipeError,
         ValueError,
         RunStateError,
         WorkspaceConfigError,
