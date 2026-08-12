@@ -125,82 +125,28 @@ integrity: verified
 
 ## 6. Codex 启动方式
 
-### 自动循环（推荐）
+### 主 Agent 协调（唯一支持方式）
 
-仓库提供协调脚本，自动完成“执行 Agent -> 审查 Agent -> leader 汇总”：
-
-```bash
-cd /root/paddlejob/share-storage/gpfs/system-public/lihaoyang08/PaddlePhiAnalyzer
-scripts/run-agent-acceptance-loop.sh --scenario report-replay
-```
-
-脚本默认按 `ducx --username lihaoyang08 --yolo <任务说明>` 启动两个 Agent。只有执行 Agent 正常退出并写出 `executor-log.md` 后，才会启动审查 Agent。最后在 `.workspace/agent-acceptance/<timestamp-id>/` 生成 `leader-summary.json` 和 `leader-summary.md`。主 Codex 会话读取 summary、`executor-log.md` 和 `review-log.md` 后向用户汇报。
-
-当前镜像尚未安装 `ducx`，因此该默认命令只能在提供 ducX 的会话环境中实际启动。也可以用 `PADDLE_PHI_EXECUTOR_CMD` 和 `PADDLE_PHI_REVIEWER_CMD` 注入等价的可执行命令进行本地测试。
-
-在一个已经启动的 ducX/Codex 会话中，可以直接执行上面的脚本。脚本会尝试再启动两个独立的 ducX 子进程；这是否被允许取决于 ducX 是否支持嵌套会话、是否需要交互终端以及会话资源限制。若 ducX 禁止嵌套，脚本会记录子进程失败并输出 `FAIL` 摘要，不会把当前主会话冒充成执行或审查 Agent。
-
-这个脚本是轻量协调器，不负责分析 Kernel。它只启动两个外部 Agent、等待前一个完成、检查退出码和日志，并生成编排摘要；具体工具选择、证据核对和结论仍由 Agent 完成。这样可以保留“启动一次后自动执行和审查”的便利，同时避免把项目变成内部 Agent。
-
-可以用 `PADDLE_PHI_EXECUTOR_CMD` 和 `PADDLE_PHI_REVIEWER_CMD` 覆盖命令。脚本会把任务说明作为最后一个参数传入，并设置 `PADDLE_PHI_ACCEPTANCE_DIR`。执行失败、日志缺失或审查失败都会让 summary 为 `FAIL`，不会创建正式 Kernel 运行。
-
-推荐使用两个独立 Codex 会话，共享同一个工作区但使用不同任务身份。
-
-### 方式一：两个独立会话
-
-在终端一启动执行 Agent：
+仓库提供任务准备和结果汇总脚本。它不启动 ducX 子进程，主 Agent 必须明确创建两个子 Agent：
 
 ```bash
 cd /root/paddlejob/share-storage/gpfs/system-public/lihaoyang08/PaddlePhiAnalyzer
-codex
+scripts/run-agent-acceptance-loop.sh prepare --scenario report-replay
 ```
 
-首条任务说明：
+脚本输出 `run_dir`、`executor/prompt.txt` 和 `reviewer/prompt.txt`。主 Agent 使用 `ducx --username lihaoyang08 --yolo` 明确创建执行子 Agent；确认执行日志存在后，再明确创建审查子 Agent。
 
-```text
-你是执行 Agent。请阅读 AGENTS.md 和
-docs/superpowers/plans/2026-08-12-agent-framework-acceptance.md，
-只执行其中的框架验收路线 A 或 B。不要创建新的正式 Kernel 运行，
-不要读取新的 Paddle Kernel 源码，不要修改项目代码。把过程写入
-临时验收目录的 executor-log.md，遇到工具错误立即停止并记录。
-```
+当前镜像尚未安装 `ducx`，所以只能在提供 ducX 子 Agent 能力的主会话中执行上述步骤。
 
-在终端二启动审查 Agent：
+主 Agent 在两个子 Agent 都结束后执行 `scripts/run-agent-acceptance-loop.sh finalize --run-dir <run_dir> --executor-exit-code <执行返回码> --reviewer-exit-code <审查返回码>` 生成汇总。
 
-```bash
-cd /root/paddlejob/share-storage/gpfs/system-public/lihaoyang08/PaddlePhiAnalyzer
-codex
-```
+这个脚本只负责创建任务文件、检查两个子 Agent 的结果和生成摘要，不负责分析 Kernel。
 
-首条任务说明：
+不再支持脚本内部启动 Agent，也不再提供命令覆盖变量。
 
-```text
-你是审查 Agent。请阅读 AGENTS.md、
-docs/superpowers/plans/2026-08-12-agent-framework-acceptance.md，
-再阅读执行 Agent 的 executor-log.md。独立复核命令、状态、证据号和
-报告一致性。不要创建新的正式 Kernel 运行，不要修改运行目录；把审查
-结果写入 review-log.md，并按严重程度列出问题和复现方法。
-```
+### 子 Agent 任务说明
 
-两个会话必须使用不同的临时验收目录，例如：
-
-```text
-.workspace/agent-acceptance/20260812-executor/
-.workspace/agent-acceptance/20260812-reviewer/
-```
-
-这些目录只保存试跑日志，不属于正式运行证据。完成后由人工协调者读取两份日志并决定是否修改框架。
-
-### 方式二：Codex 团队模式
-
-如果当前 Codex 界面支持团队 Agent，可以让主会话作为协调者，分别创建两个子任务：
-
-```text
-子任务 A：执行外部 Agent 框架验收，只跑合成状态机或已有报告回放，不分析 Kernel。
-子任务 B：独立审查子任务 A 的日志、工具返回值和证据引用，不修改运行目录。
-```
-
-子任务 A 完成后，再把它的日志路径交给子任务 B。不要让审查 Agent 与执行 Agent 共用未提交的解释或口头结论。
+主 Agent 创建执行子 Agent 时交给它 `<run_dir>/executor/prompt.txt`；创建审查子 Agent 时交给它 `<run_dir>/reviewer/prompt.txt`。审查子 Agent 只能通过 `executor-log.md` 和工具结果复核，不依赖口头转述。
 
 ## 7. 交付物和验收门槛
 

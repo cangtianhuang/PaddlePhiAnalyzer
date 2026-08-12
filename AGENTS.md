@@ -15,7 +15,7 @@ load / GPU / ALL_LAYOUT / float / phi::LoadKernel
 
 当前工作停留在框架建设和外部 Agent 验收阶段。除非用户明确解除此限制，否则不得创建新的正式 Kernel 分析运行，不得读取新的 Kernel 源码或解释已有 Kernel 风险。验收流程见 `docs/superpowers/plans/2026-08-12-agent-framework-acceptance.md`。
 
-自动验收入口是 `scripts/run-agent-acceptance-loop.sh`。它默认顺序启动 `ducx --username lihaoyang08 --yolo` 执行 Agent 和审查 Agent；执行 Agent 未成功写出日志时不会启动审查 Agent。leader 只根据 summary 和两份日志汇报，不手工改写 Agent 结论。
+自动验收入口是 `scripts/run-agent-acceptance-loop.sh`。它只准备子 Agent 任务并汇总结果，不启动 ducX。主 Agent 必须用 `ducx --username lihaoyang08 --yolo` 明确创建执行子 Agent，完成后再明确创建审查子 Agent；leader 只根据 summary 和两份日志汇报，不手工改写 Agent 结论。
 
 ## 开始工作
 

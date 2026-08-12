@@ -1,34 +1,18 @@
 #!/usr/bin/env python3
-"""Run the external-agent framework acceptance loop.
+"""Prepare and summarize a two-child-agent acceptance run.
 
-The driver is deliberately an orchestrator, not an analysis agent. It starts
-an executor, waits for its log, starts an independent reviewer, then writes a
-leader summary. Agent commands are supplied by flags or environment variables
-so the driver does not guess a local Codex installation.
+The leader Agent owns child-agent creation. This script only writes task
+files, validates the two child results, and produces a leader summary.
+It never starts ducX or any other Agent process.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import os
-import shlex
-import subprocess
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
-
-
-def _command(value: str | None, env_name: str) -> list[str]:
-    defaults = {
-        'PADDLE_PHI_EXECUTOR_CMD': 'ducx --username lihaoyang08 --yolo',
-        'PADDLE_PHI_REVIEWER_CMD': 'ducx --username lihaoyang08 --yolo',
-    }
-    raw = value or os.environ.get(env_name) or defaults[env_name]
-    command = shlex.split(raw)
-    if not command:
-        raise ValueError(f'{env_name} is empty')
-    return command
 
 
 def _write(path: Path, text: str) -> None:
@@ -44,55 +28,72 @@ def _prompt(role: str, project_root: Path, workdir: Path, scenario: str) -> str:
             f'\nRead the executor log at {workdir.parent / "executor" / "executor-log.md"}. '
             'Do not trust its summary without checking the referenced files.\n'
         )
-    return f"""You are the {role} Agent in a framework-only acceptance test.
-Project root: {project_root}
-Acceptance work directory: {workdir}
-Scenario: {scenario}
+    return f"""你是 {role} 子 Agent，正在进行只针对框架的验收。
+项目根目录：{project_root}
+验收目录：{workdir}
+验收路线：{scenario}
 {extra}
-Read AGENTS.md and docs/superpowers/plans/2026-08-12-agent-framework-acceptance.md.
-Do not create a new formal Kernel run. Do not read new Paddle Kernel source.
-Do not modify project code, .workspace/paddle, CUDA, or an existing run.
-Use only synthetic fixtures or the already completed REPORTED report replay.
-Write your complete observations to {workdir / log_name}.
-Include every command, exit code, relevant JSON status, evidence id, uncertainty,
-and a clear PASS/FAIL conclusion. Stop immediately on a tool error and record it.
+请先阅读 AGENTS.md 和
+docs/superpowers/plans/2026-08-12-agent-framework-acceptance.md。
+不要创建新的正式 Kernel 运行，不要读取新的 Paddle Kernel 源码。
+不要修改项目代码、.workspace/paddle、CUDA 或已有运行。
+只能使用合成 fixture 或已经完成的 REPORTED 报告回放。
+将完整过程写入 {workdir / log_name}，包括命令、退出码、状态、证据编号、
+不确定项和明确的 PASS/FAIL。工具报错后立即停止并记录。
 """
 
 
-def _run_agent(
-    command: list[str],
-    prompt: str,
-    project_root: Path,
-    workdir: Path,
-    output_name: str,
-) -> int:
-    prompt_path = workdir / 'prompt.txt'
-    _write(prompt_path, prompt)
-    result = subprocess.run(
-        [*command, prompt],
-        cwd=project_root,
-        env={**os.environ, 'PADDLE_PHI_ACCEPTANCE_DIR': str(workdir)},
-        text=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        check=False,
+def _new_run(project_root: Path, scenario: str) -> dict[str, object]:
+    stamp = datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ')
+    root = (
+        project_root
+        / '.workspace'
+        / 'agent-acceptance'
+        / f'{stamp}-{uuid.uuid4().hex[:8]}'
     )
-    _write(workdir / output_name, result.stdout)
-    return result.returncode
+    executor_dir = root / 'executor'
+    reviewer_dir = root / 'reviewer'
+    executor_dir.mkdir(parents=True)
+    reviewer_dir.mkdir(parents=True)
+    _write(
+        executor_dir / 'prompt.txt',
+        _prompt('executor', project_root, executor_dir, scenario),
+    )
+    _write(
+        reviewer_dir / 'prompt.txt',
+        _prompt('reviewer', project_root, reviewer_dir, scenario),
+    )
+    manifest = {
+        'schema_version': 2,
+        'scenario': scenario,
+        'status': 'WAITING_EXECUTOR',
+        'run_dir': root.as_posix(),
+        'executor_prompt': (executor_dir / 'prompt.txt').as_posix(),
+        'executor_log': (executor_dir / 'executor-log.md').as_posix(),
+        'reviewer_prompt': (reviewer_dir / 'prompt.txt').as_posix(),
+        'reviewer_log': (reviewer_dir / 'review-log.md').as_posix(),
+        'child_agent_start': (
+            '主 Agent 必须明确创建 executor 子 Agent；其完成并确认日志后，'
+            '再明确创建 reviewer 子 Agent。'
+        ),
+    }
+    _write(
+        root / 'acceptance-manifest.json',
+        json.dumps(manifest, indent=2, ensure_ascii=False) + '\n',
+    )
+    return manifest
 
 
 def _summary(
     root: Path,
     scenario: str,
-    executor_dir: Path,
-    reviewer_dir: Path,
     executor_code: int,
     reviewer_code: int,
 ) -> dict[str, object]:
-    executor_log = executor_dir / 'executor-log.md'
-    reviewer_log = reviewer_dir / 'review-log.md'
+    executor_log = root / 'executor' / 'executor-log.md'
+    reviewer_log = root / 'reviewer' / 'review-log.md'
     payload = {
-        'schema_version': 1,
+        'schema_version': 2,
         'scenario': scenario,
         'executor': {
             'exit_code': executor_code,
@@ -113,92 +114,83 @@ def _summary(
             else 'FAIL'
         ),
     }
-    _write(root / 'leader-summary.json', json.dumps(payload, indent=2) + '\n')
-    markdown = [
-        '# Agent framework acceptance summary',
-        '',
-        f'**Result:** `{payload["result"]}`',
-        '',
-        f'- Scenario: `{scenario}`',
-        f'- Executor exit code: `{executor_code}`',
-        f'- Reviewer exit code: `{reviewer_code}`',
-        f'- Executor log: `{executor_log}`',
-        f'- Reviewer log: `{reviewer_log}`',
-        '',
-        'The leader summary reports orchestration facts only. The reviewer log is the authority for acceptance findings.',
-        '',
-    ]
-    _write(root / 'leader-summary.md', '\n'.join(markdown))
+    _write(
+        root / 'leader-summary.json',
+        json.dumps(payload, indent=2, ensure_ascii=False) + '\n',
+    )
+    _write(
+        root / 'leader-summary.md',
+        '\n'.join(
+            [
+                '# Agent framework acceptance summary',
+                '',
+                f'**Result:** `{payload["result"]}`',
+                '',
+                f'- Scenario: `{scenario}`',
+                f'- Executor exit code: `{executor_code}`',
+                f'- Reviewer exit code: `{reviewer_code}`',
+                f'- Executor log: `{executor_log}`',
+                f'- Reviewer log: `{reviewer_log}`',
+                '',
+                'This summary records orchestration facts only. The reviewer log is the authority for findings.',
+                '',
+            ]
+        ),
+    )
     return payload
+
+
+def _prepare(args: argparse.Namespace) -> int:
+    manifest = _new_run(args.project_root.resolve(), args.scenario)
+    print(json.dumps(manifest, ensure_ascii=False, indent=2))
+    return 0
+
+
+def _finalize(args: argparse.Namespace) -> int:
+    root = args.run_dir.resolve()
+    manifest_path = root / 'acceptance-manifest.json'
+    if not manifest_path.is_file():
+        raise ValueError(f'acceptance manifest not found: {manifest_path}')
+    manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+    payload = _summary(
+        root,
+        manifest['scenario'],
+        args.executor_exit_code,
+        args.reviewer_exit_code
+        if args.executor_exit_code == 0
+        and (root / 'executor/executor-log.md').is_file()
+        else 125,
+    )
+    print(json.dumps(payload, ensure_ascii=False, indent=2))
+    return 0 if payload['result'] == 'PASS' else 1
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--project-root', type=Path, default=Path('.'))
-    parser.add_argument(
+    subparsers = parser.add_subparsers(dest='command', required=True)
+    prepare = subparsers.add_parser(
+        'prepare', help='create child-agent task files'
+    )
+    prepare.add_argument('--project-root', type=Path, default=Path('.'))
+    prepare.add_argument(
         '--scenario',
         choices=('report-replay', 'state-contract'),
         default='report-replay',
     )
-    parser.add_argument('--executor-command')
-    parser.add_argument('--reviewer-command')
+    prepare.set_defaults(handler=_prepare)
+    finalize = subparsers.add_parser(
+        'finalize', help='validate logs and write leader summary'
+    )
+    finalize.add_argument('--run-dir', type=Path, required=True)
+    finalize.add_argument('--executor-exit-code', type=int, default=0)
+    finalize.add_argument('--reviewer-exit-code', type=int, default=0)
+    finalize.set_defaults(handler=_finalize)
     args = parser.parse_args(argv)
-    project_root = args.project_root.resolve()
     try:
-        executor_command = _command(
-            args.executor_command, 'PADDLE_PHI_EXECUTOR_CMD'
-        )
-        reviewer_command = _command(
-            args.reviewer_command, 'PADDLE_PHI_REVIEWER_CMD'
-        )
-    except ValueError as error:
+        return args.handler(args)
+    except (OSError, ValueError, json.JSONDecodeError) as error:
         parser.error(str(error))
-    stamp = datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ')
-    root = (
-        project_root
-        / '.workspace'
-        / 'agent-acceptance'
-        / f'{stamp}-{uuid.uuid4().hex[:8]}'
-    )
-    executor_dir = root / 'executor'
-    reviewer_dir = root / 'reviewer'
-    executor_dir.mkdir(parents=True)
-    reviewer_dir.mkdir(parents=True)
-    try:
-        executor_code = _run_agent(
-            executor_command,
-            _prompt('executor', project_root, executor_dir, args.scenario),
-            project_root,
-            executor_dir,
-            'executor-output.txt',
-        )
-    except FileNotFoundError as error:
-        _write(executor_dir / 'executor-output.txt', str(error))
-        executor_code = 127
-    if executor_code != 0 or not (executor_dir / 'executor-log.md').is_file():
-        reviewer_code = 125
-    else:
-        try:
-            reviewer_code = _run_agent(
-                reviewer_command,
-                _prompt('reviewer', project_root, reviewer_dir, args.scenario),
-                project_root,
-                reviewer_dir,
-                'reviewer-output.txt',
-            )
-        except FileNotFoundError as error:
-            _write(reviewer_dir / 'reviewer-output.txt', str(error))
-            reviewer_code = 127
-    payload = _summary(
-        root,
-        args.scenario,
-        executor_dir,
-        reviewer_dir,
-        executor_code,
-        reviewer_code,
-    )
-    print(json.dumps(payload, ensure_ascii=False, indent=2))
-    return 0 if payload['result'] == 'PASS' else 1
+    return 2
 
 
 if __name__ == '__main__':

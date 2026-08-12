@@ -215,7 +215,7 @@ classification evidence: 45dda3f6566b18542006b7a2881cb1073803e5b77f5bd5be8749957
 
 计划文件：`docs/superpowers/plans/2026-08-12-agent-framework-acceptance.md`。
 
-已增加自动循环入口 `scripts/run-agent-acceptance-loop.sh`，默认以 `ducx --username lihaoyang08 --yolo` 启动执行 Agent 和审查 Agent。当前镜像没有 `ducx` 可执行文件，因此尚未进行真实 Agent 启动；协调顺序、失败停止、默认命令解析和日志要求已用假 Agent 测试覆盖。脚本保持轻量协调器定位，只负责启动、等待、检查日志和生成摘要，不承担 Kernel 分析逻辑。
+验收循环已改为主 Agent 协调模式：`scripts/run-agent-acceptance-loop.sh prepare` 只创建两个子 Agent 的任务说明和验收目录；主 Agent 必须显式启动执行子 Agent，确认其日志后再启动审查子 Agent；最后运行 `scripts/run-agent-acceptance-loop.sh finalize --run-dir <目录>` 生成摘要。脚本不再启动 ducX 子进程。当前镜像没有 `ducx` 可执行文件，因此未进行真实子 Agent 启动；任务生成、失败停止和摘要校验已用测试覆盖。
 
 当前测试总数：197 项。
 
