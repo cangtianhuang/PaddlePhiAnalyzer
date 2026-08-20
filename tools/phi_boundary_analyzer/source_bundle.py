@@ -50,7 +50,13 @@ _MANIFEST_FIELDS = {
     'recipe',
     'diagnostics',
 }
-_PROFILE_FIELDS = {'id', 'fingerprint', 'paddle_commit'}
+_PROFILE_FIELDS = {
+    'id',
+    'fingerprint',
+    'paddle_commit',
+    'environment_mode',
+    'provenance',
+}
 _AST_FIELDS = {'path', 'sha256', 'format', 'nodes', 'entry_type'}
 _RECIPE_FIELDS = {'path', 'sha256'}
 _DIAGNOSTIC_FIELDS = {'path', 'sha256', 'line_count'}
@@ -222,6 +228,8 @@ def prepare_source_bundle(
                 'id': profile.profile_id,
                 'fingerprint': profile.fingerprint,
                 'paddle_commit': profile.paddle_commit,
+                'environment_mode': profile.environment_mode,
+                'provenance': profile.provenance,
             },
             'command_sha256': command_fingerprint(normalized),
             'clang_version': frontend.clang_version,
@@ -316,6 +324,8 @@ def load_source_bundle(
         profile_data.get('id') != profile.profile_id
         or profile_data.get('fingerprint') != profile.fingerprint
         or profile_data.get('paddle_commit') != profile.paddle_commit
+        or profile_data.get('environment_mode') != profile.environment_mode
+        or profile_data.get('provenance') != profile.provenance
     ):
         raise SourceBundleError('source manifest 与固定 profile 不一致')
     source = (paddle_root / target.source).resolve()

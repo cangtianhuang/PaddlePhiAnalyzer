@@ -13,6 +13,8 @@
 # limitations under the License.
 
 import json
+import os
+import shutil
 from pathlib import Path
 
 from z3 import Int, Solver, sat, unsat
@@ -45,7 +47,9 @@ from tools.phi_boundary_analyzer.ir import (
 )
 from tools.phi_boundary_analyzer.lowering import lower_function
 
-CLANG = Path('/usr/bin/clang++-20')
+CLANG = Path(
+    os.environ.get('PADDLE_PHI_CLANG') or shutil.which('clang++') or 'clang++'
+)
 FIXTURE = Path(
     'test/tools/phi_boundary_analyzer/fixtures/boundary_lowering.cu'
 ).resolve()

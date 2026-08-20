@@ -13,6 +13,8 @@
 # limitations under the License.
 
 import json
+import os
+import shutil
 from pathlib import Path
 
 from tools.phi_boundary_analyzer.clang_ast import ClangAstFrontend
@@ -26,7 +28,9 @@ from tools.phi_boundary_analyzer.executor import (
 from tools.phi_boundary_analyzer.lowering import lower_function
 from tools.phi_boundary_analyzer.model import AnalysisResult
 
-CLANG = Path('/usr/bin/clang++-20')
+CLANG = Path(
+    os.environ.get('PADDLE_PHI_CLANG') or shutil.which('clang++') or 'clang++'
+)
 FIXTURE = Path(
     'test/tools/phi_boundary_analyzer/fixtures/boundary_contracts.cu'
 ).resolve()

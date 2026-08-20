@@ -14,6 +14,8 @@
 
 import hashlib
 import json
+import os
+import shutil
 from pathlib import Path
 
 import pytest
@@ -167,7 +169,11 @@ def _context(tmp_path: Path, *, external: bool = False):
     profile = HeaderProfile(
         profile_id='test-profile',
         manifest_path=project / 'profile.json',
-        clang=Path('/usr/bin/clang++-20'),
+        clang=Path(
+            os.environ.get('PADDLE_PHI_CLANG')
+            or shutil.which('clang++')
+            or 'clang++'
+        ),
         clang_version='20.1.2',
         cuda_version='12.8.2',
         cuda_root=Path('/usr/local/cuda'),

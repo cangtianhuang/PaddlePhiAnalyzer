@@ -13,6 +13,7 @@ dependencies = [
 
 [project.scripts]
 paddle-phi-analyzer = "tools.phi_boundary_analyzer.cli:main"
+paddle-phi-agent = "tools.phi_boundary_analyzer.agent_workflow:main"
 
 [tool.setuptools.packages.find]
 include = ["tools*"]

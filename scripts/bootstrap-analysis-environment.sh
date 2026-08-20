@@ -12,8 +12,15 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
 readonly SCRIPT_DIR PROJECT_ROOT
 
+# Development runs may use the self-contained toolchain downloaded under the
+# repository.  No system package database or global compiler path is changed.
+if [[ -x "${PROJECT_ROOT}/.workspace/toolchain/usr/lib/llvm-20/bin/clang++" ]]; then
+  export PATH="${PROJECT_ROOT}/.workspace/toolchain/usr/lib/llvm-20/bin:${PROJECT_ROOT}/.workspace/toolchain/usr/bin:${PATH}"
+  export LD_LIBRARY_PATH="${PROJECT_ROOT}/.workspace/toolchain/usr/lib/x86_64-linux-gnu:${PROJECT_ROOT}/.workspace/toolchain/usr/lib/llvm-20/lib:${LD_LIBRARY_PATH:-}"
+fi
+
 usage() {
-  printf 'Usage: %s [--check|--install]\n' "${0##*/}"
+  printf 'Usage: %s [--check|--install] [--mode development|verified]\n' "${0##*/}"
 }
 
 fail() {
@@ -58,7 +65,32 @@ verify_system_tools() {
     fail 'protoc did not report version 3.21.12'
 }
 
+verify_development_tools() {
+  command -v clang++ >/dev/null || command -v clang++-20 >/dev/null ||
+    fail 'development mode requires clang++ or clang++-20'
+  local clang_bin
+  clang_bin="$(command -v clang++ || command -v clang++-20)"
+  printf 'development clang: %s\n' "$($clang_bin --version | head -n 1)"
+  local cuda_root="${CUDA_HOME:-${CUDA_PATH:-/usr/local/cuda}}"
+  [[ -f "$cuda_root/include/cuda_runtime.h" ]] ||
+    fail "development CUDA headers missing: $cuda_root/include/cuda_runtime.h"
+  printf 'development CUDA headers: %s\n' "$cuda_root/include"
+}
+
 verify_python_environment() {
+  if [[ "${environment_mode:-verified}" == 'development' ]]; then
+    local python_bin="${PADDLE_PHI_PYTHON:-${PROJECT_ROOT}/.venv/bin/python}"
+    [[ -x "$python_bin" ]] || python_bin="$(command -v python3 || true)"
+    [[ -n "$python_bin" && -x "$python_bin" ]] || fail 'python3 is missing'
+    "$python_bin" - <<'PY'
+import importlib.util
+missing = [name for name in ('z3',) if importlib.util.find_spec(name) is None]
+if missing:
+    raise SystemExit('missing Python packages: ' + ', '.join(missing))
+PY
+    printf 'development Python: %s\n' "$($python_bin --version)"
+    return
+  fi
   [[ -x "${PROJECT_ROOT}/.venv/bin/python" ]] ||
     fail '.venv is missing; run with --install'
   "${PROJECT_ROOT}/.venv/bin/python" - <<PY
@@ -136,15 +168,26 @@ install_python_environment() {
 }
 
 main() {
-  local mode="${1:---check}"
-  [[ "$#" -le 1 ]] || {
+  local action='--check' environment_mode='verified'
+  while [[ "$#" -gt 0 ]]; do
+    case "$1" in
+      --check|--install) action="$1" ;;
+      --mode) shift; [[ "$#" -gt 0 ]] || { usage >&2; exit 2; }; environment_mode="$1" ;;
+      --help|-h) usage; exit 0 ;;
+      *) usage >&2; exit 2 ;;
+    esac
+    shift
+  done
+  [[ "$environment_mode" == 'development' || "$environment_mode" == 'verified' ]] || {
     usage >&2
     exit 2
   }
-  case "${mode}" in
+  case "${action}" in
     --check)
       ;;
     --install)
+      [[ "$environment_mode" == 'verified' ]] ||
+        fail '--install is only supported for verified mode'
       require_ubuntu_release
       install_system_tools
       install_python_environment
@@ -159,8 +202,15 @@ main() {
       ;;
   esac
 
-  require_ubuntu_release
-  verify_system_tools
+  if [[ "$environment_mode" == 'verified' ]]; then
+    require_ubuntu_release
+  fi
+  if [[ "$environment_mode" == 'development' ]]; then
+    verify_development_tools
+    export PADDLE_PHI_ENV_MODE=development
+  else
+    verify_system_tools
+  fi
   verify_python_environment
   printf 'analysis environment verified\n'
 }

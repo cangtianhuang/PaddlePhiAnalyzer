@@ -34,12 +34,13 @@ _ALLOWED_ENVIRONMENT = (
 )
 
 
-def clang_subprocess_environment() -> dict[str, str]:
-    return {
-        name: os.environ[name]
-        for name in _ALLOWED_ENVIRONMENT
-        if name in os.environ
-    }
+def clang_subprocess_environment(
+    *, include_runtime_library_path: bool = False
+) -> dict[str, str]:
+    names = _ALLOWED_ENVIRONMENT + (
+        ('LD_LIBRARY_PATH',) if include_runtime_library_path else ()
+    )
+    return {name: os.environ[name] for name in names if name in os.environ}
 
 
 @dataclass(frozen=True)
@@ -272,7 +273,10 @@ class ClangAstFrontend:
         self.clang = clang.resolve()
         self.cache_dir = cache_dir
         self.timeout_seconds = timeout_seconds
-        self.environment = clang_subprocess_environment()
+        self.environment = clang_subprocess_environment(
+            include_runtime_library_path='.workspace/toolchain'
+            in str(self.clang)
+        )
         self.clang_version = self._read_clang_version()
 
     def _read_clang_version(self) -> str:

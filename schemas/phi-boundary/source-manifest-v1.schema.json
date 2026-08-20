@@ -34,11 +34,13 @@
     "build_manifest_sha256": {"$ref": "#/$defs/sha256"},
     "profile": {
       "type": "object",
-      "required": ["id", "fingerprint", "paddle_commit"],
+      "required": ["id", "fingerprint", "paddle_commit", "environment_mode", "provenance"],
       "properties": {
         "id": {"type": "string", "minLength": 1},
         "fingerprint": {"$ref": "#/$defs/sha256"},
-        "paddle_commit": {"$ref": "#/$defs/commit"}
+        "paddle_commit": {"$ref": "#/$defs/commit"},
+        "environment_mode": {"enum": ["development", "verified"]},
+        "provenance": {"type": "string", "minLength": 1}
       },
       "additionalProperties": false
     },

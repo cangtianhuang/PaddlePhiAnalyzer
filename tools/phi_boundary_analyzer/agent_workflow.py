@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 import uuid
@@ -64,10 +65,18 @@ def _prompt(
         if role == 'reviewer'
         else ''
     )
+    environment_mode = os.environ.get('PADDLE_PHI_ENV_MODE', 'verified')
+    environment_note = (
+        '使用开发环境：执行工具前设置 PADDLE_PHI_ENV_MODE=development；'
+        '结果必须标注为非正式来源。'
+        if environment_mode == 'development'
+        else '使用固定验证环境，保持默认严格 profile 校验。'
+    )
     return f"""你是 {role} 子 Agent，执行统一 PaddlePhiAnalyzer 工作流。
 项目根目录：{project_root}
 工作目录：{run_dir}
 模式：{mode}
+环境模式：{environment_mode}。{environment_note}
 目标：{target}
 {review_note}
 严格边界：不得启动其他 Agent 或 ducX；不得修改正式运行、.workspace/paddle、CUDA
@@ -140,6 +149,7 @@ def _new_run(project_root: Path, mode: str, target: Path) -> dict[str, Any]:
         'status': 'WAITING_EXECUTOR',
         'project_root': project_root.as_posix(),
         'mode': mode,
+        'environment_mode': os.environ.get('PADDLE_PHI_ENV_MODE', 'verified'),
         'target': target.as_posix(),
         'run_dir': run_dir.as_posix(),
         'policy': (
@@ -236,7 +246,10 @@ def _check(project_root: Path) -> dict[str, Any]:
         name: f'{sys.executable} -m {name}' if _module_available(name) else None
         for name in ('pytest', 'ruff')
     }
-    missing.extend(name for name, path in commands.items() if path is None)
+    # Linters and pytest are development conveniences, not runtime inputs for
+    # the packaged workflow.  Verified CI can still require them explicitly.
+    if os.environ.get('PADDLE_PHI_ENV_MODE', 'verified') != 'development':
+        missing.extend(name for name, path in commands.items() if path is None)
     if missing:
         raise WorkflowError(
             'required workflow inputs are missing: ' + ', '.join(missing)
@@ -476,6 +489,9 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest='command', required=True)
     check = sub.add_parser('check')
     check.add_argument('--project-root', type=Path, default=Path('.'))
+    check.add_argument(
+        '--environment-mode', choices=('development', 'verified')
+    )
     check.set_defaults(
         handler=lambda args: (
             print(
@@ -488,6 +504,9 @@ def main(argv: list[str] | None = None) -> int:
     prepare.add_argument('--project-root', type=Path, default=Path('.'))
     prepare.add_argument('--mode', choices=('kernel', 'file'), required=True)
     prepare.add_argument('--target', type=Path, required=True)
+    prepare.add_argument(
+        '--environment-mode', choices=('development', 'verified'), default=None
+    )
     prepare.set_defaults(handler=_prepare)
     finalize = sub.add_parser('finalize')
     finalize.add_argument('--run-dir', type=Path, required=True)
@@ -495,6 +514,8 @@ def main(argv: list[str] | None = None) -> int:
     finalize.add_argument('--reviewer-exit-code', type=int, required=True)
     finalize.set_defaults(handler=_finalize)
     args = parser.parse_args(argv)
+    if getattr(args, 'environment_mode', None):
+        os.environ['PADDLE_PHI_ENV_MODE'] = args.environment_mode
     try:
         result = args.handler(args)
         return result[1] if isinstance(result, tuple) else result

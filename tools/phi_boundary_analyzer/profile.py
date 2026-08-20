@@ -14,7 +14,9 @@
 
 import hashlib
 import json
+import os
 import re
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -36,6 +38,8 @@ class HeaderProfile:
     parse_mode: str
     fingerprint: str
     include_dirs: tuple[Path, ...]
+    environment_mode: str = 'verified'
+    provenance: str = 'locked'
 
 
 @dataclass(frozen=True)
@@ -116,6 +120,8 @@ def load_header_profile_lock(path: Path) -> HeaderProfileLock:
 
 
 def load_locked_header_profile(path: Path) -> HeaderProfile:
+    if os.environ.get('PADDLE_PHI_ENV_MODE', 'verified') == 'development':
+        return discover_development_profile(path)
     lock = load_header_profile_lock(path)
     profile = load_header_profile(lock.manifest)
     checks = (
@@ -129,6 +135,83 @@ def load_locked_header_profile(path: Path) -> HeaderProfile:
                 f'profile lock 的 {field} 不一致：期望 {expected}，实际 {actual}'
             )
     return profile
+
+
+def discover_development_profile(lock_path: Path) -> HeaderProfile:
+    """Build a lightweight profile from tools already present on the host.
+
+    Development mode intentionally does not inspect APT or package archives.
+    It is suitable for local analysis and records the discovered environment as
+    non-verified provenance.  The Paddle commit still comes from the project
+    lock so a run cannot silently change its source target.
+    """
+    project_root = lock_path.resolve().parents[1]
+    local_clang = (
+        project_root / '.workspace/toolchain/usr/lib/llvm-20/bin/clang++'
+    )
+    clang = next(
+        (
+            Path(value)
+            for value in ('clang++', 'clang++-20', 'clang++-19', 'clang++-18')
+            if shutil.which(value)
+        ),
+        local_clang if local_clang.is_file() else None,
+    )
+    if clang is None:
+        raise ProfileManifestError('development mode requires clang++')
+    clang = clang.resolve()
+    cuda_candidates = (
+        os.environ.get('CUDA_HOME'),
+        os.environ.get('CUDA_PATH'),
+        '/usr/local/cuda',
+        '/usr/local/cuda-13.2',
+    )
+    cuda_root = next(
+        (
+            Path(value).resolve()
+            for value in cuda_candidates
+            if value and (Path(value) / 'include' / 'cuda_runtime.h').is_file()
+        ),
+        None,
+    )
+    if cuda_root is None:
+        raise ProfileManifestError(
+            'development mode requires CUDA headers (set CUDA_HOME)'
+        )
+    lock = load_header_profile_lock(lock_path)
+    clang_version = 'unknown'
+    try:
+        import subprocess
+
+        clang_version = subprocess.check_output(
+            [str(clang), '--version'], text=True
+        ).splitlines()[0]
+    except (OSError, subprocess.SubprocessError):
+        pass
+    payload = {
+        'profile_id': f'development-{clang.name}-{cuda_root.name}',
+        'clang': str(clang),
+        'clang_version': clang_version,
+        'cuda_root': str(cuda_root),
+        'paddle_commit': lock.paddle_commit,
+    }
+    fingerprint = hashlib.sha256(
+        json.dumps(payload, sort_keys=True).encode('utf-8')
+    ).hexdigest()
+    return HeaderProfile(
+        profile_id=payload['profile_id'],
+        manifest_path=lock_path.resolve(),
+        clang=clang,
+        clang_version=clang_version,
+        cuda_version='discovered',
+        cuda_root=cuda_root,
+        paddle_commit=lock.paddle_commit,
+        parse_mode='clang-native-cuda-discovery',
+        fingerprint=fingerprint,
+        include_dirs=(),
+        environment_mode='development',
+        provenance='local-discovery',
+    )
 
 
 def load_header_profile(path: Path) -> HeaderProfile:

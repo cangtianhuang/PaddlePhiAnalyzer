@@ -13,6 +13,8 @@
 # limitations under the License.
 
 import json
+import os
+import shutil
 import subprocess
 from dataclasses import replace
 from pathlib import Path
@@ -30,7 +32,9 @@ from tools.phi_boundary_analyzer.recipe import (
     command_fingerprint,
 )
 
-CLANG = Path('/usr/bin/clang++-20')
+CLANG = Path(
+    os.environ.get('PADDLE_PHI_CLANG') or shutil.which('clang++') or 'clang++'
+)
 CUDA_PATH = Path('/usr/local/cuda')
 FIXTURE = Path(
     'test/tools/phi_boundary_analyzer/fixtures/safe_zero_size.cu'
@@ -92,7 +96,14 @@ def parse_recipe(source: Path, entry: str) -> ParseRecipe:
         profile_manifest=source.parent / 'profile.json',
         profile_fingerprint='profile-sha256',
         clang_version='Ubuntu clang version 20.1.2',
-        environment=tuple(sorted(clang_subprocess_environment().items())),
+        environment=tuple(
+            sorted(
+                clang_subprocess_environment(
+                    include_runtime_library_path='.workspace/toolchain'
+                    in str(CLANG)
+                ).items()
+            )
+        ),
         provenance='unverified',
         provenance_issues=('build 元数据没有可验证的生成 commit',),
     )
@@ -312,6 +323,10 @@ def test_ast_frontend_uses_small_environment_allowlist(tmp_path, monkeypatch):
         environment = keywords['env']
         assert environment['LANG'] == 'C.UTF-8'
         for name in injected:
+            if name == 'LD_LIBRARY_PATH' and '.workspace/toolchain' in str(
+                CLANG
+            ):
+                continue
             assert name not in environment
         assert 'HOME' not in environment
         assert 'PATH' not in environment
