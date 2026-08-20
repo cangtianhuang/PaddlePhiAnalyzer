@@ -71,7 +71,7 @@ verify_development_tools() {
   local clang_bin
   clang_bin="$(command -v clang++ || command -v clang++-20)"
   printf 'development clang: %s\n' "$($clang_bin --version | head -n 1)"
-  local cuda_root="${CUDA_HOME:-${CUDA_PATH:-/usr/local/cuda}}"
+  local cuda_root="${CUDA_HOME:-${CUDA_PATH:-${PROJECT_ROOT}/.workspace/toolchain/cuda-13.0}}"
   [[ -f "$cuda_root/include/cuda_runtime.h" ]] ||
     fail "development CUDA headers missing: $cuda_root/include/cuda_runtime.h"
   printf 'development CUDA headers: %s\n' "$cuda_root/include"

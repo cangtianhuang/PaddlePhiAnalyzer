@@ -163,6 +163,7 @@ def discover_development_profile(lock_path: Path) -> HeaderProfile:
     cuda_candidates = (
         os.environ.get('CUDA_HOME'),
         os.environ.get('CUDA_PATH'),
+        str(project_root / '.workspace/toolchain/cuda-13.0'),
         '/usr/local/cuda',
         '/usr/local/cuda-13.2',
     )
@@ -188,11 +189,23 @@ def discover_development_profile(lock_path: Path) -> HeaderProfile:
         ).splitlines()[0]
     except (OSError, subprocess.SubprocessError):
         pass
+    cuda_version = 'discovered'
+    cuda_header = cuda_root / 'include' / 'cuda.h'
+    if cuda_header.is_file():
+        match = re.search(
+            r'^#define CUDA_VERSION (\d+)$',
+            cuda_header.read_text(encoding='utf-8', errors='replace'),
+            re.MULTILINE,
+        )
+        if match:
+            numeric = int(match.group(1))
+            cuda_version = f'{numeric // 1000}.{(numeric % 1000) // 10}'
     payload = {
         'profile_id': f'development-{clang.name}-{cuda_root.name}',
         'clang': str(clang),
         'clang_version': clang_version,
         'cuda_root': str(cuda_root),
+        'cuda_version': cuda_version,
         'paddle_commit': lock.paddle_commit,
     }
     fingerprint = hashlib.sha256(
@@ -203,7 +216,7 @@ def discover_development_profile(lock_path: Path) -> HeaderProfile:
         manifest_path=lock_path.resolve(),
         clang=clang,
         clang_version=clang_version,
-        cuda_version='discovered',
+        cuda_version=cuda_version,
         cuda_root=cuda_root,
         paddle_commit=lock.paddle_commit,
         parse_mode='clang-native-cuda-discovery',
