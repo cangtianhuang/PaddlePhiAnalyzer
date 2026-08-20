@@ -2399,7 +2399,9 @@ class RunStore:
                 source_lock_sha256=lock_sha256,
                 target_sha256=target_sha256,
             )
-            if compatible is not None:
+            if compatible is not None and os.environ.get(
+                'PADDLE_PHI_ENV_MODE'
+            ) != 'development':
                 raise RunStateError(
                     '已存在相同配置的运行：'
                     f'{compatible.run_id}；请先执行 run-status'
