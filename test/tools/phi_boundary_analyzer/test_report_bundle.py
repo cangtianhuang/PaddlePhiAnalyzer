@@ -149,6 +149,39 @@ def test_report_rejects_modified_markdown(tmp_path):
         load_report_bundle(directory=bundle.directory, **arguments)
 
 
+def test_report_rejects_modified_json(tmp_path):
+    arguments = _context(tmp_path)
+    bundle = prepare_report_bundle(**arguments)
+    report_path = bundle.directory / 'report.json'
+    report = json.loads(report_path.read_text())
+    report['result_text'] = '被篡改的结论'
+    report_path.write_text(json.dumps(report) + '\n', encoding='utf-8')
+
+    with pytest.raises(ReportBundleError, match='与清单不一致'):
+        load_report_bundle(directory=bundle.directory, **arguments)
+
+
+def test_report_rejects_modified_manifest(tmp_path):
+    arguments = _context(tmp_path)
+    bundle = prepare_report_bundle(**arguments)
+    manifest_path = bundle.directory / 'report-manifest.json'
+    manifest = json.loads(manifest_path.read_text())
+    manifest['classification_evidence_id'] = '9' * 64
+    manifest_path.write_text(json.dumps(manifest) + '\n', encoding='utf-8')
+
+    with pytest.raises(ReportBundleError, match='classification_evidence_id'):
+        load_report_bundle(directory=bundle.directory, **arguments)
+
+
+def test_report_rejects_wrong_classification_evidence(tmp_path):
+    arguments = _context(tmp_path)
+    bundle = prepare_report_bundle(**arguments)
+
+    arguments['classification_evidence_id'] = '9' * 64
+    with pytest.raises(ReportBundleError, match='classification_evidence_id'):
+        load_report_bundle(directory=bundle.directory, **arguments)
+
+
 def test_report_schemas_accept_generated_files(tmp_path):
     arguments = _context(tmp_path)
     bundle = prepare_report_bundle(**arguments)

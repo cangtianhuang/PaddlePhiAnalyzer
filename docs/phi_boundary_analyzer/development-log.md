@@ -1,6 +1,6 @@
 # PaddlePhiAnalyzer 当前状态
 
-**更新时间：** 2026-08-11
+**更新时间：** 2026-08-20
 
 **当前方向：** 面向外部 Agent 的分析工具集
 
@@ -223,7 +223,7 @@ classification evidence: 45dda3f6566b18542006b7a2881cb1073803e5b77f5bd5be8749957
 
 ## 8. 调整后的开发阶段
 
-### 阶段 G：统一 Agent 入口收敛（当前阶段）
+### 阶段 G：统一 Agent 入口收敛（已完成）
 
 根目录统一入口 `./paddle-phi-agent.sh` 已实现。它只负责准备工作目录和任务材料、检查前置条件、汇总两个子 Agent 的结构化结果；它不会启动 Agent，也不会自行分析 Kernel 或修改正式运行。
 
@@ -250,4 +250,18 @@ classification evidence: 45dda3f6566b18542006b7a2881cb1073803e5b77f5bd5be8749957
 
 公开 `parse` CLI、仅服务它的 CLI 解析 helper 和专用测试已删除；`ClangAstFrontend.parse`、`parse-recipe`、source/dependency/model-call bundle 中的内部解析记录继续保留。历史 `run_id == 'runs'` 兼容旁路及其 correction 测试也已删除，损坏的运行身份现在直接失败。旧 Agent 验收脚本及专用测试已删除，根目录 `./paddle-phi-agent.sh` 是唯一编排入口。
 
-阶段 H 验证：`test/tools/phi_boundary_analyzer` 与 `test/test_agent_workflow.py` 共 201 项通过；ruff 检查、格式检查和 compileall 通过。未创建新的正式 Kernel 运行，未修改 Paddle checkout、固定配置、CUDA 或已有证据。
+阶段 H 验证：`test/tools/phi_boundary_analyzer` 与 `test/test_agent_workflow.py` 当前共 204 项；在固定 Clang 可用时，阶段 H 已验证的 201 项通过。未创建新的正式 Kernel 运行，未修改 Paddle checkout、固定配置、CUDA 或已有证据。
+
+### 阶段 I：环境恢复与闭环验收（当前阶段）
+
+当前首先需要恢复固定环境。`scripts/bootstrap-analysis-environment.sh --check` 报告 `clang-20` 缺少锁定版本 `1:20.1.2-0ubuntu1~24.04.3`；按项目约束执行 `--install` 时，APT 报告系统存在 held/broken packages，安装未完成。因此 `phi-tool run-list` 当前不能验证已有运行，错误为缺少 `/usr/bin/clang++-20`。不得通过安装其他版本、手工替换 profile 或修改 CUDA 绕过该问题。
+
+环境恢复后，阶段 I 的非 Kernel 验收范围是：
+
+- 用 File 模式完成一次 `prepare -> Executor -> Reviewer -> finalize` 临时 fixture 闭环；
+- 校验 Executor/Reviewer 日志、结构化结果和主 Agent 汇总只记录编排事实；
+- 校验 `report.json`、`report.md`、report manifest 和分类证据在 JSON、Markdown、哈希或证据编号被修改后均会拒绝；
+- 增加 guard 删除、整数变小和调用缺失的变异测试；
+- 重新确认已有 `REPORTED` 报告可读、可追溯，之后停止，不创建新的正式 Kernel 运行。
+
+当前已补充报告 JSON、报告 manifest 和错误 evidence 参数的损坏检测测试；环境恢复和完整端到端子 Agent 回放仍待执行。
