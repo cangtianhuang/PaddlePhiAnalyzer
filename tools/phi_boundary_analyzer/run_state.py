@@ -2565,6 +2565,11 @@ class RunStore:
             try:
                 record, _ = self._load_and_audit(path.name)
             except RunStateError as error:
+                if os.environ.get('PADDLE_PHI_ENV_MODE') == 'development':
+                    # Historical runs may reference a retired machine profile.
+                    # They cannot be resumed in development mode, but must not
+                    # prevent a fresh local run from being created.
+                    continue
                 raise RunStateError(
                     f'发现无法读取的运行目录 {path.name}；请先检查或清理：'
                     f'{error}'
