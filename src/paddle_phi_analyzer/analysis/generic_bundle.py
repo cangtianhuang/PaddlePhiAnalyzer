@@ -138,6 +138,14 @@ def compose_generic_analysis(
             or semantic_source not in entry_paths
         ):
             raise GenericAnalysisError('语义 AST 的 source 不属于当前目标清单')
+        semantic_target_id = semantic_record.get('target_id')
+        if (
+            semantic_target_id is not None
+            and semantic_target_id != inventory.target.target_id
+        ):
+            raise GenericAnalysisError('语义 AST 的 target_id 与当前目标不一致')
+        semantic_record['target_id'] = inventory.target.target_id
+        semantic_record['target_kind'] = inventory.target.kind
         source_path = root / semantic_source
         try:
             source_sha256 = hashlib.sha256(source_path.read_bytes()).hexdigest()
@@ -145,6 +153,14 @@ def compose_generic_analysis(
             raise GenericAnalysisError(
                 f'语义 AST 的 source 无法读取：{source_path}'
             ) from error
+        declared_source_sha256 = semantic_record.get('source_sha256')
+        if (
+            declared_source_sha256 is not None
+            and declared_source_sha256 != source_sha256
+        ):
+            raise GenericAnalysisError(
+                '语义 AST 的 source_sha256 与当前源文件不一致'
+            )
         semantic_record['source_sha256'] = source_sha256
         semantic_sha256 = hashlib.sha256(
             _canonical_json(semantic_record)

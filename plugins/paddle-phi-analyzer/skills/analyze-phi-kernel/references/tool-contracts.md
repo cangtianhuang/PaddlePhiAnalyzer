@@ -60,6 +60,10 @@ Tensor 查询、内存操作、CUDA launch 和 IR lowering 覆盖率；它不重
 
 - `schemas/phi-boundary/analysis/generic-kernel-semantic-model-v1.schema.json`
 
+依赖记录包含稳定 `candidate_id`，`inputs`/`observations` 记录 shape、bytes、offset 和
+dtype 的 `observed`/`unknown` 状态，后续依赖阶段只能沿这些候选继续读取，不能把 unknown
+转换为已证明条件。
+
 机器契约位于：
 
 - `schemas/phi-boundary/frontend/target-descriptor-v1.schema.json`

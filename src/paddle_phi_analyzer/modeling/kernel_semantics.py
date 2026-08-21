@@ -7,6 +7,8 @@ remain visible in ``gaps`` so callers can keep the result at ``unknown``.
 
 from __future__ import annotations
 
+import hashlib
+import json
 from pathlib import Path
 
 from .ir import (
@@ -308,6 +310,16 @@ def _call_name(function: str) -> str:
     return function.rsplit('::', 1)[-1].removeprefix('member:')
 
 
+def _stable_id(prefix: str, value: object) -> str:
+    encoded = json.dumps(
+        value,
+        ensure_ascii=False,
+        separators=(',', ':'),
+        sort_keys=True,
+    ).encode('utf-8')
+    return prefix + hashlib.sha256(encoded).hexdigest()[:16]
+
+
 def _model_call(expression: Call, *, project_root: Path) -> dict[str, object]:
     short_name = _call_name(expression.function)
     if short_name in _MEMORY_NAMES:
@@ -417,6 +429,10 @@ def build_kernel_semantic_model(
                 item.get('column') or 0,
             )
         )
+        record['candidate_id'] = _stable_id(
+            'dep-',
+            {'target': target, 'locations': locations},
+        )
         dependencies.append(record)
 
     conditions: list[dict[str, object]] = []
@@ -479,6 +495,66 @@ def build_kernel_semantic_model(
         if call['category'] == 'memory':
             memory_operations.append(call)
 
+    parameter_usage: list[dict[str, object]] = []
+    for parameter in function.parameters:
+        name = parameter.name
+        use_count = sum(
+            1
+            for expression in expression_nodes
+            if isinstance(expression, Variable) and expression.name == name
+        )
+        query_count = sum(
+            1
+            for expression in expression_nodes
+            if isinstance(expression, TensorQuery)
+            and any(
+                isinstance(node, Variable) and node.name == name
+                for node in _all_expr_nodes(expression.tensor)
+            )
+        )
+        parameter_usage.append(
+            {
+                'name': name,
+                'type': _type_name(parameter.value_type),
+                'role': _parameter_role(parameter.value_type),
+                'use_count': use_count,
+                'tensor_query_count': query_count,
+                'shape': {
+                    'status': 'observed' if query_count else 'unknown',
+                    'query_count': query_count,
+                },
+                'dtype': {
+                    'status': 'unknown',
+                    'reason': 'normalized AST 没有运行时 Tensor dtype 绑定。',
+                },
+                'bytes': {
+                    'status': 'unknown',
+                    'reason': '字节数需要 dtype、shape 和调用约定共同证明。',
+                },
+                'offset': {
+                    'status': 'unknown',
+                    'reason': '偏移需要指针/stride 语义和所有路径共同证明。',
+                },
+            }
+        )
+    shape_queries = [
+        _expr_summary(expression, project_root=root)
+        for expression in expression_nodes
+        if isinstance(expression, TensorQuery)
+        or (
+            isinstance(expression, Call)
+            and _call_name(expression.function) in _SIZE_NAMES
+        )
+    ]
+    byte_offset_calls = [
+        call
+        for call in calls
+        if any(
+            token in str(call['short_name']).lower()
+            for token in ('byte', 'offset', 'stride')
+        )
+    ]
+
     gaps: list[dict[str, object]] = []
     for dependency in dependencies:
         if dependency['resolved'] is False:
@@ -511,6 +587,15 @@ def build_kernel_semantic_model(
         'source': relative_source,
         'entry': function.name,
         'function': _function_model(function, project_root=root),
+        'inputs': parameter_usage,
+        'observations': {
+            'shape_queries': shape_queries,
+            'byte_offset_calls': byte_offset_calls,
+            'dtype': {
+                'status': 'unknown',
+                'reason': 'dtype 由 Kernel 注册和调用输入共同决定，当前 AST 没有完整绑定。',
+            },
+        },
         'dependencies': dependencies,
         'conditions': conditions,
         'memory_operations': memory_operations,

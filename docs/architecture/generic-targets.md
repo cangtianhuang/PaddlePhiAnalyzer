@@ -64,6 +64,10 @@ CUDA launch 及 Opaque/unaccounted 节点。它只生成事实，不执行分类
 Kernel 目标使用 `analyze --target ... --ast ...` 时，工具默认使用目标中的 `entry`，并
 拒绝不一致的入口。
 
+模型中的依赖带有稳定 `candidate_id`，可供后续依赖读取阶段继续跟进；`inputs` 和
+`observations` 明确列出 shape 查询、字节数、偏移和 dtype 的观察状态。当前仅能从 AST/IR
+确认的事实标记为 `observed`，其余标记为 `unknown` 并说明缺少的绑定条件。
+
 ## 规则包
 
 `analysis.rules` 注册文件和 Kernel 规则包。每个规则包声明稳定编号、分类器、适用

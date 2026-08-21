@@ -34,6 +34,14 @@ _ALLOWED_ENVIRONMENT = (
 )
 
 
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open('rb') as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def clang_subprocess_environment(
     *, include_runtime_library_path: bool = False
 ) -> dict[str, str]:
@@ -111,6 +119,7 @@ class AstUnit:
     command: tuple[str, ...]
     from_cache: bool
     diagnostics: str = ''
+    source_sha256: str | None = None
 
     def find_functions(self, name: str) -> tuple[AstNode, ...]:
         function_kinds = {
@@ -147,11 +156,14 @@ class AstUnit:
         raise KeyError(f'AST 中不存在函数：{name}')
 
     def to_dict(self) -> dict[str, object]:
-        return {
+        payload: dict[str, object] = {
             'source': str(self.source),
             'command': list(self.command),
             'root': self.root.to_dict(),
         }
+        if self.source_sha256 is not None:
+            payload['source_sha256'] = self.source_sha256
+        return payload
 
     @classmethod
     def from_dict(cls, payload: dict[str, Any]) -> 'AstUnit':
@@ -173,6 +185,11 @@ class AstUnit:
             command=tuple(command),
             from_cache=True,
             diagnostics=str(payload.get('diagnostics') or ''),
+            source_sha256=(
+                payload.get('source_sha256')
+                if isinstance(payload.get('source_sha256'), str)
+                else None
+            ),
         )
 
 
@@ -408,6 +425,7 @@ class ClangAstFrontend:
                 source=command.source,
                 command=arguments,
                 from_cache=True,
+                source_sha256=_sha256_file(command.source),
             )
 
         try:
@@ -448,5 +466,6 @@ class ClangAstFrontend:
             command=arguments,
             from_cache=False,
             diagnostics=result.stderr,
+            source_sha256=_sha256_file(command.source),
         )
         return unit

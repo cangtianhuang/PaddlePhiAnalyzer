@@ -207,6 +207,14 @@ def test_semantic_command_consumes_normalized_ast_artifact(tmp_path):
     )
     assert analysis['semantic']['entry'] == 'Kernel'
     assert analysis['semantic_sha256']
+    assert analysis['semantic']['ast_sha256']
+    assert analysis['semantic']['command_sha256']
+    assert analysis['semantic']['target_kind'] == 'file'
+    assert analysis['semantic']['target_id'] == analysis['target']['target_id']
+    assert any(
+        item['code'] == 'semantic-source-hash-missing'
+        for item in analysis['semantic']['gaps']
+    )
     assert 'semantic' in manifest['files']
 
 

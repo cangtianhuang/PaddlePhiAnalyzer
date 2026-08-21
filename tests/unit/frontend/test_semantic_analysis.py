@@ -79,7 +79,12 @@ def test_semantic_frontend_extracts_kernel_facts_and_lowering_coverage(
     assert model['analysis_format'] == 'generic-kernel-semantic-model-v1'
     assert model['function']['parameters'][0]['role'] == 'tensor'
     assert model['summary']['condition_count'] == 1
-    assert any(item['target'] == 'launch' for item in model['dependencies'])
+    launch_dependency = next(
+        item for item in model['dependencies'] if item['target'] == 'launch'
+    )
+    assert launch_dependency['candidate_id'].startswith('dep-')
+    assert model['inputs'][0]['shape']['status'] == 'observed'
+    assert model['observations']['dtype']['status'] == 'unknown'
     assert model['coverage']['unknown_values_are_preserved'] is True
     assert result['coverage']['semantic_frontend'] == 'clang-semantic-v1'
     schema = json.loads(

@@ -377,7 +377,10 @@ def load_source_bundle(
         or not isinstance(recipe_payload, dict)
     ):
         raise SourceBundleError('AST 或解析记录结构无效')
-    if set(ast_payload) != {'source', 'command', 'root'}:
+    ast_fields = {'source', 'command', 'root', 'source_sha256'}
+    if not {'source', 'command', 'root'}.issubset(ast_payload) or not set(
+        ast_payload
+    ).issubset(ast_fields):
         raise SourceBundleError('规范化 AST 字段集合无效')
     if ast_data.get('format') != 'normalized-clang-ast-v1':
         raise SourceBundleError('不支持的 AST 文件格式')
@@ -400,6 +403,9 @@ def load_source_bundle(
         raise SourceBundleError('规范化编译命令发生变化')
     if ast_payload.get('source') != str(source):
         raise SourceBundleError('规范化 AST 与目标源码不一致')
+    ast_source_sha256 = ast_payload.get('source_sha256')
+    if ast_source_sha256 is not None and ast_source_sha256 != source_sha256:
+        raise SourceBundleError('规范化 AST 与目标源码 SHA256 不一致')
     executed_arguments = (
         *normalized.arguments[:-1],
         '-Xclang',

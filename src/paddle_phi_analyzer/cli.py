@@ -13,6 +13,7 @@
 # limitations under the License.
 
 import argparse
+import hashlib
 import json
 import sys
 from collections.abc import Sequence
@@ -640,10 +641,17 @@ def _analyze(args: argparse.Namespace) -> int:
             raise ValueError('--entry 必须与 kernel 目标的 entry 一致')
         if not entry:
             raise ValueError('--ast 必须同时指定 --entry')
-        semantic = analyze_semantic_ast(
-            load_ast_artifact(args.ast),
+        unit = load_ast_artifact(args.ast)
+        try:
+            unit.source.resolve().relative_to(project_root)
+        except ValueError as error:
+            raise ValueError('AST source 必须位于 project-root 内') from error
+        semantic = _semantic_record(
+            unit,
+            ast_path=args.ast,
             project_root=project_root,
             entry=entry,
+            target=target,
         )
     inventory = build_inventory(
         target,
@@ -695,6 +703,61 @@ def _kernel_discover(args: argparse.Namespace) -> int:
     return 0
 
 
+def _semantic_record(
+    unit: object,
+    *,
+    ast_path: Path,
+    project_root: Path,
+    entry: str | None,
+    target: object | None = None,
+) -> dict[str, object]:
+    if not hasattr(unit, 'source') or not hasattr(unit, 'command'):
+        raise ValueError('AST artifact 类型无效')
+    source = unit.source
+    try:
+        source.resolve().relative_to(project_root.resolve())
+        ast_sha256 = hashlib.sha256(ast_path.read_bytes()).hexdigest()
+        source_sha256 = hashlib.sha256(source.read_bytes()).hexdigest()
+    except (OSError, ValueError) as error:
+        raise ValueError(
+            'AST artifact 或 source 无法绑定到 project-root'
+        ) from error
+    artifact_source_sha256 = getattr(unit, 'source_sha256', None)
+    if (
+        artifact_source_sha256 is not None
+        and artifact_source_sha256 != source_sha256
+    ):
+        raise ValueError('AST artifact 与当前 source 的 SHA256 不一致')
+    result = analyze_semantic_ast(
+        unit,
+        project_root=project_root,
+        entry=entry,
+    )
+    result['ast_sha256'] = ast_sha256
+    result['source_sha256'] = source_sha256
+    result['command_sha256'] = hashlib.sha256(
+        json.dumps(
+            list(unit.command),
+            ensure_ascii=False,
+            separators=(',', ':'),
+        ).encode('utf-8')
+    ).hexdigest()
+    if artifact_source_sha256 is None:
+        result['gaps'].append(
+            {
+                'code': 'semantic-source-hash-missing',
+                'message': 'AST artifact 没有携带生成时 source SHA256，只能绑定当前文件。',
+            }
+        )
+        coverage = result.get('coverage')
+        if isinstance(coverage, dict):
+            coverage['complete'] = False
+    if target is not None:
+        result['target_id'] = target.target_id
+        result['target_kind'] = target.kind
+    return result
+
+
 def _rules() -> int:
     print(
         json.dumps(
@@ -734,8 +797,9 @@ def _frontends() -> int:
 def _semantic(args: argparse.Namespace) -> int:
     project_root = args.project_root.resolve()
     unit = load_ast_artifact(args.ast)
-    data = analyze_semantic_ast(
+    data = _semantic_record(
         unit,
+        ast_path=args.ast,
         project_root=project_root,
         entry=args.entry,
     )

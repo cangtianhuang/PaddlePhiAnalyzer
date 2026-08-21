@@ -203,6 +203,7 @@ def analyze_ast_unit(
         'schema_version': SEMANTIC_ANALYSIS_SCHEMA_VERSION,
         'analysis_format': 'clang-semantic-facts-v1',
         'source': unit.source.resolve().relative_to(root).as_posix(),
+        'command': list(unit.command),
         'entry': entry,
         'facts': {
             'ast_node_count': len(nodes),
