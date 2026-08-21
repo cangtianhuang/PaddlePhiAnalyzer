@@ -388,6 +388,16 @@ def _build_paths(
             condition.get('expression'), condition_id
         ):
             gaps.append({'gap_id': _stable('gap-', blocker), **blocker})
+        if (
+            condition.get('expression') is not None
+            and _z3_expression(condition.get('expression'), {}) is None
+        ):
+            gap = {
+                'code': 'condition-expression-untranslated',
+                'message': '分支表达式未能从结构化 IR lowering 到 Z3。',
+                'condition_id': condition_id,
+            }
+            gaps.append({'gap_id': _stable('gap-', gap), **gap})
     if loop_found:
         gap = {
             'code': 'loop-bound-unproven',
