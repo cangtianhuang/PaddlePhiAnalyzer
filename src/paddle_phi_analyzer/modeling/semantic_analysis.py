@@ -31,6 +31,22 @@ def _lowering_facts(
     unit: AstUnit, entry: str, project_root: Path
 ) -> tuple[dict[str, object], list[dict[str, object]]]:
     gaps: list[dict[str, object]] = []
+    matches = unit.find_functions(entry)
+    definitions = tuple(
+        node
+        for node in matches
+        if any(child.kind == 'CompoundStmt' for child in node.children)
+    )
+    if matches and len(definitions) != 1:
+        gaps.append(
+            {
+                'code': 'semantic-entry-not-unique',
+                'message': '入口函数存在多个或不存在可唯一选择的定义。',
+                'entry': entry,
+                'definition_count': len(definitions),
+                'candidate_count': len(matches),
+            }
+        )
     try:
         lowering = lower_ast_function(unit, unit.require_function(entry))
     except (KeyError, ValueError, TypeError) as error:
@@ -75,6 +91,18 @@ def _lowering_facts(
         project_root=project_root,
     )
     gaps.extend(model_gaps)
+    kernel_model['function_candidates'] = [
+        {
+            'name': node.name,
+            'kind': node.kind,
+            'type': node.type_name,
+            'has_body': any(
+                child.kind == 'CompoundStmt' for child in node.children
+            ),
+        }
+        for node in matches
+    ]
+    kernel_model['summary']['function_candidate_count'] = len(matches)
     return (
         {
             'entry': entry,

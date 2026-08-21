@@ -8,6 +8,7 @@
     "source",
     "entry",
     "function",
+    "function_candidates",
     "inputs",
     "observations",
     "dependencies",
@@ -24,6 +25,7 @@
     "source": {"type": "string", "minLength": 1},
     "entry": {"type": "string", "minLength": 1},
     "function": {"$ref": "#/$defs/function"},
+    "function_candidates": {"type": "array", "items": {"type": "object"}},
     "inputs": {"type": "array", "items": {"type": "object"}},
     "observations": {"type": "object"},
     "dependencies": {"type": "array", "items": {"type": "object"}},
@@ -37,14 +39,16 @@
         "condition_count",
         "memory_operation_count",
         "launch_count",
-        "unresolved_dependency_count"
+        "unresolved_dependency_count",
+        "function_candidate_count"
       ],
       "properties": {
         "dependency_count": {"type": "integer", "minimum": 0},
         "condition_count": {"type": "integer", "minimum": 0},
         "memory_operation_count": {"type": "integer", "minimum": 0},
         "launch_count": {"type": "integer", "minimum": 0},
-        "unresolved_dependency_count": {"type": "integer", "minimum": 0}
+        "unresolved_dependency_count": {"type": "integer", "minimum": 0},
+        "function_candidate_count": {"type": "integer", "minimum": 0}
       },
       "additionalProperties": false
     },

@@ -85,6 +85,7 @@ def test_semantic_frontend_extracts_kernel_facts_and_lowering_coverage(
     assert launch_dependency['candidate_id'].startswith('dep-')
     assert model['inputs'][0]['shape']['status'] == 'observed'
     assert model['observations']['dtype']['status'] == 'unknown'
+    assert model['summary']['function_candidate_count'] == 1
     assert model['coverage']['unknown_values_are_preserved'] is True
     assert result['coverage']['semantic_frontend'] == 'clang-semantic-v1'
     schema = json.loads(
