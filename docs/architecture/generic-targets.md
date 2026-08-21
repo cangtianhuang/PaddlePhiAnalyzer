@@ -90,6 +90,18 @@ plugins/paddle-phi-analyzer/scripts/phi-tool dependency-graph \
 缺少模型都会留下 gap。结果写入 `.workspace/dependency-graphs/<graph-id>/`，输入文件哈希和
 图内容哈希共同绑定，输入变化或 artifact 篡改会拒绝恢复。
 
+从语义模型提取边界契约：
+
+```bash
+plugins/paddle-phi-analyzer/scripts/phi-tool boundary-contracts \
+  --project-root . --semantic <semantic.json>
+```
+
+契约只使用 `generic-kernel-semantic-model-v1` 的结构化字段，按输入、shape、bytes、offset、
+dtype、调用、控制流、内存和 launch 记录 `observed`/`unknown` 状态、观察值、源码位置和
+稳定 ID。任何未覆盖 lowering、未知输入、未解析依赖或未证明操作都会成为 gap；产物位于
+`.workspace/boundary-contracts/<contract-id>/`，并绑定语义文件哈希。
+
 指定 `--entry` 时，结果还包含 `generic-kernel-semantic-model-v1`，统一记录入口参数角色、
 依赖调用、条件表达式、内存操作和 CUDA launch 配置。无法解析的调用、opaque 节点和未
 归属节点保留在 `gaps`，未知值不会被猜测，也不会改变通用报告的 `unknown` 结果。对显式

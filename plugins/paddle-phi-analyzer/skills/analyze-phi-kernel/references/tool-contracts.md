@@ -46,6 +46,8 @@ plugins/paddle-phi-analyzer/scripts/phi-tool dependency-graph \
   --project-root . --candidate-record <dependency-candidates.json> \
   --model-record <dependency-model.json> \
   --selection-record <selection.json>
+plugins/paddle-phi-analyzer/scripts/phi-tool boundary-contracts \
+  --project-root . --semantic <semantic.json>
 ```
 
 `inventory` 返回路径、语言、大小、SHA256、行数和预算诊断。`kernel-discover` 扫描
@@ -72,6 +74,11 @@ Git commit、命令输入文件 SHA256、profile fingerprint、Clang 版本、AS
 resolution 和 follow/exclude/pending 状态；模型产生的新候选不会被隐式跟进。缺少选择、
 缺少模型、外部边界或递归环都保留为 gap，输入文件和图内容哈希用于恢复校验。
 
+`boundary-contracts` 只读取通用语义模型，输出
+`.workspace/boundary-contracts/<contract-id>/`。契约按输入、shape、bytes、offset、dtype、
+调用、控制流、内存和 launch 分类，保存 observed/unknown 状态、观察值、位置和稳定 ID；
+未覆盖 lowering、未知输入、未解析依赖或未证明操作均产生 gap，不自动生成安全结论。
+
 提供 `--entry` 时，`data` 还包含 `kernel_model`，格式为
 `generic-kernel-semantic-model-v1`。该模型只汇总已 lowering 的 IR 事实：入口参数角色、
 依赖调用、条件、内存操作和 launch 配置。未解析调用和无法结构化的节点进入模型及外层
@@ -81,6 +88,7 @@ resolution 和 follow/exclude/pending 状态；模型产生的新候选不会被
 - `schemas/phi-boundary/analysis/generic-kernel-semantic-model-v1.schema.json`
 - `schemas/phi-boundary/frontend/normalized-command-v1.schema.json`
 - `schemas/phi-boundary/frontend/generic-ast-manifest-v1.schema.json`
+- `schemas/phi-boundary/analysis/generic-boundary-contract-manifest-v1.schema.json`
 
 依赖记录包含稳定 `candidate_id`，`inputs`/`observations` 记录 shape、bytes、offset 和
 dtype 的 `observed`/`unknown` 状态，后续依赖阶段只能沿这些候选继续读取，不能把 unknown

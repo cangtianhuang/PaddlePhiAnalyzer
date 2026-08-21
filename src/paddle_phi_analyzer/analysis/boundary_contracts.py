@@ -1,0 +1,467 @@
+# Copyright (c) 2026 PaddlePaddle Authors. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""Kernel-independent boundary contract extraction from semantic evidence."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import shutil
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+CONTRACT_SCHEMA_VERSION = 1
+_RECORD = Path('boundary-contracts.json')
+_MANIFEST = Path('boundary-contracts-manifest.json')
+
+
+class BoundaryContractError(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class BoundaryContractBundle:
+    contract_id: str
+    directory: Path
+    manifest: Path
+    manifest_sha256: str
+    record_sha256: str
+    contract_count: int
+    observed_count: int
+    unknown_count: int
+    gap_count: int
+    readiness: str
+
+    def to_dict(self, project_root: Path) -> dict[str, object]:
+        return {
+            'contract_id': self.contract_id,
+            'directory': self.directory.relative_to(project_root).as_posix(),
+            'manifest': self.manifest.relative_to(project_root).as_posix(),
+            'manifest_sha256': self.manifest_sha256,
+            'record_sha256': self.record_sha256,
+            'contract_count': self.contract_count,
+            'observed_count': self.observed_count,
+            'unknown_count': self.unknown_count,
+            'gap_count': self.gap_count,
+            'readiness': self.readiness,
+        }
+
+
+def _canonical(value: object) -> bytes:
+    return json.dumps(
+        value, ensure_ascii=False, separators=(',', ':'), sort_keys=True
+    ).encode('utf-8')
+
+
+def _sha256(path: Path) -> str:
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError as error:
+        raise BoundaryContractError(f'无法读取语义 artifact：{path}') from error
+
+
+def _read(path: Path, label: str) -> dict[str, Any]:
+    try:
+        value: Any = json.loads(path.read_text(encoding='utf-8'))
+    except (
+        FileNotFoundError,
+        OSError,
+        UnicodeError,
+        json.JSONDecodeError,
+    ) as error:
+        raise BoundaryContractError(f'无法读取{label}：{path}') from error
+    if not isinstance(value, dict):
+        raise BoundaryContractError(f'{label}根节点必须是对象')
+    return value
+
+
+def _path(root: Path, value: str, label: str) -> Path:
+    path = (
+        (root / value).resolve()
+        if not Path(value).is_absolute()
+        else Path(value).resolve()
+    )
+    if not path.is_relative_to(root.resolve()):
+        raise BoundaryContractError(f'{label}必须位于 project-root 内')
+    return path
+
+
+def _stable(prefix: str, value: object) -> str:
+    return prefix + hashlib.sha256(_canonical(value)).hexdigest()[:16]
+
+
+def _location(value: object) -> dict[str, object] | None:
+    return value if isinstance(value, dict) else None
+
+
+def _contract(
+    *,
+    kind: str,
+    subject: str,
+    status: str,
+    observation: object,
+    location: object,
+    reason: str | None = None,
+) -> dict[str, object]:
+    payload = {
+        'kind': kind,
+        'subject': subject,
+        'status': status,
+        'observation': observation,
+        'location': _location(location),
+        'reason': reason,
+    }
+    return {'contract_id': _stable('contract-', payload), **payload}
+
+
+def _status(value: object, *, observed_values: set[str]) -> str:
+    if isinstance(value, str) and value in observed_values:
+        return value
+    return 'unknown'
+
+
+def _extract_contracts(
+    semantic: dict[str, Any], *, semantic_path: Path
+) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
+    model = semantic.get('kernel_model')
+    if not isinstance(model, dict):
+        if (
+            semantic.get('analysis_format')
+            == 'generic-kernel-semantic-model-v1'
+        ):
+            model = semantic
+        else:
+            raise BoundaryContractError(
+                '语义 artifact 缺少 generic Kernel model'
+            )
+    contracts: list[dict[str, object]] = []
+    gaps: list[dict[str, object]] = []
+
+    def add_gap(code: str, message: str, evidence: object = None) -> None:
+        payload = {'code': code, 'message': message, 'evidence': evidence}
+        gaps.append({'gap_id': _stable('gap-', payload), **payload})
+
+    coverage = model.get('coverage')
+    if not isinstance(coverage, dict) or coverage.get('complete') is not True:
+        add_gap(
+            'semantic-coverage-incomplete',
+            '语义 lowering 覆盖不完整，不能闭合边界契约。',
+        )
+    upstream = model.get('gaps')
+    if isinstance(upstream, list):
+        for item in upstream:
+            if isinstance(item, dict):
+                add_gap(
+                    'semantic-gap',
+                    str(item.get('message') or '上游语义缺口。'),
+                    item,
+                )
+    else:
+        add_gap('semantic-gaps-missing', '语义模型缺少 gaps 数组。')
+
+    inputs = model.get('inputs')
+    if not isinstance(inputs, list):
+        add_gap('input-contracts-missing', '语义模型缺少 inputs 数组。')
+    else:
+        for item in inputs:
+            if not isinstance(item, dict) or not isinstance(
+                item.get('name'), str
+            ):
+                add_gap('input-contract-invalid', '输入契约条目无效。', item)
+                continue
+            status = 'observed' if item.get('type') != 'unknown' else 'unknown'
+            contracts.append(
+                _contract(
+                    kind='input',
+                    subject=item['name'],
+                    status=status,
+                    observation=item,
+                    location=item.get('location'),
+                    reason=(
+                        None if status == 'observed' else '输入类型或角色未知。'
+                    ),
+                )
+            )
+            if status == 'unknown':
+                add_gap('input-contract-unknown', '输入类型或角色未知。', item)
+
+    observations = model.get('observations')
+    if not isinstance(observations, dict):
+        add_gap('observations-missing', '语义模型缺少 observations 对象。')
+    else:
+        for field, kind in (
+            ('shape_queries', 'shape'),
+            ('byte_offset_calls', 'offset'),
+        ):
+            values = observations.get(field)
+            if not isinstance(values, list):
+                add_gap(f'{field}-missing', f'语义模型缺少 {field} 数组。')
+                continue
+            for value in values:
+                if not isinstance(value, dict):
+                    add_gap(f'{field}-invalid', f'{field} 条目无效。', value)
+                    continue
+                contracts.append(
+                    _contract(
+                        kind=kind,
+                        subject=str(
+                            value.get('query') or value.get('target') or field
+                        ),
+                        status='observed',
+                        observation=value,
+                        location=value.get('location'),
+                    )
+                )
+        dtype = observations.get('dtype')
+        if not isinstance(dtype, dict):
+            add_gap('dtype-observation-missing', 'dtype 观察资料缺失。')
+        else:
+            dtype_status = (
+                'observed' if dtype.get('status') == 'observed' else 'unknown'
+            )
+            contracts.append(
+                _contract(
+                    kind='dtype',
+                    subject='dtype',
+                    status=dtype_status,
+                    observation=dtype,
+                    location=dtype.get('location'),
+                    reason=(
+                        None
+                        if dtype_status == 'observed'
+                        else str(dtype.get('reason') or 'dtype 未绑定。')
+                    ),
+                )
+            )
+            if dtype_status == 'unknown':
+                add_gap(
+                    'dtype-observation-unknown',
+                    str(dtype.get('reason') or 'dtype 未绑定。'),
+                    dtype,
+                )
+
+    for field, kind, reason in (
+        ('dependencies', 'call', '调用目标或参数契约未完全绑定。'),
+        ('conditions', 'control-flow', '分支条件尚未形成全路径覆盖契约。'),
+        (
+            'memory_operations',
+            'memory',
+            '内存 bytes、offset 或生命周期契约尚未证明。',
+        ),
+        ('launches', 'launch', 'launch 配置和参数契约尚未证明。'),
+    ):
+        values = model.get(field)
+        if not isinstance(values, list):
+            add_gap(f'{field}-missing', f'语义模型缺少 {field} 数组。')
+            continue
+        for value in values:
+            if not isinstance(value, dict):
+                add_gap(f'{field}-invalid', f'{field} 条目无效。', value)
+                continue
+            contracts.append(
+                _contract(
+                    kind=kind,
+                    subject=str(
+                        value.get('target')
+                        or value.get('kernel')
+                        or value.get('condition_id')
+                        or kind
+                    ),
+                    status='observed'
+                    if field == 'dependencies' and value.get('resolved') is True
+                    else 'unknown',
+                    observation=value,
+                    location=value.get('location'),
+                    reason=(
+                        None
+                        if field == 'dependencies'
+                        and value.get('resolved') is True
+                        else reason
+                    ),
+                )
+            )
+            if not (field == 'dependencies' and value.get('resolved') is True):
+                add_gap(f'{kind}-contract-unknown', reason, value)
+
+    facts = semantic.get('facts')
+    cast_count = facts.get('cast_count', 0) if isinstance(facts, dict) else 0
+    if isinstance(cast_count, int) and cast_count:
+        contracts.append(
+            _contract(
+                kind='cast',
+                subject='type-conversion',
+                status='unknown',
+                observation={'count': cast_count},
+                location=None,
+                reason='类型转换尚未绑定范围和目标类型契约。',
+            )
+        )
+        add_gap('cast-contract-unknown', '类型转换尚未绑定范围和目标类型契约。')
+    contracts.sort(key=lambda item: str(item['contract_id']))
+    gaps.sort(key=lambda item: str(item['gap_id']))
+    return contracts, gaps
+
+
+def _load_bundle(
+    *, directory: Path, project_root: Path
+) -> BoundaryContractBundle:
+    manifest_path = directory / _MANIFEST
+    record_path = directory / _RECORD
+    manifest = _read(manifest_path, '边界契约 manifest')
+    record = _read(record_path, '边界契约记录')
+    if set(manifest) != {
+        'schema_version',
+        'contract_id',
+        'semantic',
+        'record',
+    }:
+        raise BoundaryContractError('边界契约 manifest 字段无效')
+    if manifest.get('schema_version') != CONTRACT_SCHEMA_VERSION:
+        raise BoundaryContractError('边界契约 manifest 版本无效')
+    semantic = manifest.get('semantic')
+    summary = manifest.get('record')
+    if not isinstance(semantic, dict) or not isinstance(summary, dict):
+        raise BoundaryContractError('边界契约 manifest 结构无效')
+    if _sha256(record_path) != summary.get('sha256'):
+        raise BoundaryContractError('边界契约记录哈希不一致')
+    semantic_path = _path(
+        project_root, str(semantic.get('path')), '语义 artifact'
+    )
+    if _sha256(semantic_path) != semantic.get('sha256'):
+        raise BoundaryContractError('语义 artifact 发生变化')
+    expected_contracts, expected_gaps = _extract_contracts(
+        _read(semantic_path, '语义 artifact'), semantic_path=semantic_path
+    )
+    expected_record = {
+        'schema_version': CONTRACT_SCHEMA_VERSION,
+        'semantic': semantic,
+        'contracts': expected_contracts,
+        'gaps': expected_gaps,
+        'readiness': 'with_gaps' if expected_gaps else 'complete',
+    }
+    if record != expected_record:
+        raise BoundaryContractError('边界契约记录与语义 artifact 不一致')
+    identity = {
+        'semantic': semantic,
+        'contracts': expected_contracts,
+        'gaps': expected_gaps,
+        'readiness': expected_record['readiness'],
+    }
+    contract_id = manifest.get('contract_id')
+    expected_id = (
+        'contracts-' + hashlib.sha256(_canonical(identity)).hexdigest()[:24]
+    )
+    if contract_id != expected_id or directory.name != contract_id:
+        raise BoundaryContractError('边界契约稳定身份不一致')
+    counts = {
+        'contract_count': len(expected_contracts),
+        'observed_count': sum(
+            item['status'] == 'observed' for item in expected_contracts
+        ),
+        'unknown_count': sum(
+            item['status'] == 'unknown' for item in expected_contracts
+        ),
+        'gap_count': len(expected_gaps),
+        'readiness': expected_record['readiness'],
+    }
+    if summary.get('path') != _RECORD.as_posix() or summary.get(
+        'sha256'
+    ) != _sha256(record_path):
+        raise BoundaryContractError('边界契约摘要无效')
+    for field, value in counts.items():
+        if summary.get(field) != value:
+            raise BoundaryContractError(f'边界契约摘要的 {field} 不一致')
+    return BoundaryContractBundle(
+        contract_id=str(contract_id),
+        directory=directory,
+        manifest=manifest_path,
+        manifest_sha256=_sha256(manifest_path),
+        record_sha256=_sha256(record_path),
+        **counts,
+    )
+
+
+def prepare_boundary_contracts(
+    *, project_root: Path, semantic: Path
+) -> BoundaryContractBundle:
+    root = project_root.resolve()
+    semantic_path = _path(root, str(semantic), '语义 artifact')
+    semantic_ref = {
+        'path': semantic_path.relative_to(root).as_posix(),
+        'sha256': _sha256(semantic_path),
+    }
+    contracts, gaps = _extract_contracts(
+        _read(semantic_path, '语义 artifact'), semantic_path=semantic_path
+    )
+    readiness = 'with_gaps' if gaps else 'complete'
+    identity = {
+        'semantic': semantic_ref,
+        'contracts': contracts,
+        'gaps': gaps,
+        'readiness': readiness,
+    }
+    contract_id = (
+        'contracts-' + hashlib.sha256(_canonical(identity)).hexdigest()[:24]
+    )
+    root_directory = root / '.workspace' / 'boundary-contracts'
+    root_directory.mkdir(parents=True, exist_ok=True)
+    directory = root_directory / contract_id
+    if directory.exists():
+        return _load_bundle(directory=directory, project_root=root)
+    temporary = Path(
+        tempfile.mkdtemp(prefix='.boundary-contracts.', dir=root_directory)
+    )
+    try:
+        record = {
+            'schema_version': CONTRACT_SCHEMA_VERSION,
+            'semantic': semantic_ref,
+            'contracts': contracts,
+            'gaps': gaps,
+            'readiness': readiness,
+        }
+        record_path = temporary / _RECORD
+        record_path.write_text(
+            json.dumps(record, ensure_ascii=False, indent=2) + '\n',
+            encoding='utf-8',
+        )
+        manifest = {
+            'schema_version': CONTRACT_SCHEMA_VERSION,
+            'contract_id': contract_id,
+            'semantic': semantic_ref,
+            'record': {
+                'path': _RECORD.as_posix(),
+                'sha256': _sha256(record_path),
+                'contract_count': len(contracts),
+                'observed_count': sum(
+                    item['status'] == 'observed' for item in contracts
+                ),
+                'unknown_count': sum(
+                    item['status'] == 'unknown' for item in contracts
+                ),
+                'gap_count': len(gaps),
+                'readiness': readiness,
+            },
+        }
+        (temporary / _MANIFEST).write_text(
+            json.dumps(manifest, ensure_ascii=False, indent=2) + '\n',
+            encoding='utf-8',
+        )
+        temporary.rename(directory)
+    except Exception:
+        shutil.rmtree(temporary, ignore_errors=True)
+        raise
+    return _load_bundle(directory=directory, project_root=root)

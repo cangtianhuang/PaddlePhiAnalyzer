@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://paddlepaddle.org/schemas/phi-boundary/generic-boundary-contract-manifest-v1.schema.json",
+  "title": "PaddlePhiAnalyzer generic boundary contract manifest v1",
+  "type": "object",
+  "required": ["schema_version", "contract_id", "semantic", "record"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "contract_id": {"type": "string", "pattern": "^contracts-[0-9a-f]{24}$"},
+    "semantic": {
+      "type": "object",
+      "required": ["path", "sha256"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "sha256": {"$ref": "#/$defs/sha256"}
+      },
+      "additionalProperties": false
+    },
+    "record": {
+      "type": "object",
+      "required": [
+        "path",
+        "sha256",
+        "contract_count",
+        "observed_count",
+        "unknown_count",
+        "gap_count",
+        "readiness"
+      ],
+      "properties": {
+        "path": {"const": "boundary-contracts.json"},
+        "sha256": {"$ref": "#/$defs/sha256"},
+        "contract_count": {"type": "integer", "minimum": 0},
+        "observed_count": {"type": "integer", "minimum": 0},
+        "unknown_count": {"type": "integer", "minimum": 0},
+        "gap_count": {"type": "integer", "minimum": 0},
+        "readiness": {"enum": ["complete", "with_gaps"]}
+      },
+      "additionalProperties": false
+    }
+  },
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  },
+  "additionalProperties": false
+}

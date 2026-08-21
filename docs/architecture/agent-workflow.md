@@ -264,6 +264,7 @@ CREATED
 | `run-report-build` | `run_id` | JSON、Markdown、校验结果 | 已实现 |
 | `ast-build` | source、compile database 或 normalized command | 可恢复 normalized Clang AST artifact 和完整 manifest | 通用 C/C++/CUDA；仅语法 AST，不生成目标文件 |
 | `dependency-graph` | 候选、函数模型、选择 artifact | 稳定节点、调用边、模型状态和闭包缺口 | 显式 follow/exclude；不自动递归 |
+| `boundary-contracts` | 通用语义模型 | 输入、shape、bytes、offset、dtype、内存和 launch 契约 | 未知项和未覆盖项保持 gap |
 
 ## 8. 工具输出约定
 

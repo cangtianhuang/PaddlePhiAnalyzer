@@ -5,7 +5,7 @@
 frontend、IR、依赖闭包、边界契约、路径求解和 proof gate。旧的特定 Kernel 规则会在
 迁移完成后删除。
 
-当前阶段状态：阶段 0 已完成（`bf0fb8e`），阶段 1 已完成（`8899cb9`）；阶段 2 的依赖闭包 artifact 正在实现。
+当前阶段状态：阶段 0 已完成（`bf0fb8e`），阶段 1 已完成（`8899cb9`），阶段 2 已完成（`1a8f710`），阶段 3 已完成（待提交）；下一阶段为符号路径与覆盖。
 
 ## 目标与非目标
 
@@ -51,6 +51,10 @@ database/normalized command 两种入口，并固定 workspace Clang 的 AST-onl
 - 每个契约记录前置条件、后置条件、证据位置、状态和未知原因。
 - 契约不包含具体 Kernel 名称或固定 Paddle API 名称。
 - 验收：同一契约 schema 可用于不同注册项和不同 C/C++/CUDA 实现。
+
+实现：`boundary-contracts` 从通用 Kernel 语义模型生成稳定契约 ID、观察状态、位置和
+缺口；不识别具体 Kernel 或 API 名称。产物绑定输入语义 artifact 的路径和 SHA256，
+恢复时会重新提取并拒绝篡改或不一致记录。
 
 ### 阶段 4：符号路径与覆盖
 

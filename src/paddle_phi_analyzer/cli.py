@@ -20,6 +20,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from . import __version__
+from .analysis.boundary_contracts import prepare_boundary_contracts
 from .analysis.rules import rule_pack_metadata
 from .frontend.ast_artifact import prepare_ast_artifact
 from .frontend.file_inventory import build_inventory
@@ -514,6 +515,20 @@ def build_parser() -> argparse.ArgumentParser:
         default=Path('.'),
         help='分析器项目根目录',
     )
+    contracts_parser = subparsers.add_parser(
+        'boundary-contracts',
+        help='从通用语义模型生成边界契约',
+        description='提取输入、shape、bytes、offset、dtype、内存和 launch 契约并保留未知项',
+    )
+    contracts_parser.add_argument(
+        '--semantic', required=True, type=Path, help='语义 JSON artifact'
+    )
+    contracts_parser.add_argument(
+        '--project-root',
+        type=Path,
+        default=Path('.'),
+        help='分析器项目根目录',
+    )
     return parser
 
 
@@ -942,6 +957,29 @@ def _dependency_graph(args: argparse.Namespace) -> int:
     return 0
 
 
+def _boundary_contracts(args: argparse.Namespace) -> int:
+    project_root = args.project_root.resolve()
+    bundle = prepare_boundary_contracts(
+        project_root=project_root,
+        semantic=args.semantic,
+    )
+    print(
+        json.dumps(
+            {
+                'schema_version': 1,
+                'tool': 'boundary-contracts',
+                'tool_version': __version__,
+                'status': 'ok' if bundle.readiness == 'complete' else 'blocked',
+                'data': bundle.to_dict(project_root),
+                'diagnostics': [],
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -1005,6 +1043,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _ast_build(args)
         if args.command == 'dependency-graph':
             return _dependency_graph(args)
+        if args.command == 'boundary-contracts':
+            return _boundary_contracts(args)
     except (
         ValueError,
         RunStateError,

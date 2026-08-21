@@ -1,0 +1,113 @@
+# Copyright (c) 2026 PaddlePaddle Authors. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+import json
+
+import pytest
+
+from paddle_phi_analyzer.analysis.boundary_contracts import (
+    BoundaryContractError,
+    _load_bundle,
+    prepare_boundary_contracts,
+)
+
+
+def _semantic():
+    return {
+        'schema_version': 1,
+        'analysis_format': 'clang-semantic-facts-v1',
+        'kernel_model': {
+            'coverage': {'complete': True},
+            'gaps': [],
+            'inputs': [
+                {
+                    'name': 'tensor',
+                    'type': 'tensor',
+                    'role': 'tensor',
+                    'location': None,
+                }
+            ],
+            'observations': {
+                'shape_queries': [],
+                'byte_offset_calls': [],
+                'dtype': {'status': 'observed', 'value': 'float'},
+            },
+            'dependencies': [],
+            'conditions': [],
+            'memory_operations': [],
+            'launches': [],
+        },
+    }
+
+
+def test_boundary_contracts_are_generic_and_recoverable(tmp_path):
+    semantic = tmp_path / 'semantic.json'
+    semantic.write_text(json.dumps(_semantic()), encoding='utf-8')
+
+    first = prepare_boundary_contracts(project_root=tmp_path, semantic=semantic)
+    second = prepare_boundary_contracts(
+        project_root=tmp_path, semantic=semantic
+    )
+    record = json.loads(
+        (first.directory / 'boundary-contracts.json').read_text()
+    )
+
+    assert first.contract_id == second.contract_id
+    assert first.readiness == 'complete'
+    assert first.gap_count == 0
+    assert {item['kind'] for item in record['contracts']} == {'input', 'dtype'}
+    assert all('contract_id' in item for item in record['contracts'])
+
+
+def test_boundary_contracts_keep_memory_and_dtype_unknown(tmp_path):
+    semantic_value = _semantic()
+    semantic_value['kernel_model']['observations']['dtype'] = {
+        'status': 'unknown',
+        'reason': '未绑定',
+    }
+    semantic_value['kernel_model']['memory_operations'] = [
+        {'target': 'dynamic-operation', 'location': None}
+    ]
+    semantic = tmp_path / 'semantic.json'
+    semantic.write_text(json.dumps(semantic_value), encoding='utf-8')
+
+    bundle = prepare_boundary_contracts(
+        project_root=tmp_path, semantic=semantic
+    )
+    record = json.loads(
+        (bundle.directory / 'boundary-contracts.json').read_text()
+    )
+
+    assert bundle.readiness == 'with_gaps'
+    assert any(item['kind'] == 'memory' for item in record['contracts'])
+    assert any(
+        item['code'] == 'dtype-observation-unknown' for item in record['gaps']
+    )
+    assert any(
+        item['code'] == 'memory-contract-unknown' for item in record['gaps']
+    )
+
+
+def test_boundary_contracts_reject_changed_semantic_input(tmp_path):
+    semantic = tmp_path / 'semantic.json'
+    semantic.write_text(json.dumps(_semantic()), encoding='utf-8')
+    bundle = prepare_boundary_contracts(
+        project_root=tmp_path, semantic=semantic
+    )
+    semantic.write_text(
+        json.dumps({**_semantic(), 'changed': True}), encoding='utf-8'
+    )
+
+    with pytest.raises(BoundaryContractError, match='语义 artifact 发生变化'):
+        _load_bundle(directory=bundle.directory, project_root=tmp_path)
