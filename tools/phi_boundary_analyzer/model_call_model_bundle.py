@@ -24,7 +24,12 @@ from pathlib import Path
 from typing import Any
 
 from .build_bundle import BuildBundle
-from .dependency_model_bundle import build_function_model_details
+from .function_model import (
+    FunctionModelContext,
+    FunctionModelError,
+    FunctionModelProfile,
+    build_function_model,
+)
 from .model_call_source_bundle import ModelCallSourceBundle
 from .profile import HeaderProfile
 from .workspace import AnalysisTarget
@@ -59,6 +64,18 @@ _RECORD_SUMMARY_FIELDS = {
 
 class ModelCallModelBundleError(ValueError):
     pass
+
+
+def _function_model_profile(profile: HeaderProfile) -> FunctionModelProfile:
+    return FunctionModelProfile(
+        profile_id=profile.profile_id,
+        fingerprint=profile.fingerprint,
+        clang=profile.clang,
+        clang_version=profile.clang_version,
+        cuda_version=profile.cuda_version,
+        cuda_root=profile.cuda_root,
+        include_dirs=profile.include_dirs,
+    )
 
 
 def _sha256(path: Path) -> str:
@@ -131,18 +148,23 @@ def _prepare_record(
     function = candidate.get('function')
     if not isinstance(function, str) or not function:
         raise ModelCallModelBundleError('模型调用源码缺少函数名')
-    details = build_function_model_details(
-        output_directory=output_directory,
-        paddle_root=paddle_root,
-        target=target,
-        source_record=source_record,
-        candidate_id=candidate_id,
-        function=function,
-        build_bundle=build_bundle,
-        profile=profile,
-        gap_prefix='model-call',
-        nested_reason='该调用位于已选模型调用的函数体内，尚未决定是否继续。',
-    )
+    try:
+        details = build_function_model(
+            FunctionModelContext(
+                output_directory=output_directory,
+                paddle_root=paddle_root,
+                entry_source=target.source,
+                build_directory=build_bundle.directory,
+                source_record=source_record,
+                candidate_id=candidate_id,
+                function=function,
+                profile=_function_model_profile(profile),
+                gap_prefix='model-call',
+                nested_reason='该调用位于已选模型调用的函数体内，尚未决定是否继续。',
+            )
+        )
+    except FunctionModelError as error:
+        raise ModelCallModelBundleError(str(error)) from error
     return {
         'schema_version': MODEL_CALL_MODEL_SCHEMA_VERSION,
         'run_id': run_directory.name,

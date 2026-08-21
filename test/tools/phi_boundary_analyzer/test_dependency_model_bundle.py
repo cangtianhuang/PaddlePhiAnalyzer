@@ -26,12 +26,15 @@ from tools.phi_boundary_analyzer.dependency_model_bundle import (
     _MANIFEST_FIELDS,
     _RECORD_SUMMARY_FIELDS,
     DependencyModelBundleError,
-    _derive_command,
     load_dependency_model_bundle,
     prepare_dependency_model_bundle,
 )
 from tools.phi_boundary_analyzer.dependency_source_bundle import (
     DependencySourceBundle,
+)
+from tools.phi_boundary_analyzer.function_model import (
+    FunctionModelError,
+    _derive_command,
 )
 from tools.phi_boundary_analyzer.model_call_model_bundle import (
     _MANIFEST_FIELDS as MODEL_CALL_MANIFEST_FIELDS,
@@ -61,6 +64,10 @@ def _sha256(path: Path) -> str:
 def _write_json(path: Path, payload: object) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload), encoding='utf-8')
+
+
+def _fail_function_model(_context) -> dict[str, object]:
+    raise FunctionModelError('函数建模失败')
 
 
 def _context(tmp_path: Path, *, external: bool = False):
@@ -302,6 +309,33 @@ def test_dependency_model_uses_external_contract_without_parsing(tmp_path):
     assert bundle.gap_count == 0
 
 
+def test_dependency_model_translates_function_model_error(
+    tmp_path,
+    monkeypatch,
+):
+    project, paddle, run, target, source_bundle, build, profile = _context(
+        tmp_path
+    )
+    monkeypatch.setattr(
+        'tools.phi_boundary_analyzer.dependency_model_bundle.build_function_model',
+        _fail_function_model,
+    )
+
+    with pytest.raises(DependencyModelBundleError, match='函数建模失败'):
+        prepare_dependency_model_bundle(
+            project_root=project,
+            run_directory=run,
+            paddle_root=paddle,
+            target=target,
+            paddle_commit=COMMIT,
+            candidate_id=source_bundle.candidate_id,
+            source_bundle=source_bundle,
+            source_evidence_id=EVIDENCE_ID,
+            build_bundle=build,
+            profile=profile,
+        )
+
+
 def test_dependency_model_rejects_modified_ast(tmp_path):
     project, paddle, run, target, source_bundle, build, profile = _context(
         tmp_path
@@ -456,3 +490,31 @@ def test_model_call_model_keeps_external_source_gap(tmp_path):
     assert bundle.attempt_count == 0
     assert bundle.function_count == 1
     assert bundle.gap_count == 0
+
+
+def test_model_call_model_translates_function_model_error(
+    tmp_path,
+    monkeypatch,
+):
+    project, paddle, run, target, dependency_source, build, profile = _context(
+        tmp_path
+    )
+    source = _model_call_source(run, dependency_source)
+    monkeypatch.setattr(
+        'tools.phi_boundary_analyzer.model_call_model_bundle.build_function_model',
+        _fail_function_model,
+    )
+
+    with pytest.raises(ModelCallModelBundleError, match='函数建模失败'):
+        prepare_model_call_model_bundle(
+            project_root=project,
+            run_directory=run,
+            paddle_root=paddle,
+            target=target,
+            paddle_commit=COMMIT,
+            candidate_id=source.candidate_id,
+            source_bundle=source,
+            source_evidence_id=EVIDENCE_ID,
+            build_bundle=build,
+            profile=profile,
+        )
