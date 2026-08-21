@@ -35,7 +35,7 @@ frontend、IR、依赖闭包、边界契约、路径求解和 proof gate。旧�
 实现：`ast-build`、`generic-ast-manifest-v1` 和 `normalized-command-v1` 已提供 compile
 database/normalized command 两种入口，并固定 workspace Clang 的 AST-only 执行边界。
 `semantic-build` 将 AST lowering 结果持久化为绑定 AST、源码和命令 hash 的通用语义 artifact，
-为后续契约、路径和证明阶段提供稳定输入。
+为后续契约、路径和证明阶段提供稳定输入（实现：`c441f9e`）。
 
 ### 阶段 2：依赖闭包与函数模型
 
