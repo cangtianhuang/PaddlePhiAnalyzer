@@ -32,9 +32,12 @@ description: 使用 PaddlePhiAnalyzer 的运行状态工具和不可变证据，
 17. 遇到 `status=error` 时停止，解释诊断但不绕过门禁。
 18. 最终报告必须保留所有尚未解决的相关路径。除非人工显式修改仓库目标，否则不开始其他 Kernel，也不更新 Paddle。
 
-通用静态报告的结论固定为 `unknown`。它可以覆盖任意项目内文件、目录或注册发现的
-Kernel，并提供 AST/结构化/词法事实、解析诊断、语言覆盖和语义缺口；它不证明
-`SUPPORTED_STATIC`，也不替代固定 commit 的 `run-*` Kernel 状态机。
+`inventory`/`analyze`/`kernel-discover` 等通用静态入口只提供任意项目内文件、目录或注册
+发现 Kernel 的事实报告，结果保持 `unknown`，不证明 `SUPPORTED_STATIC`。需要有限范围的
+通用证明时，必须继续执行 `ast-build`、`semantic`、`boundary-contracts`、`symbolic-paths`、
+`generic-proof` 和 `generic-report`，并使用同一条经哈希校验的 artifact 链；只有所有
+proof obligations 闭合时才允许报告中出现 `supported_static`。该结论不替代固定 commit
+的 `run-*` Kernel 状态机，也不代表任意输入下的完整功能正确性。
 
 当前实现到 `REPORTED` 为止。正式报告必须由当前运行的 `run-report-build` 生成，并在到达 `REPORTED` 后停止；不得引用其他运行目录的结论。
 
