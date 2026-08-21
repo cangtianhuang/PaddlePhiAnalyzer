@@ -20,6 +20,42 @@ plugins/paddle-phi-analyzer/scripts/phi-tool <command> [arguments]
 
 成功时向 stdout 写一个 JSON 对象并返回 0。工具失败时向 stderr 写一个 JSON 错误对象并返回 2。参数格式本身错误时可能输出 argparse 文本，因为此时还没有形成有效的工具调用。
 
+## 通用静态入口
+
+通用入口与正式 `run-*` 状态机共享 workspace 环境，但不创建 Kernel 运行、不读取
+`.workspace/paddle` 之外的新版本，也不执行编译或 GPU。它们适合检查任意项目内文件、
+目录和显式 Kernel 目标：
+
+```bash
+plugins/paddle-phi-analyzer/scripts/phi-tool inventory \
+  --project-root . --path <file-or-directory>
+plugins/paddle-phi-analyzer/scripts/phi-tool analyze \
+  --project-root . --path <file-or-directory>
+plugins/paddle-phi-analyzer/scripts/phi-tool kernel-discover \
+  --project-root . --path <paddle-directory-or-file>
+plugins/paddle-phi-analyzer/scripts/phi-tool analyze \
+  --project-root . --target <target-descriptor.json>
+plugins/paddle-phi-analyzer/scripts/phi-tool rules
+plugins/paddle-phi-analyzer/scripts/phi-tool frontends
+```
+
+`inventory` 返回路径、语言、大小、SHA256、行数和预算诊断。`kernel-discover` 扫描
+直接 `PD_REGISTER_KERNEL` 注册并返回 `data.targets`；它不展开宏，也不启动正式运行。
+`analyze` 把清单交给已注册语言前端，生成 `.workspace/inspections/<inspection-id>/`
+下的 `inventory.json`、`analysis.json`、`report.json`、`report.md` 和 `manifest.json`。
+报告会核对源文件 hash、artifact hash、manifest 和 Markdown 同源关系，源文件变化或
+篡改都返回错误。通用规则的 `result` 固定为 `unknown`，`supported_static_gate.eligible`
+固定为 `false`；词法事实、解析失败和未覆盖语义必须分别保留，不能解释为安全证明。
+
+机器契约位于：
+
+- `schemas/phi-boundary/frontend/target-descriptor-v1.schema.json`
+- `schemas/phi-boundary/frontend/inventory-v1.schema.json`
+- `schemas/phi-boundary/frontend/kernel-discovery-v1.schema.json`
+- `schemas/phi-boundary/analysis/generic-analysis-v1.schema.json`
+- `schemas/phi-boundary/reporting/generic-file-report-v1.schema.json`
+- `schemas/phi-boundary/reporting/generic-inspection-manifest-v1.schema.json`
+
 ## 通用外层结构
 
 运行工具返回：

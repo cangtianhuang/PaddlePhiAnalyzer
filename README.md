@@ -29,7 +29,7 @@ load / GPU / ALL_LAYOUT / float / phi::LoadKernel
 
 外部 Agent 不能凭源码阅读直接给出“发现问题”或“当前规则内通过”，也不能跳过版本和状态门禁。进入仓库后的第一入口是 `AGENTS.md`；支持 Plugin 的环境可以加载 `plugins/paddle-phi-analyzer/`。完整架构见[面向 Agent 的工具集设计](docs/architecture/agent-workflow.md)。
 
-统一入口支持两种编排模式：`--mode kernel` 用于按状态机分析一个 Kernel；`--mode file` 用于检查指定文件或框架行为。分析器 CLI 另提供 `inventory`，对项目内任意文件或目录生成确定性清单。任何缺少依赖、工具错误、状态错误或完整性错误都立即停止，不自动重试或创建新运行绕过。
+根目录编排入口的 `--mode kernel` 和 `--mode file` 只决定 Executor/Reviewer 任务类型；它们不再切换开发与报告环境。分析器 CLI 提供通用静态入口：`inventory` 生成清单，`analyze --path` 分析任意文件或目录，`kernel-discover` 发现注册宏，`analyze --target` 分析显式通用 Kernel 目标，`rules` 和 `frontends` 查询可用扩展。通用模式只产生可追溯事实和缺口，结论固定为 `UNKNOWN`；正式 `run-*` 状态机仍由目标专用规则包控制。任何缺少依赖、工具错误、状态错误或完整性错误都立即停止，不自动重试或创建新运行绕过。
 
 ## 核心流程
 
@@ -107,6 +107,9 @@ plugins/paddle-phi-analyzer/scripts/phi-tool run-create \
 - 固定 Paddle commit、目标注册和 Header profile，并审计工作区完整性。
 - 生成最小编译资料，读取 Clang AST，描述输入、依赖和调用模型。
 - 对任意项目文件/目录生成路径、语言、大小、哈希和预算诊断清单。
+- 对 Python、JSON、TOML、C/C++/CUDA 和文本类文件调用可注册语言前端，保存 AST、结构化或词法事实。
+- 扫描任意目录中的 Paddle 注册宏，生成稳定的通用 Kernel 目标描述；未知 Kernel 不会复用 `LoadKernel` 专用规则。
+- 在 `.workspace/inspections/` 持久化通用清单、分析记录、JSON/Markdown 报告和哈希 manifest，并检测篡改或源文件变化。
 - 恢复调用参数关系，构建边界条件，检查路径并执行分类规则。
 - 通过规则包注册表声明适用目标、路径规则和分类器，`LoadKernel` 作为首个 Kernel 规则包。
 - 由同一分类资料生成 `report.json`、`report.md` 和哈希清单。

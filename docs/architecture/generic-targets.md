@@ -10,14 +10,42 @@ plugins/paddle-phi-analyzer/scripts/phi-tool inventory \
   --path <file-or-directory>
 ```
 
+直接生成通用报告：
+
+```bash
+plugins/paddle-phi-analyzer/scripts/phi-tool analyze \
+  --project-root . \
+  --path <file-or-directory>
+```
+
 清单会记录项目内相对路径、语言标签、大小、SHA256、文本行数、MIME 类型，以及
 文件数量/字节预算是否耗尽。遍历不跟随符号链接目录，并跳过 Git 和工具缓存目录。
 目标路径必须位于项目根目录内；超出预算返回 `status=blocked`，已经收集的条目和
 诊断仍保留。
 
 `inventory` 只负责确定性文件事实，不把文件内容直接当成安全结论。对未知语言、
-二进制或无法解析的文件，后续前端必须记录 `UNKNOWN` 或明确的不支持项。Kernel
-目标仍通过现有单 Kernel 状态机处理，`LoadKernel` 是当前回归规则。
+二进制或无法解析的文件，通用分析会记录 `unknown`、不支持项或解析缺口。通用报告
+不会编译、链接或运行目标代码，也不会把词法事实解释为边界安全证明。
+
+## Kernel 注册发现
+
+```bash
+plugins/paddle-phi-analyzer/scripts/phi-tool kernel-discover \
+  --project-root . \
+  --path <paddle-directory-or-file>
+```
+
+命令只扫描 `PD_REGISTER_KERNEL` 和 `PD_REGISTER_GENERAL_KERNEL` 的直接注册，输出
+稳定 `target_id`、后端、布局、dtype、实现入口、源码位置和宏诊断。宏定义、注释、
+字符串、参数不完整或预算耗尽都会保留为诊断；不会展开宏，也不会创建正式 `run-*`
+运行。输出中的 `targets` 可以作为 `analyze --target <json>` 的显式目标输入。
+
+当前内置前端通过以下命令查询；第三方扩展可以调用
+`frontend.language_analysis.register_frontend` 注册不重叠的语言集合：
+
+```bash
+plugins/paddle-phi-analyzer/scripts/phi-tool frontends
+```
 
 ## 规则包
 
@@ -29,5 +57,6 @@ plugins/paddle-phi-analyzer/scripts/phi-tool rules
 ```
 
 路径和分类 bundle 根据目标从注册表取得规则，而不是在运行时状态机中判断函数名。
-新增 Kernel 需要先注册独立规则包；没有唯一适用规则时工具返回错误，不能退回通用
-规则并生成安全结论。
+`generic-file-v1` 和 `generic-kernel-v1` 只允许通用事实报告，`supported_static_gate`
+始终为 false。`load-kernel-v1` 才是当前 `LoadKernel` 的专用规则。新增专用 Kernel
+需要注册独立规则包；没有唯一适用规则时工具返回错误，不能退回其他规则并生成安全结论。

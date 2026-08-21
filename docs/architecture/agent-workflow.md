@@ -223,6 +223,20 @@ CREATED
 
 ## 7. Agent 工具目录
 
+除固定 `run-*` 状态机外，CLI 还提供不创建运行的通用静态入口：
+
+| 工具 | 输入 | 主要输出 | 结论边界 |
+|---|---|---|---|
+| `inventory` | 项目内文件或目录 | 路径、语言、大小、哈希和预算诊断 | 不分析语义 |
+| `analyze --path` | 任意文件或目录 | 前端事实、缺口和 `.workspace/inspections/` 报告 | `unknown` |
+| `kernel-discover` | Paddle 文件或目录 | 注册变体、稳定目标和宏诊断 | 不启动 `run-*` |
+| `analyze --target` | 显式通用目标 JSON | 通用 Kernel 文件报告 | `unknown` |
+| `rules` / `frontends` | 无 | 已注册规则包或语言前端 | 能力查询 |
+
+通用前端可通过 registry 扩展；语义前端或专用规则必须显式注册，缺少覆盖时保留
+缺口，不能把 `UNKNOWN` 改写成 `SUPPORTED_STATIC`。这些命令与正式运行共享唯一
+`.workspace` 环境，不存在开发/报告两套环境。
+
 已开放的 CLI 名称直接列出；其余名称仍表示后续职责。
 
 | 工具 | 输入 | 主要输出 | 当前状态 |

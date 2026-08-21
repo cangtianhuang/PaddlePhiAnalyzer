@@ -1,21 +1,21 @@
 # 术语表
 
-## 环境模式
+## 工作环境
 
-`development` 是“能在当前机器完成分析”的模式；它接受本机已有工具版本，
-但会记录真实版本，结果不能宣称经过固定环境验证。
-
-`verified` 是“可复核发布”的模式；工具和 profile 必须符合锁文件中的精确要求。
+项目只有一个 workspace 环境。Python 依赖、Clang、`protoc`、CUDA headers 和
+环境锁都位于 `.workspace/`；开发、通用报告和正式运行共享同一环境，不存在
+`development` 与 `verified` 两套执行模式。
 
 ## Profile
 
 Profile 是一次解析所需的 Clang、CUDA headers、include 路径和 Paddle commit
-的组合描述。开发 profile 可以临时由本机环境发现，验证 profile 来自锁定文件。
+的组合描述。所有正式解析 profile 都来自锁定文件；通用词法前端不需要编译
+profile，但仍记录前端编号和静态分析缺口。
 
 ## Provenance
 
-Provenance 是结果的来源标签。`local-discovery` 表示开发模式自动发现，`locked`
-表示固定 profile。它不是分类结论，而是告诉读者结果的可信边界。
+Provenance 是结果的来源标签，例如 `locked` 表示固定 profile。它不是分类结论，
+而是告诉读者结果使用的环境和输入来源。
 
 ## 统一 Agent 入口
 

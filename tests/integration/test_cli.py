@@ -47,6 +47,7 @@ def test_help_lists_current_commands_in_chinese():
     assert 'inventory' in result.stdout
     assert 'analyze' in result.stdout
     assert 'kernel-discover' in result.stdout
+    assert 'frontends' in result.stdout
     assert 'rules' in result.stdout
     assert 'parse' not in result.stdout
     assert '\n    target-check ' not in result.stdout
@@ -104,6 +105,19 @@ def test_rules_command_lists_generic_and_load_rule_packs():
         'generic-file-v1',
         'generic-kernel-v1',
         'load-kernel-v1',
+    ]
+
+
+def test_frontends_command_lists_deterministic_language_registry():
+    result = run_cli('frontends')
+
+    assert result.returncode == 0, result.stderr
+    payload = json.loads(result.stdout)
+    assert [item['frontend_id'] for item in payload['data']['frontends']] == [
+        'c-family-lexical-v1',
+        'python-ast-v1',
+        'structured-data-v1',
+        'text-facts-v1',
     ]
 
 

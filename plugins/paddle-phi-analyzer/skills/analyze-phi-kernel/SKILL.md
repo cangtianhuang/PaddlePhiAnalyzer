@@ -9,7 +9,7 @@ description: 使用 PaddlePhiAnalyzer 的运行状态工具和不可变证据，
 
 从 PaddlePhiAnalyzer 仓库根目录开始，并遵守 `AGENTS.md`。Agent 编排统一使用 `./paddle-phi-agent.sh`；该入口只准备任务、检查环境和汇总输出，不启动子 Agent。
 
-主 Agent 的顺序固定为：先创建 Executor，等待其完成并确认日志，再创建 Reviewer。Executor 执行 `kernel` 模式的工具调用和分析；`file` 模式用于检查指定文件或框架行为。Reviewer 独立复核 Executor、工具证据和测试框架，主 Agent 最后根据 JSON、证据和两份日志出具最终报告。
+主 Agent 的顺序固定为：先创建 Executor，等待其完成并确认日志，再创建 Reviewer。Executor 执行 `kernel` 模式的正式状态机；`file` 模式用于检查指定文件或框架行为。需要泛化静态检查时，使用 Plugin 的 `inventory`、`analyze`、`kernel-discover`、`rules` 和 `frontends` 命令，不把它们伪装成 `run-*` 证据。Reviewer 独立复核 Executor、工具证据和测试框架，主 Agent 最后根据 JSON、证据和两份日志出具最终报告。
 
 入口和工具采用严格失败策略：缺少依赖、工具错误、状态错误或完整性错误时立即停止，不自动重试，不创建新运行绕过，也不手工修补运行目录。
 
@@ -31,6 +31,10 @@ description: 使用 PaddlePhiAnalyzer 的运行状态工具和不可变证据，
 16. 把工具 JSON 作为状态和证据来源，不能根据退出文字或源码阅读自行判断成功。
 17. 遇到 `status=error` 时停止，解释诊断但不绕过门禁。
 18. 最终报告必须保留所有尚未解决的相关路径。除非人工显式修改仓库目标，否则不开始其他 Kernel，也不更新 Paddle。
+
+通用静态报告的结论固定为 `unknown`。它可以覆盖任意项目内文件、目录或注册发现的
+Kernel，并提供 AST/结构化/词法事实、解析诊断、语言覆盖和语义缺口；它不证明
+`SUPPORTED_STATIC`，也不替代固定 commit 的 `run-*` Kernel 状态机。
 
 当前实现到 `REPORTED` 为止。正式报告必须由当前运行的 `run-report-build` 生成，并在到达 `REPORTED` 后停止；不得引用其他运行目录的结论。
 

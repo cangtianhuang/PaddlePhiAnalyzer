@@ -325,12 +325,27 @@ class TextFrontend:
         )
 
 
-_FRONTENDS: tuple[LanguageFrontend, ...] = (
+_FRONTENDS: list[LanguageFrontend] = [
     PythonFrontend(),
     StructuredDataFrontend(),
     CFamilyFrontend(),
     TextFrontend(),
-)
+]
+
+
+def register_frontend(frontend: LanguageFrontend) -> None:
+    """Register one deterministic frontend for uncovered languages."""
+    if not frontend.frontend_id or not frontend.languages:
+        raise LanguageFrontendError('语言前端必须声明编号和语言')
+    if any(item.frontend_id == frontend.frontend_id for item in _FRONTENDS):
+        raise LanguageFrontendError(f'语言前端编号重复：{frontend.frontend_id}')
+    covered = set().union(*(item.languages for item in _FRONTENDS))
+    overlap = covered.intersection(frontend.languages)
+    if overlap:
+        raise LanguageFrontendError(
+            f'语言已经有前端：{", ".join(sorted(overlap))}'
+        )
+    _FRONTENDS.append(frontend)
 
 
 def analyze_file(path: Path, *, language: str) -> FileAnalysis:
@@ -358,5 +373,5 @@ def frontend_metadata() -> tuple[dict[str, object], ...]:
             'frontend_id': frontend.frontend_id,
             'languages': sorted(frontend.languages),
         }
-        for frontend in _FRONTENDS
+        for frontend in sorted(_FRONTENDS, key=lambda item: item.frontend_id)
     )

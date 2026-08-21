@@ -22,6 +22,7 @@ from . import __version__
 from .analysis.rules import rule_pack_metadata
 from .frontend.file_inventory import build_inventory
 from .frontend.kernel_discovery import discover_kernels
+from .frontend.language_analysis import frontend_metadata
 from .frontend.target import descriptor_from_path, load_target_descriptor
 from .frontend.workspace import WorkspaceConfigError
 from .reporting.generic_report import prepare_generic_report
@@ -420,6 +421,11 @@ def build_parser() -> argparse.ArgumentParser:
         help='列出已注册分析规则包',
         description='列出规则适用目标、分类器和能力门禁',
     )
+    subparsers.add_parser(
+        'frontends',
+        help='列出已注册语言前端',
+        description='列出语言标签、前端编号和静态分析能力',
+    )
     return parser
 
 
@@ -667,6 +673,24 @@ def _rules() -> int:
     return 0
 
 
+def _frontends() -> int:
+    print(
+        json.dumps(
+            {
+                'schema_version': 1,
+                'tool': 'frontends',
+                'tool_version': __version__,
+                'status': 'ok',
+                'data': {'frontends': list(frontend_metadata())},
+                'diagnostics': [],
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -722,6 +746,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _kernel_discover(args)
         if args.command == 'rules':
             return _rules()
+        if args.command == 'frontends':
+            return _frontends()
     except (
         ValueError,
         RunStateError,
