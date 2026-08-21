@@ -65,7 +65,9 @@ database/normalized command 两种入口，并固定 workspace Clang 的 AST-onl
 
 实现：`symbolic-paths` 对通用条件生成有限分支笛卡尔积，保存稳定路径 ID、决策、契约
 操作顺序、源码位置、覆盖计数和 Z3 结果。路径结果与安全状态分离；`sat` 只代表约束
-可满足，契约 unknown、循环上界、位置缺失和路径预算均保留 blocker。
+可满足，契约 unknown、循环上界、位置缺失和路径预算均保留 blocker。结构化整数、变量、
+比较、逻辑和基础算术表达式会进入 Z3；除法、取模、整数溢出和位宽未知会明确生成 blocker，
+不因求解器返回 `sat` 而转成安全结论（补充实现：`a79bec1`）。
 
 ### 阶段 5：通用证明门
 
