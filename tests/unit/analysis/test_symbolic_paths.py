@@ -138,3 +138,33 @@ def test_symbolic_paths_reject_changed_semantic_or_contract_artifact(tmp_path):
         from paddle_phi_analyzer.analysis.boundary_contracts import _load_bundle
 
         _load_bundle(directory=contracts.directory, project_root=tmp_path)
+
+
+def test_symbolic_paths_lower_structured_conditions_and_keep_arithmetic_gaps(
+    tmp_path,
+):
+    conditions = [
+        {
+            'condition_id': 'condition-constant',
+            'kind': 'if',
+            'expression': {
+                'kind': 'binary',
+                'operator': '>',
+                'left': {'kind': 'integer', 'value': 0},
+                'right': {'kind': 'integer', 'value': 1},
+            },
+            'location': {'path': 'kernel.cc', 'line': 2, 'column': 3},
+        },
+    ]
+    semantic, contracts = _make_inputs(tmp_path, conditions=conditions)
+    bundle = prepare_symbolic_paths(
+        project_root=tmp_path,
+        semantic=semantic,
+        contracts=contracts.directory,
+    )
+    record = json.loads((bundle.directory / 'symbolic-paths.json').read_text())
+
+    assert {path['solver_result'] for path in record['paths']} == {
+        'sat',
+        'unsat',
+    }

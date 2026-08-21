@@ -30,7 +30,18 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from z3 import Bool, Solver, get_version_string, sat, unsat
+from z3 import (
+    And,
+    Bool,
+    BoolRef,
+    Int,
+    IntVal,
+    Or,
+    Solver,
+    get_version_string,
+    sat,
+    unsat,
+)
 
 from .boundary_contracts import (
     BoundaryContractBundle,
@@ -164,6 +175,97 @@ def _condition_expression(condition: dict[str, Any]) -> str:
     )
 
 
+def _z3_expression(
+    expression: object, variables: dict[str, object]
+) -> object | None:
+    """Lower the small, structured expression vocabulary emitted by the IR."""
+    if not isinstance(expression, dict):
+        return None
+    kind = expression.get('kind')
+    if kind == 'integer' and isinstance(expression.get('value'), int):
+        return IntVal(expression['value'])
+    if kind == 'variable' and isinstance(expression.get('name'), str):
+        return variables.setdefault(expression['name'], Int(expression['name']))
+    if kind == 'unary':
+        value = _z3_expression(expression.get('value'), variables)
+        if value is None:
+            return None
+        operator = expression.get('operator')
+        if operator == '-':
+            return -value
+        if operator == '+':
+            return value
+        if operator in {'!', 'not'}:
+            return ~value if isinstance(value, BoolRef) else None
+        return None
+    if kind != 'binary':
+        return None
+    left = _z3_expression(expression.get('left'), variables)
+    right = _z3_expression(expression.get('right'), variables)
+    if left is None or right is None:
+        return None
+    operator = expression.get('operator')
+    operations = {
+        '+': lambda: left + right,
+        '-': lambda: left - right,
+        '*': lambda: left * right,
+        '/': lambda: left / right,
+        '%': lambda: left % right,
+        '==': lambda: left == right,
+        '!=': lambda: left != right,
+        '<': lambda: left < right,
+        '<=': lambda: left <= right,
+        '>': lambda: left > right,
+        '>=': lambda: left >= right,
+        '&&': lambda: And(left, right),
+        '||': lambda: Or(left, right),
+    }
+    operation = operations.get(operator)
+    if operation is None:
+        return None
+    try:
+        return operation()
+    except (TypeError, ValueError, ZeroDivisionError):
+        return None
+
+
+def _expression_blockers(
+    expression: object, condition_id: str
+) -> list[dict[str, object]]:
+    blockers: list[dict[str, object]] = []
+    if not isinstance(expression, dict):
+        return blockers
+    if expression.get('kind') == 'binary':
+        operator = expression.get('operator')
+        if operator in {'+', '-', '*'}:
+            blockers.append(
+                {
+                    'code': 'integer-overflow-unproven',
+                    'message': '整数算术的位宽和溢出条件尚未证明。',
+                    'condition_id': condition_id,
+                }
+            )
+        if operator in {'/', '%'}:
+            blockers.append(
+                {
+                    'code': 'division-safety-unproven',
+                    'message': '除法或取模的除数非零及溢出条件尚未证明。',
+                    'condition_id': condition_id,
+                }
+            )
+        blockers.extend(
+            _expression_blockers(expression.get('left'), condition_id)
+        )
+        blockers.extend(
+            _expression_blockers(expression.get('right'), condition_id)
+        )
+    elif expression.get('kind') in {'unary', 'cast'}:
+        blockers.extend(
+            _expression_blockers(expression.get('value'), condition_id)
+        )
+    return blockers
+
+
 def _operation_records(
     model: dict[str, Any], contracts: list[dict[str, Any]]
 ) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
@@ -258,12 +360,10 @@ def _build_paths(
     for item in operation_gaps:
         gaps.append({'gap_id': _stable('gap-', item), **item})
 
-    branch_ids: list[str] = []
     decisions: list[dict[str, object]] = []
     loop_found = False
     for index, condition in enumerate(conditions, start=1):
         condition_id = _condition_name(condition, index)
-        branch_ids.append(condition_id)
         kind = condition.get('kind')
         if kind in {'for', 'while', 'do', 'range'}:
             loop_found = True
@@ -272,6 +372,7 @@ def _build_paths(
             'condition_id': condition_id,
             'kind': kind if isinstance(kind, str) else 'unknown',
             'expression': expression,
+            'expression_value': condition.get('expression'),
             'location': condition.get('location'),
             'branches': ['true', 'false'],
         }
@@ -283,6 +384,10 @@ def _build_paths(
                 'condition_id': condition_id,
             }
             gaps.append({'gap_id': _stable('gap-', gap), **gap})
+        for blocker in _expression_blockers(
+            condition.get('expression'), condition_id
+        ):
+            gaps.append({'gap_id': _stable('gap-', blocker), **blocker})
     if loop_found:
         gap = {
             'code': 'loop-bound-unproven',
@@ -327,9 +432,16 @@ def _build_paths(
         ]
         solver = Solver()
         solver.set(timeout=1000)
-        symbolic = [Bool(f'path_{index}') for index in range(len(constraints))]
-        for symbol, constraint in zip(symbolic, constraints, strict=True):
-            solver.add(symbol if constraint['branch'] == 'true' else ~symbol)
+        variables: dict[str, object] = {}
+        for decision, constraint in zip(decisions, constraints, strict=True):
+            term = _z3_expression(decision.get('expression_value'), variables)
+            if term is None:
+                term = Bool(str(decision['condition_id']))
+            elif not isinstance(term, BoolRef):
+                term = term != 0
+            if constraint['branch'] == 'false':
+                term = ~term
+            solver.add(term)
         solver_result = solver.check()
         result = (
             'sat'
