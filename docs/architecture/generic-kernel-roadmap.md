@@ -5,7 +5,7 @@
 frontend、IR、依赖闭包、边界契约、路径求解和 proof gate。旧的特定 Kernel 规则会在
 迁移完成后删除。
 
-当前阶段状态：阶段 0 已完成（`bf0fb8e`），阶段 1 已完成（`8899cb9`），阶段 2 已完成（`1a8f710`），阶段 3 已完成（`bc8afd1`）；阶段 4 的符号路径与覆盖正在实现。
+当前阶段状态：阶段 0 已完成（`bf0fb8e`），阶段 1 已完成（`8899cb9`），阶段 2 已完成（`1a8f710`），阶段 3 已完成（`bc8afd1`），阶段 4 已完成（`ca06ac2`）；阶段 5 的通用证明门正在实现。
 
 ## 目标与非目标
 
@@ -73,6 +73,10 @@ database/normalized command 两种入口，并固定 workspace Clang 的 AST-onl
 - 证明范围必须写入报告；范围外结论一律 unknown。
 - 发现明确违反通用契约时生成 `bug`，但不得依赖 Kernel 专用规则。
 - 验收：所有 proof obligation 可逐条复核，任何缺失证据都阻塞通过。
+
+实现：`generic-proof` 绑定语义、边界契约和符号路径三类 artifact，逐条检查完整性、
+契约 observed 状态和路径覆盖。只有全部义务闭合才生成有限范围的 `supported_static`；
+否则保留 `unknown` 和 blocker。
 
 ### 阶段 6：报告、缓存和性能
 

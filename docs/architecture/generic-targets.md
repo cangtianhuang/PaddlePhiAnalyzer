@@ -115,6 +115,19 @@ plugins/paddle-phi-analyzer/scripts/phi-tool symbolic-paths \
 判断路径约束是否可满足，`safety` 始终为 `unknown`；未解析表达式、循环上界、契约未知、
 未定位操作和路径预算都会成为 blocker。篡改语义、契约或路径记录会被恢复校验拒绝。
 
+生成通用证明门：
+
+```bash
+plugins/paddle-phi-analyzer/scripts/phi-tool generic-proof \
+  --project-root . --semantic <semantic.json> \
+  --contracts .workspace/boundary-contracts/<contract-id> \
+  --paths .workspace/symbolic-paths/<path-id>
+```
+
+`generic-proof` 产物位于 `.workspace/generic-proofs/<proof-id>/`，逐条绑定语义、契约和路径
+manifest/record。只有语义完整、契约全部为 `observed`、路径覆盖完整且无 blocker 时，才会
+在声明的有限范围内返回 `supported_static`；任何未知值或缺口都会返回 `unknown`。
+
 指定 `--entry` 时，结果还包含 `generic-kernel-semantic-model-v1`，统一记录入口参数角色、
 依赖调用、条件表达式、内存操作和 CUDA launch 配置。无法解析的调用、opaque 节点和未
 归属节点保留在 `gaps`，未知值不会被猜测，也不会改变通用报告的 `unknown` 结果。对显式

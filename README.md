@@ -31,7 +31,7 @@ load / GPU / ALL_LAYOUT / float / phi::LoadKernel
 
 外部 Agent 不能凭源码阅读直接给出“发现问题”或“当前规则内通过”，也不能跳过版本和状态门禁。进入仓库后的第一入口是 `AGENTS.md`；支持 Plugin 的环境可以加载 `plugins/paddle-phi-analyzer/`。完整架构见[面向 Agent 的工具集设计](docs/architecture/agent-workflow.md)。
 
-根目录编排入口的 `--mode kernel` 和 `--mode file` 只决定 Executor/Reviewer 任务类型；它们不再切换开发与报告环境。分析器 CLI 提供通用静态入口：`inventory` 生成清单，`ast-build` 从 compile database 或 normalized command 生成绑定源码、命令、profile 和 Git revision 的 AST artifact，`dependency-graph` 从显式候选、模型和选择记录建立可重放依赖闭包，`boundary-contracts` 从语义模型生成输入、shape、bytes、offset、dtype、内存和 launch 契约，`symbolic-paths` 从契约枚举有限分支路径并生成覆盖 artifact，`analyze --path` 分析任意文件或目录，`kernel-discover` 发现注册宏，`analyze --target` 分析显式通用 Kernel 目标，`rules` 和 `frontends` 查询可用扩展。正式 `run-*` 状态机和通用静态入口都只消费统一 artifact，并在证据不足时保留 `UNKNOWN`；不存在按 Kernel 名称注册的专用规则包。任何缺少依赖、工具错误、状态错误或完整性错误都立即停止，不自动重试或创建新运行绕过。
+根目录编排入口的 `--mode kernel` 和 `--mode file` 只决定 Executor/Reviewer 任务类型；它们不再切换开发与报告环境。分析器 CLI 提供通用静态入口：`inventory` 生成清单，`ast-build` 从 compile database 或 normalized command 生成绑定源码、命令、profile 和 Git revision 的 AST artifact，`dependency-graph` 从显式候选、模型和选择记录建立可重放依赖闭包，`boundary-contracts` 从语义模型生成输入、shape、bytes、offset、dtype、内存和 launch 契约，`symbolic-paths` 从契约枚举有限分支路径并生成覆盖 artifact，`generic-proof` 按契约和路径逐条检查通用证明义务，`analyze --path` 分析任意文件或目录，`kernel-discover` 发现注册宏，`analyze --target` 分析显式通用 Kernel 目标，`rules` 和 `frontends` 查询可用扩展。正式 `run-*` 状态机和通用静态入口都只消费统一 artifact，并在证据不足时保留 `UNKNOWN`；不存在按 Kernel 名称注册的专用规则包。任何缺少依赖、工具错误、状态错误或完整性错误都立即停止，不自动重试或创建新运行绕过。
 
 ## 核心流程
 

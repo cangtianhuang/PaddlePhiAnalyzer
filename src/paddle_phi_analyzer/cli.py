@@ -21,6 +21,7 @@ from pathlib import Path
 
 from . import __version__
 from .analysis.boundary_contracts import prepare_boundary_contracts
+from .analysis.proof_bundle import prepare_generic_proof
 from .analysis.rules import rule_pack_metadata
 from .analysis.symbolic_paths import prepare_symbolic_paths
 from .frontend.ast_artifact import prepare_ast_artifact
@@ -547,6 +548,26 @@ def build_parser() -> argparse.ArgumentParser:
         default=Path('.'),
         help='分析器项目根目录',
     )
+    proof_parser = subparsers.add_parser(
+        'generic-proof',
+        help='根据契约和符号路径生成通用证明门 artifact',
+        description='逐条检查通用证明义务；只有全部闭合才允许有限范围 supported_static',
+    )
+    proof_parser.add_argument(
+        '--semantic', required=True, type=Path, help='语义 JSON artifact'
+    )
+    proof_parser.add_argument(
+        '--contracts', required=True, type=Path, help='边界契约 artifact 目录'
+    )
+    proof_parser.add_argument(
+        '--paths', required=True, type=Path, help='符号路径 artifact 目录'
+    )
+    proof_parser.add_argument(
+        '--project-root',
+        type=Path,
+        default=Path('.'),
+        help='分析器项目根目录',
+    )
     return parser
 
 
@@ -1022,6 +1043,31 @@ def _symbolic_paths(args: argparse.Namespace) -> int:
     return 0
 
 
+def _generic_proof(args: argparse.Namespace) -> int:
+    project_root = args.project_root.resolve()
+    bundle = prepare_generic_proof(
+        project_root=project_root,
+        semantic=args.semantic,
+        contracts=args.contracts,
+        paths=args.paths,
+    )
+    print(
+        json.dumps(
+            {
+                'schema_version': 1,
+                'tool': 'generic-proof',
+                'tool_version': __version__,
+                'status': 'ok' if bundle.eligible else 'blocked',
+                'data': bundle.to_dict(project_root),
+                'diagnostics': [],
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -1089,6 +1135,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _boundary_contracts(args)
         if args.command == 'symbolic-paths':
             return _symbolic_paths(args)
+        if args.command == 'generic-proof':
+            return _generic_proof(args)
     except (
         ValueError,
         RunStateError,
