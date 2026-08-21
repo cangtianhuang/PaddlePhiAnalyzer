@@ -630,12 +630,20 @@ def _analyze(args: argparse.Namespace) -> int:
         )
     semantic = None
     if args.ast is not None:
-        if not args.entry:
+        entry = args.entry or target.entry
+        if (
+            target.kind == 'kernel'
+            and target.entry
+            and args.entry
+            and args.entry != target.entry
+        ):
+            raise ValueError('--entry 必须与 kernel 目标的 entry 一致')
+        if not entry:
             raise ValueError('--ast 必须同时指定 --entry')
         semantic = analyze_semantic_ast(
             load_ast_artifact(args.ast),
             project_root=project_root,
-            entry=args.entry,
+            entry=entry,
         )
     inventory = build_inventory(
         target,

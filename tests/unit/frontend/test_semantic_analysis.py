@@ -75,6 +75,12 @@ def test_semantic_frontend_extracts_kernel_facts_and_lowering_coverage(
     assert facts['cast_count'] >= 1
     assert facts['branch_count'] >= 1
     assert result['lowering']['entry'] == 'Kernel'
+    model = result['kernel_model']
+    assert model['analysis_format'] == 'generic-kernel-semantic-model-v1'
+    assert model['function']['parameters'][0]['role'] == 'tensor'
+    assert model['summary']['condition_count'] == 1
+    assert any(item['target'] == 'launch' for item in model['dependencies'])
+    assert model['coverage']['unknown_values_are_preserved'] is True
     assert result['coverage']['semantic_frontend'] == 'clang-semantic-v1'
     schema = json.loads(
         (
@@ -83,6 +89,13 @@ def test_semantic_frontend_extracts_kernel_facts_and_lowering_coverage(
         ).read_text(encoding='utf-8')
     )
     Draft202012Validator(schema).validate(result)
+    model_schema = json.loads(
+        (
+            PROJECT_ROOT / 'schemas/phi-boundary/analysis/'
+            'generic-kernel-semantic-model-v1.schema.json'
+        ).read_text(encoding='utf-8')
+    )
+    Draft202012Validator(model_schema).validate(model)
 
 
 def test_semantic_frontend_reports_missing_entry_as_gap(tmp_path):

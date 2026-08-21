@@ -108,6 +108,20 @@ def _markdown(record: dict[str, object], inspection_id: str) -> str:
             f'- normalized Clang AST：`{"complete" if status else "partial"}`'
         )
         lines.append(f'- 语义缺口：{len(semantic.get("gaps", []))}')
+        kernel_model = semantic.get('kernel_model')
+        if isinstance(kernel_model, dict):
+            model_summary = kernel_model.get('summary')
+            if isinstance(model_summary, dict):
+                lines.append(
+                    '- Kernel 模型：'
+                    f'{model_summary.get("dependency_count", 0)} 个依赖，'
+                    f'{model_summary.get("condition_count", 0)} 个条件，'
+                    f'{model_summary.get("launch_count", 0)} 个 launch'
+                )
+            else:
+                lines.append('- Kernel 模型：已生成')
+        else:
+            lines.append('- Kernel 模型：未生成')
     else:
         lines.append('- normalized Clang AST：未提供')
     lines.extend(

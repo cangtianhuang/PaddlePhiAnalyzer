@@ -23,6 +23,7 @@
     "lowering": {"type": ["object", "null"]},
     "diagnostics": {"type": "array", "items": {"type": "object"}},
     "gaps": {"type": "array", "items": {"type": "object"}},
+    "kernel_model": {"type": ["object", "null"]},
     "coverage": {
       "type": "object",
       "required": ["semantic_frontend", "has_entry_model", "complete"],

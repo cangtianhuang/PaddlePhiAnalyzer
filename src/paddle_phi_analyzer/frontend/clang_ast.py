@@ -237,6 +237,11 @@ def _ast_node(
     type_name = (
         type_payload.get('qualType') if isinstance(type_payload, dict) else None
     )
+    if not isinstance(type_name, str):
+        normalized_type = payload.get('type_name')
+        type_name = (
+            normalized_type if isinstance(normalized_type, str) else None
+        )
     location = _merge_location(_source_location(payload), parent_location)
     raw_children = payload.get('inner')
     if not isinstance(raw_children, list):
@@ -259,11 +264,14 @@ def _ast_node(
         type_name=type_name,
         value=payload.get('value'),
         opcode=payload.get('opcode'),
-        cast_kind=payload.get('castKind'),
-        value_category=payload.get('valueCategory'),
+        cast_kind=payload.get('castKind') or payload.get('cast_kind'),
+        value_category=payload.get('valueCategory')
+        or payload.get('value_category'),
         referenced_name=referenced.get('name'),
         referenced_kind=referenced.get('kind'),
-        has_else=payload.get('hasElse') is True,
+        has_else=(
+            payload.get('hasElse') is True or payload.get('has_else') is True
+        ),
         location=location,
         children=children,
     )

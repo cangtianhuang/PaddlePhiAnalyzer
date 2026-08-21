@@ -6,6 +6,7 @@ from pathlib import Path
 
 from ..frontend.clang_ast import AstUnit
 from ..frontend.semantic_analysis import analyze_ast_unit
+from .kernel_semantics import build_kernel_semantic_model
 from .lowering import lower_ast_function
 
 
@@ -68,6 +69,12 @@ def _lowering_facts(
                 'kinds': sorted(lowering.unaccounted_ast_kind_counts),
             }
         )
+    kernel_model, model_gaps = build_kernel_semantic_model(
+        lowering,
+        source=unit.source,
+        project_root=project_root,
+    )
+    gaps.extend(model_gaps)
     return (
         {
             'entry': entry,
@@ -81,6 +88,7 @@ def _lowering_facts(
             'unaccounted_ast_kind_counts': lowering.unaccounted_ast_kind_counts,
             'opaque_reasons': list(lowering.opaque_reasons),
             'skipped_reasons': list(lowering.skipped_reasons),
+            'kernel_model': kernel_model,
         },
         gaps,
     )
@@ -89,9 +97,15 @@ def _lowering_facts(
 def analyze_semantic_ast(
     unit: AstUnit, *, project_root: Path, entry: str | None = None
 ) -> dict[str, object]:
-    return analyze_ast_unit(
+    result = analyze_ast_unit(
         unit,
         project_root=project_root,
         entry=entry,
         lowering_facts=_lowering_facts,
     )
+    lowering = result.get('lowering')
+    if isinstance(lowering, dict):
+        kernel_model = lowering.get('kernel_model')
+        if isinstance(kernel_model, dict):
+            result['kernel_model'] = kernel_model
+    return result

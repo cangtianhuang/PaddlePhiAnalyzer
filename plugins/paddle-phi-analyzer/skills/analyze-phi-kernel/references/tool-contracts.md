@@ -52,6 +52,14 @@ plugins/paddle-phi-analyzer/scripts/phi-tool semantic \
 Tensor 查询、内存操作、CUDA launch 和 IR lowering 覆盖率；它不重新编译源码，也不
 改变分类结果。缺少入口、Opaque 或 unaccounted 节点会保留为 gap。
 
+提供 `--entry` 时，`data` 还包含 `kernel_model`，格式为
+`generic-kernel-semantic-model-v1`。该模型只汇总已 lowering 的 IR 事实：入口参数角色、
+依赖调用、条件、内存操作和 launch 配置。未解析调用和无法结构化的节点进入模型及外层
+`gaps`；模型的 `coverage.unknown_values_are_preserved` 固定为 true，不能据此生成
+`SUPPORTED_STATIC`。对应契约为：
+
+- `schemas/phi-boundary/analysis/generic-kernel-semantic-model-v1.schema.json`
+
 机器契约位于：
 
 - `schemas/phi-boundary/frontend/target-descriptor-v1.schema.json`
@@ -61,6 +69,7 @@ Tensor 查询、内存操作、CUDA launch 和 IR lowering 覆盖率；它不重
 - `schemas/phi-boundary/reporting/generic-file-report-v1.schema.json`
 - `schemas/phi-boundary/reporting/generic-inspection-manifest-v1.schema.json`
 - `schemas/phi-boundary/analysis/clang-semantic-facts-v1.schema.json`
+- `schemas/phi-boundary/analysis/generic-kernel-semantic-model-v1.schema.json`
 
 ## 通用外层结构
 
