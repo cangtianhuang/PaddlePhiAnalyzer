@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://paddlepaddle.org/schemas/phi-boundary/generic-symbolic-path-manifest-v1.schema.json",
+  "title": "PaddlePhiAnalyzer generic symbolic path manifest v1",
+  "type": "object",
+  "required": ["schema_version", "path_id", "semantic", "contracts", "record"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "path_id": {"type": "string", "pattern": "^paths-[0-9a-f]{24}$"},
+    "semantic": {
+      "type": "object",
+      "required": ["path", "sha256"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "sha256": {"$ref": "#/$defs/sha256"}
+      },
+      "additionalProperties": false
+    },
+    "contracts": {
+      "type": "object",
+      "required": ["contract_id", "manifest_sha256", "record_sha256"],
+      "properties": {
+        "contract_id": {"type": "string", "pattern": "^contracts-[0-9a-f]{24}$"},
+        "manifest_sha256": {"$ref": "#/$defs/sha256"},
+        "record_sha256": {"$ref": "#/$defs/sha256"}
+      },
+      "additionalProperties": false
+    },
+    "record": {
+      "type": "object",
+      "required": [
+        "path",
+        "sha256",
+        "path_count",
+        "branch_count",
+        "explored_branch_count",
+        "blocker_count",
+        "gap_count",
+        "readiness"
+      ],
+      "properties": {
+        "path": {"const": "symbolic-paths.json"},
+        "sha256": {"$ref": "#/$defs/sha256"},
+        "path_count": {"type": "integer", "minimum": 1},
+        "branch_count": {"type": "integer", "minimum": 0},
+        "explored_branch_count": {"type": "integer", "minimum": 0},
+        "blocker_count": {"type": "integer", "minimum": 0},
+        "gap_count": {"type": "integer", "minimum": 0},
+        "readiness": {"enum": ["complete", "with_gaps"]}
+      },
+      "additionalProperties": false
+    }
+  },
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  },
+  "additionalProperties": false
+}

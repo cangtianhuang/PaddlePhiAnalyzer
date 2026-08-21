@@ -102,6 +102,19 @@ dtype、调用、控制流、内存和 launch 记录 `observed`/`unknown` 状态
 稳定 ID。任何未覆盖 lowering、未知输入、未解析依赖或未证明操作都会成为 gap；产物位于
 `.workspace/boundary-contracts/<contract-id>/`，并绑定语义文件哈希。
 
+从契约生成通用符号路径：
+
+```bash
+plugins/paddle-phi-analyzer/scripts/phi-tool symbolic-paths \
+  --project-root . --semantic <semantic.json> \
+  --contracts .workspace/boundary-contracts/<contract-id>
+```
+
+`symbolic-paths` 产物位于 `.workspace/symbolic-paths/<path-id>/`，记录每条路径的稳定 ID、
+分支决策、按源码位置排序的契约操作、覆盖计数和 Z3 `sat`/`unsat`/`unknown`。求解器只
+判断路径约束是否可满足，`safety` 始终为 `unknown`；未解析表达式、循环上界、契约未知、
+未定位操作和路径预算都会成为 blocker。篡改语义、契约或路径记录会被恢复校验拒绝。
+
 指定 `--entry` 时，结果还包含 `generic-kernel-semantic-model-v1`，统一记录入口参数角色、
 依赖调用、条件表达式、内存操作和 CUDA launch 配置。无法解析的调用、opaque 节点和未
 归属节点保留在 `gaps`，未知值不会被猜测，也不会改变通用报告的 `unknown` 结果。对显式

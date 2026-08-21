@@ -22,6 +22,7 @@ from pathlib import Path
 from . import __version__
 from .analysis.boundary_contracts import prepare_boundary_contracts
 from .analysis.rules import rule_pack_metadata
+from .analysis.symbolic_paths import prepare_symbolic_paths
 from .frontend.ast_artifact import prepare_ast_artifact
 from .frontend.file_inventory import build_inventory
 from .frontend.kernel_discovery import discover_kernels
@@ -529,6 +530,23 @@ def build_parser() -> argparse.ArgumentParser:
         default=Path('.'),
         help='分析器项目根目录',
     )
+    paths_parser = subparsers.add_parser(
+        'symbolic-paths',
+        help='从边界契约生成通用符号路径和覆盖资料',
+        description='枚举有限分支路径并记录 Z3 可满足性；sat 不代表安全结论',
+    )
+    paths_parser.add_argument(
+        '--semantic', required=True, type=Path, help='语义 JSON artifact'
+    )
+    paths_parser.add_argument(
+        '--contracts', required=True, type=Path, help='边界契约 artifact 目录'
+    )
+    paths_parser.add_argument(
+        '--project-root',
+        type=Path,
+        default=Path('.'),
+        help='分析器项目根目录',
+    )
     return parser
 
 
@@ -980,6 +998,30 @@ def _boundary_contracts(args: argparse.Namespace) -> int:
     return 0
 
 
+def _symbolic_paths(args: argparse.Namespace) -> int:
+    project_root = args.project_root.resolve()
+    bundle = prepare_symbolic_paths(
+        project_root=project_root,
+        semantic=args.semantic,
+        contracts=args.contracts,
+    )
+    print(
+        json.dumps(
+            {
+                'schema_version': 1,
+                'tool': 'symbolic-paths',
+                'tool_version': __version__,
+                'status': 'ok' if bundle.readiness == 'complete' else 'blocked',
+                'data': bundle.to_dict(project_root),
+                'diagnostics': [],
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -1045,6 +1087,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _dependency_graph(args)
         if args.command == 'boundary-contracts':
             return _boundary_contracts(args)
+        if args.command == 'symbolic-paths':
+            return _symbolic_paths(args)
     except (
         ValueError,
         RunStateError,

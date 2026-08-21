@@ -53,6 +53,7 @@ def test_help_lists_current_commands_in_chinese():
     assert 'ast-build' in result.stdout
     assert 'dependency-graph' in result.stdout
     assert 'boundary-contracts' in result.stdout
+    assert 'symbolic-paths' in result.stdout
     assert 'rules' in result.stdout
     assert 'parse' not in result.stdout
     assert '\n    target-check ' not in result.stdout

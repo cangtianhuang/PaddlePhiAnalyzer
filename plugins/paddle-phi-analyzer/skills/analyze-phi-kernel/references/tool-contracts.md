@@ -48,6 +48,9 @@ plugins/paddle-phi-analyzer/scripts/phi-tool dependency-graph \
   --selection-record <selection.json>
 plugins/paddle-phi-analyzer/scripts/phi-tool boundary-contracts \
   --project-root . --semantic <semantic.json>
+plugins/paddle-phi-analyzer/scripts/phi-tool symbolic-paths \
+  --project-root . --semantic <semantic.json> \
+  --contracts .workspace/boundary-contracts/<contract-id>
 ```
 
 `inventory` 返回路径、语言、大小、SHA256、行数和预算诊断。`kernel-discover` 扫描
@@ -79,6 +82,12 @@ resolution 和 follow/exclude/pending 状态；模型产生的新候选不会被
 调用、控制流、内存和 launch 分类，保存 observed/unknown 状态、观察值、位置和稳定 ID；
 未覆盖 lowering、未知输入、未解析依赖或未证明操作均产生 gap，不自动生成安全结论。
 
+`symbolic-paths` 只读取语义模型和已校验的边界契约，输出
+`.workspace/symbolic-paths/<path-id>/`。它按条件的笛卡尔积生成有限路径，记录条件、操作
+顺序、源码位置、覆盖计数和 Z3 结果。`solver_result=sat` 只表示当前约束可满足，路径的
+`safety` 固定为 `unknown`；循环上界、分支证据、契约 unknown、路径预算和上游 gap 都会
+保留为 blocker。语义、契约 manifest/record、路径 record 和稳定 ID 在恢复时逐项校验。
+
 提供 `--entry` 时，`data` 还包含 `kernel_model`，格式为
 `generic-kernel-semantic-model-v1`。该模型只汇总已 lowering 的 IR 事实：入口参数角色、
 依赖调用、条件、内存操作和 launch 配置。未解析调用和无法结构化的节点进入模型及外层
@@ -89,6 +98,7 @@ resolution 和 follow/exclude/pending 状态；模型产生的新候选不会被
 - `schemas/phi-boundary/frontend/normalized-command-v1.schema.json`
 - `schemas/phi-boundary/frontend/generic-ast-manifest-v1.schema.json`
 - `schemas/phi-boundary/analysis/generic-boundary-contract-manifest-v1.schema.json`
+- `schemas/phi-boundary/analysis/generic-symbolic-path-manifest-v1.schema.json`
 
 依赖记录包含稳定 `candidate_id`，`inputs`/`observations` 记录 shape、bytes、offset 和
 dtype 的 `observed`/`unknown` 状态，后续依赖阶段只能沿这些候选继续读取，不能把 unknown
