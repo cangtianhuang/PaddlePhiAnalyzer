@@ -66,5 +66,6 @@ def test_rule_metadata_is_stable_and_sorted():
 
     assert [item['rule_set'] for item in metadata] == [
         'generic-file-v1',
+        'generic-kernel-v1',
         'load-kernel-v1',
     ]

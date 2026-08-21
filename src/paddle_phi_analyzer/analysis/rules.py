@@ -122,6 +122,37 @@ class GenericFileRulePack:
         }
 
 
+@dataclass(frozen=True)
+class GenericKernelRulePack:
+    rule_set: str = 'generic-kernel-v1'
+    classification_rule_set: str = 'generic-classification-v1'
+    description: str = '记录显式 Kernel 目标的语言事实，不推断安全结论。'
+
+    def supports_kernel(self, target: AnalysisTarget) -> bool:
+        return False
+
+    def supports_target(self, target: TargetDescriptor) -> bool:
+        return (
+            target.kind == 'kernel'
+            and target.kernel_name is not None
+            and target.entry is not None
+            and target.language in {'c', 'cpp', 'cpp-header', 'cuda'}
+            and target.rule_set == self.rule_set
+        )
+
+    def validate_kernel(self, target: AnalysisTarget) -> None:
+        raise RulePackError('generic-kernel-v1 不接受正式 Kernel 运行目标')
+
+    def metadata(self) -> dict[str, object]:
+        return {
+            'rule_set': self.rule_set,
+            'classification_rule_set': self.classification_rule_set,
+            'target_kind': 'kernel',
+            'description': self.description,
+            'supported_static': False,
+        }
+
+
 LOAD_KERNEL_RULE = KernelRulePack(
     rule_set='load-kernel-v1',
     classification_rule_set='path-classification-v1',
@@ -133,10 +164,12 @@ LOAD_KERNEL_RULE = KernelRulePack(
     description='LoadKernel 文件读取、偏移、shape 和类型转换边界路径。',
 )
 GENERIC_FILE_RULE = GenericFileRulePack()
+GENERIC_KERNEL_RULE = GenericKernelRulePack()
 
 _RULE_PACKS: dict[str, RulePack] = {
     LOAD_KERNEL_RULE.rule_set: LOAD_KERNEL_RULE,
     GENERIC_FILE_RULE.rule_set: GENERIC_FILE_RULE,
+    GENERIC_KERNEL_RULE.rule_set: GENERIC_KERNEL_RULE,
 }
 
 

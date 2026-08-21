@@ -26,6 +26,7 @@ class TargetDescriptor:
     kind: str
     path: Path
     language: str
+    kernel_name: str | None = None
     entry: str | None = None
     backend: str | None = None
     layout: str | None = None
@@ -44,6 +45,7 @@ class TargetDescriptor:
             'kind': self.kind,
             'path': relative.as_posix(),
             'language': self.language,
+            'kernel_name': self.kernel_name,
             'entry': self.entry,
             'backend': self.backend,
             'layout': self.layout,
@@ -61,6 +63,7 @@ class TargetDescriptor:
             kind='kernel',
             path=(project_root / '.workspace/paddle' / target.source).resolve(),
             language='cuda',
+            kernel_name=target.kernel_name,
             entry=target.entry,
             backend=target.backend,
             layout=target.layout,
@@ -121,6 +124,7 @@ def load_target_descriptor(
     assert path_value is not None
     target_path = _project_path(project_root.resolve(), path_value, 'path')
     language = _text(payload, 'language') or 'unknown'
+    kernel_name = _text(payload, 'kernel_name', optional=True)
     entry = _text(payload, 'entry', optional=True)
     backend = _text(payload, 'backend', optional=True)
     layout = _text(payload, 'layout', optional=True)
@@ -129,8 +133,10 @@ def load_target_descriptor(
     rule_set = _text(payload, 'rule_set', optional=True) or 'generic-file-v1'
     if kind == 'kernel' and not entry:
         raise TargetDescriptorError('kernel 目标必须指定 entry')
+    if kind == 'kernel' and not kernel_name:
+        raise TargetDescriptorError('kernel 目标必须指定 kernel_name')
     if kind != 'kernel' and any(
-        value is not None for value in (backend, layout, dtype)
+        value is not None for value in (kernel_name, backend, layout, dtype)
     ):
         raise TargetDescriptorError(
             '非 kernel 目标不能指定 backend/layout/dtype'
@@ -140,6 +146,7 @@ def load_target_descriptor(
         kind=kind,
         path=target_path,
         language=language,
+        kernel_name=kernel_name,
         entry=entry,
         backend=backend,
         layout=layout,

@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://paddlephi.example/schemas/frontend/kernel-discovery-v1.schema.json",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "discovery_format",
+    "target",
+    "inventory_sha256",
+    "variants",
+    "targets",
+    "diagnostics",
+    "summary"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "discovery_format": {"const": "generic-kernel-discovery-v1"},
+    "target": {"type": "object"},
+    "inventory_sha256": {"$ref": "#/$defs/sha256"},
+    "variants": {"type": "array", "items": {"$ref": "#/$defs/variant"}},
+    "targets": {"type": "array", "items": {"type": "object"}},
+    "diagnostics": {"type": "array", "items": {"type": "object"}},
+    "summary": {
+      "type": "object",
+      "required": ["variant_count", "diagnostic_count", "inventory_truncated"],
+      "properties": {
+        "variant_count": {"type": "integer", "minimum": 0},
+        "diagnostic_count": {"type": "integer", "minimum": 0},
+        "inventory_truncated": {"type": "boolean"}
+      },
+      "additionalProperties": false
+    }
+  },
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$"},
+    "variant": {
+      "type": "object",
+      "required": [
+        "target_id",
+        "inventory_id",
+        "kernel_name",
+        "backend",
+        "layout",
+        "dtype",
+        "implementation",
+        "source",
+        "line"
+      ],
+      "properties": {
+        "target_id": {"$ref": "#/$defs/id"},
+        "inventory_id": {"type": "string", "minLength": 1},
+        "kernel_name": {"type": "string", "minLength": 1},
+        "backend": {"type": "string", "minLength": 1},
+        "layout": {"type": "string", "minLength": 1},
+        "dtype": {"type": "string", "minLength": 1},
+        "implementation": {"type": "string", "minLength": 1},
+        "source": {"type": "string", "minLength": 1},
+        "line": {"type": "integer", "minimum": 1}
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

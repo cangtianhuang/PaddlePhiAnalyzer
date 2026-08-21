@@ -21,7 +21,8 @@ from pathlib import Path
 from . import __version__
 from .analysis.rules import rule_pack_metadata
 from .frontend.file_inventory import build_inventory
-from .frontend.target import descriptor_from_path
+from .frontend.kernel_discovery import discover_kernels
+from .frontend.target import descriptor_from_path, load_target_descriptor
 from .frontend.workspace import WorkspaceConfigError
 from .reporting.generic_report import prepare_generic_report
 from .runtime.store import RunStateError, RunStore, tool_error_result
@@ -354,11 +355,14 @@ def build_parser() -> argparse.ArgumentParser:
         help='分析任意项目文件或目录',
         description='清单化目标，调用语言前端并在 .workspace 中生成确定性报告',
     )
-    analyze_parser.add_argument(
-        '--path',
-        required=True,
-        type=Path,
-        help='项目内文件或目录路径',
+    analyze_target_group = analyze_parser.add_mutually_exclusive_group(
+        required=True
+    )
+    analyze_target_group.add_argument(
+        '--path', type=Path, help='项目内文件或目录路径'
+    )
+    analyze_target_group.add_argument(
+        '--target', type=Path, help='通用目标描述 JSON'
     )
     analyze_parser.add_argument(
         '--target-id',
@@ -382,6 +386,30 @@ def build_parser() -> argparse.ArgumentParser:
         help='文件总大小上限',
     )
     analyze_parser.add_argument(
+        '--project-root',
+        type=Path,
+        default=Path('.'),
+        help='分析器项目根目录',
+    )
+    discover_parser = subparsers.add_parser(
+        'kernel-discover',
+        help='发现项目内的 Paddle Kernel 注册',
+        description='扫描 C/C++/CUDA 注册宏并生成显式通用 Kernel 目标',
+    )
+    discover_parser.add_argument(
+        '--path', required=True, type=Path, help='项目内文件或目录路径'
+    )
+    discover_parser.add_argument('--target-id', help='可选稳定清单目标编号')
+    discover_parser.add_argument(
+        '--max-files', type=int, default=10000, help='文件数量上限'
+    )
+    discover_parser.add_argument(
+        '--max-bytes',
+        type=int,
+        default=128 * 1024 * 1024,
+        help='文件总大小上限',
+    )
+    discover_parser.add_argument(
         '--project-root',
         type=Path,
         default=Path('.'),
@@ -564,12 +592,15 @@ def _inventory(args: argparse.Namespace) -> int:
 
 def _analyze(args: argparse.Namespace) -> int:
     project_root = args.project_root.resolve()
-    target = descriptor_from_path(
-        args.path,
-        project_root=project_root,
-        target_id=args.target_id,
-        language=args.language,
-    )
+    if args.target is not None:
+        target = load_target_descriptor(args.target, project_root=project_root)
+    else:
+        target = descriptor_from_path(
+            args.path,
+            project_root=project_root,
+            target_id=args.target_id,
+            language=args.language,
+        )
     inventory = build_inventory(
         target,
         project_root=project_root,
@@ -583,6 +614,35 @@ def _analyze(args: argparse.Namespace) -> int:
         'tool_version': __version__,
         'status': 'blocked' if inventory.truncated else 'ok',
         'data': bundle.to_dict(project_root),
+        'diagnostics': list(inventory.diagnostics),
+    }
+    print(json.dumps(payload, ensure_ascii=False, indent=2))
+    return 0
+
+
+def _kernel_discover(args: argparse.Namespace) -> int:
+    project_root = args.project_root.resolve()
+    target = descriptor_from_path(
+        args.path,
+        project_root=project_root,
+        target_id=args.target_id,
+    )
+    inventory = build_inventory(
+        target,
+        project_root=project_root,
+        max_files=args.max_files,
+        max_bytes=args.max_bytes,
+    )
+    discovery = discover_kernels(inventory, project_root=project_root)
+    payload = {
+        'schema_version': 1,
+        'tool': 'kernel-discover',
+        'tool_version': __version__,
+        'status': 'blocked' if inventory.truncated else 'ok',
+        'data': {
+            **discovery.to_dict(project_root),
+            'inventory': inventory.to_dict(project_root),
+        },
         'diagnostics': list(inventory.diagnostics),
     }
     print(json.dumps(payload, ensure_ascii=False, indent=2))
@@ -658,6 +718,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _inventory(args)
         if args.command == 'analyze':
             return _analyze(args)
+        if args.command == 'kernel-discover':
+            return _kernel_discover(args)
         if args.command == 'rules':
             return _rules()
     except (

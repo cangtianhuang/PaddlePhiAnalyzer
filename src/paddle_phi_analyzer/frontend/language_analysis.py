@@ -233,7 +233,7 @@ class CFamilyFrontend:
             )
         variants = []
         registration_diagnostics = []
-        if language in {'cuda', 'cpp'}:
+        if language in {'cuda', 'cpp', 'cpp-header'}:
             try:
                 found, rejected = scan_registration_file(path)
                 variants = [item.to_dict() for item in found]

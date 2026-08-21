@@ -46,6 +46,7 @@ def test_help_lists_current_commands_in_chinese():
     assert 'PHI 边界静态分析器' in result.stdout
     assert 'inventory' in result.stdout
     assert 'analyze' in result.stdout
+    assert 'kernel-discover' in result.stdout
     assert 'rules' in result.stdout
     assert 'parse' not in result.stdout
     assert '\n    target-check ' not in result.stdout
@@ -101,6 +102,7 @@ def test_rules_command_lists_generic_and_load_rule_packs():
     payload = json.loads(result.stdout)
     assert [item['rule_set'] for item in payload['data']['rule_packs']] == [
         'generic-file-v1',
+        'generic-kernel-v1',
         'load-kernel-v1',
     ]
 
@@ -125,6 +127,41 @@ def test_analyze_command_persists_generic_unknown_report(tmp_path):
     report = tmp_path / payload['data']['directory'] / 'report.json'
     assert report.is_file()
     assert json.loads(report.read_text(encoding='utf-8'))['result'] == 'unknown'
+
+
+def test_kernel_discover_and_explicit_kernel_analyze(tmp_path):
+    source = tmp_path / 'registration.cu'
+    source.write_text(
+        'PD_REGISTER_KERNEL(foo, GPU, ALL_LAYOUT, phi::FooKernel, float) {}\n',
+        encoding='utf-8',
+    )
+
+    discovered = run_cli(
+        'kernel-discover',
+        '--project-root',
+        str(tmp_path),
+        '--path',
+        str(source),
+    )
+
+    assert discovered.returncode == 0, discovered.stderr
+    discovery_payload = json.loads(discovered.stdout)
+    target = discovery_payload['data']['targets'][0]
+    target_path = tmp_path / 'target.json'
+    target_path.write_text(
+        json.dumps(target, ensure_ascii=False), encoding='utf-8'
+    )
+    analyzed = run_cli(
+        'analyze',
+        '--project-root',
+        str(tmp_path),
+        '--target',
+        str(target_path),
+    )
+
+    assert analyzed.returncode == 0, analyzed.stderr
+    analysis_payload = json.loads(analyzed.stdout)
+    assert analysis_payload['data']['result'] == 'unknown'
 
 
 def test_removed_parse_command_returns_nonzero():
