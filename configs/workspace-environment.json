@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "environment_id": "workspace-clang20.1.2-cuda13.0-python3.12",
+  "workspace": ".workspace",
+  "python": ".workspace/venv/bin/python",
+  "clang": ".workspace/toolchain/usr/lib/llvm-20/bin/clang++",
+  "protoc": ".workspace/toolchain/usr/bin/protoc",
+  "cuda_root": ".workspace/toolchain/cuda-13.0",
+  "versions": {
+    "python": "3.12.13",
+    "clang": "20.1.2",
+    "protoc": "3.21.12",
+    "cuda": "13.0"
+  }
+}

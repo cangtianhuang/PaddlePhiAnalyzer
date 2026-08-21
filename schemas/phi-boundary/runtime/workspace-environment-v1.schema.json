@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://paddlephi.example/schemas/runtime/workspace-environment-v1.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "environment_id",
+    "workspace",
+    "python",
+    "clang",
+    "protoc",
+    "cuda_root",
+    "versions"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "environment_id": {"type": "string", "minLength": 1},
+    "workspace": {"const": ".workspace"},
+    "python": {"type": "string", "pattern": "^\\.workspace/[^/].*"},
+    "clang": {"type": "string", "pattern": "^\\.workspace/[^/].*"},
+    "protoc": {"type": "string", "pattern": "^\\.workspace/[^/].*"},
+    "cuda_root": {"type": "string", "pattern": "^\\.workspace/[^/].*"},
+    "versions": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {"type": "string", "minLength": 1}
+    }
+  }
+}

@@ -150,7 +150,7 @@ def prepare_build_bundle(
             profile=profile,
         )
 
-    protoc = shutil.which('protoc')
+    protoc = os.environ.get('PADDLE_PHI_PROTOC') or shutil.which('protoc')
     if protoc is None:
         raise BuildBundleError('当前镜像中找不到 protoc')
     version = _run_protoc(

@@ -4,12 +4,16 @@ set -euo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="${PADDLE_PHI_ANALYZER_ROOT:-$(cd -- "${SCRIPT_DIR}/../../.." && pwd)}"
 PYTHON_BIN="${PYTHON:-}"
+export PROJECT_ROOT
+source "${PROJECT_ROOT}/scripts/workspace-env.sh"
 
 if [[ -z "${PYTHON_BIN}" ]]; then
-  if [[ -x "${PROJECT_ROOT}/.venv/bin/python" ]]; then
-    PYTHON_BIN="${PROJECT_ROOT}/.venv/bin/python"
+  if [[ -x "${PROJECT_ROOT}/.workspace/venv/bin/python" ]]; then
+    PYTHON_BIN="${PROJECT_ROOT}/.workspace/venv/bin/python"
   else
-    PYTHON_BIN='python'
+    printf 'workspace Python missing: %s\n' \
+      "${PROJECT_ROOT}/.workspace/venv/bin/python" >&2
+    exit 1
   fi
 fi
 

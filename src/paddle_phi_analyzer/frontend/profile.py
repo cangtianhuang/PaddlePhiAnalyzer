@@ -14,12 +14,12 @@
 
 import hashlib
 import json
-import os
 import re
-import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+from .environment import resolve_workspace_environment
 
 
 class ProfileManifestError(ValueError):
@@ -38,8 +38,8 @@ class HeaderProfile:
     parse_mode: str
     fingerprint: str
     include_dirs: tuple[Path, ...]
-    environment_mode: str = 'verified'
-    provenance: str = 'locked'
+    environment_mode: str = 'workspace'
+    provenance: str = 'workspace-locked'
 
 
 @dataclass(frozen=True)
@@ -107,7 +107,10 @@ def load_header_profile_lock(path: Path) -> HeaderProfileLock:
         raise ProfileManifestError('profile lock 字段集合无效')
     if payload.get('schema_version') != 1:
         raise ProfileManifestError('仅支持 profile lock schema_version=1')
-    manifest = Path(_text(payload.get('manifest'), 'manifest')).resolve()
+    manifest = Path(_text(payload.get('manifest'), 'manifest'))
+    if not manifest.is_absolute():
+        manifest = path.resolve().parent / manifest
+    manifest = manifest.resolve()
     fingerprint = _text(payload.get('fingerprint'), 'fingerprint')
     if re.fullmatch(r'[0-9a-f]{64}', fingerprint) is None:
         raise ProfileManifestError('profile lock 指纹必须是 SHA256')
@@ -120,9 +123,38 @@ def load_header_profile_lock(path: Path) -> HeaderProfileLock:
 
 
 def load_locked_header_profile(path: Path) -> HeaderProfile:
-    if os.environ.get('PADDLE_PHI_ENV_MODE', 'verified') == 'development':
-        return discover_development_profile(path)
     lock = load_header_profile_lock(path)
+    if lock.manifest.name == 'workspace-environment.json':
+        project_root = lock.manifest.parent.parent
+        try:
+            environment = resolve_workspace_environment(project_root)
+        except Exception as error:
+            raise ProfileManifestError(str(error)) from error
+        environment_lock = environment.lock
+        if environment_lock.environment_id != lock.profile_id:
+            raise ProfileManifestError(
+                'workspace 环境 profile_id 与 header profile lock 不一致'
+            )
+        fingerprint = hashlib.sha256(lock.manifest.read_bytes()).hexdigest()
+        if fingerprint != lock.fingerprint:
+            raise ProfileManifestError(
+                'workspace 环境 fingerprint 不一致：'
+                f'期望 {lock.fingerprint}，实际 {fingerprint}'
+            )
+        return HeaderProfile(
+            profile_id=lock.profile_id,
+            manifest_path=lock.manifest,
+            clang=environment_lock.clang,
+            clang_version=environment_lock.versions['clang'],
+            cuda_version=environment_lock.versions['cuda'],
+            cuda_root=environment_lock.cuda_root,
+            paddle_commit=lock.paddle_commit,
+            parse_mode='clang-native-cuda-discovery',
+            fingerprint=fingerprint,
+            include_dirs=(),
+            environment_mode='workspace',
+            provenance='workspace-locked',
+        )
     profile = load_header_profile(lock.manifest)
     checks = (
         ('profile_id', profile.profile_id, lock.profile_id),
@@ -135,96 +167,6 @@ def load_locked_header_profile(path: Path) -> HeaderProfile:
                 f'profile lock 的 {field} 不一致：期望 {expected}，实际 {actual}'
             )
     return profile
-
-
-def discover_development_profile(lock_path: Path) -> HeaderProfile:
-    """Build a lightweight profile from tools already present on the host.
-
-    Development mode intentionally does not inspect APT or package archives.
-    It is suitable for local analysis and records the discovered environment as
-    non-verified provenance.  The Paddle commit still comes from the project
-    lock so a run cannot silently change its source target.
-    """
-    project_root = lock_path.resolve().parents[1]
-    local_clang = (
-        project_root / '.workspace/toolchain/usr/lib/llvm-20/bin/clang++'
-    )
-    clang = next(
-        (
-            Path(value)
-            for value in ('clang++', 'clang++-20', 'clang++-19', 'clang++-18')
-            if shutil.which(value)
-        ),
-        local_clang if local_clang.is_file() else None,
-    )
-    if clang is None:
-        raise ProfileManifestError('development mode requires clang++')
-    clang = clang.resolve()
-    cuda_candidates = (
-        os.environ.get('CUDA_HOME'),
-        os.environ.get('CUDA_PATH'),
-        str(project_root / '.workspace/toolchain/cuda-13.0'),
-        '/usr/local/cuda',
-        '/usr/local/cuda-13.2',
-    )
-    cuda_root = next(
-        (
-            Path(value).resolve()
-            for value in cuda_candidates
-            if value and (Path(value) / 'include' / 'cuda_runtime.h').is_file()
-        ),
-        None,
-    )
-    if cuda_root is None:
-        raise ProfileManifestError(
-            'development mode requires CUDA headers (set CUDA_HOME)'
-        )
-    lock = load_header_profile_lock(lock_path)
-    clang_version = 'unknown'
-    try:
-        import subprocess
-
-        clang_version = subprocess.check_output(
-            [str(clang), '--version'], text=True
-        ).splitlines()[0]
-    except (OSError, subprocess.SubprocessError):
-        pass
-    cuda_version = 'discovered'
-    cuda_header = cuda_root / 'include' / 'cuda.h'
-    if cuda_header.is_file():
-        match = re.search(
-            r'^#define CUDA_VERSION (\d+)$',
-            cuda_header.read_text(encoding='utf-8', errors='replace'),
-            re.MULTILINE,
-        )
-        if match:
-            numeric = int(match.group(1))
-            cuda_version = f'{numeric // 1000}.{(numeric % 1000) // 10}'
-    payload = {
-        'profile_id': f'development-{clang.name}-{cuda_root.name}',
-        'clang': str(clang),
-        'clang_version': clang_version,
-        'cuda_root': str(cuda_root),
-        'cuda_version': cuda_version,
-        'paddle_commit': lock.paddle_commit,
-    }
-    fingerprint = hashlib.sha256(
-        json.dumps(payload, sort_keys=True).encode('utf-8')
-    ).hexdigest()
-    return HeaderProfile(
-        profile_id=payload['profile_id'],
-        manifest_path=lock_path.resolve(),
-        clang=clang,
-        clang_version=clang_version,
-        cuda_version=cuda_version,
-        cuda_root=cuda_root,
-        paddle_commit=lock.paddle_commit,
-        parse_mode='clang-native-cuda-discovery',
-        fingerprint=fingerprint,
-        include_dirs=(),
-        environment_mode='development',
-        provenance='local-discovery',
-    )
 
 
 def load_header_profile(path: Path) -> HeaderProfile:

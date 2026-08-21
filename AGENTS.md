@@ -11,7 +11,7 @@ Paddle develop@7b50774466bd4325e3e3bb77484c28fa898902ed
 load / GPU / ALL_LAYOUT / float / phi::LoadKernel
 ```
 
-开发本仓库功能时，必须区分“工具框架开发”和“正式 PHI 分析运行”。当前开发对象是 PaddlePhiAnalyzer；固定的 `LoadKernel` 及其依赖只用于验收通用工具。读取 `CastKernel` 等直接依赖不等于切换目标，不能为其创建新运行、改写当前目标或把手工阅读当作正式分析结果。
+开发本仓库功能时，必须区分“工具框架开发”和“正式 PHI 分析运行”。当前开发对象是 PaddlePhiAnalyzer；固定的 `LoadKernel` 及其依赖只用于验收通用工具。读取 `CastKernel` 等直接依赖不等于切换目标，不能为其创建新运行、改写当前目标或把手工阅读当作正式分析结果。所有运行都使用 `.workspace` 中的统一环境。
 
 除非用户明确解除当前目标限制，否则不得创建新的正式 Kernel 分析运行，不得读取新的 Kernel 源码或解释已有 Kernel 风险。
 
@@ -32,13 +32,13 @@ Agent 编排的唯一入口是仓库根目录的 `./paddle-phi-agent.sh`。入�
 
 ## 开始工作
 
-在仓库根目录执行命令。镜像变化或首次进入时先检查固定环境：
+在仓库根目录执行命令。镜像变化或首次进入时先检查 workspace 环境：
 
 ```bash
 scripts/bootstrap-analysis-environment.sh --check
 ```
 
-检查失败时只使用 `scripts/bootstrap-analysis-environment.sh --install` 安装，不手工替换版本或修改 CUDA。然后优先使用 Plugin 提供的包装脚本：
+检查失败时只使用 `scripts/bootstrap-analysis-environment.sh --install` 准备，不手工替换版本或修改 CUDA。然后优先使用 Plugin 提供的包装脚本：
 
 ```bash
 plugins/paddle-phi-analyzer/scripts/phi-tool run-list --project-root .

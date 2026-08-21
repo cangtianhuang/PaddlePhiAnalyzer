@@ -69,28 +69,21 @@ Paddle clone 位于 `.workspace/paddle/`，该目录不会提交到本仓库。�
 
 ## 固定环境
 
-正式环境的系统工具和 Python 依赖由脚本统一检查：
+所有用户态工具和 Python 依赖固定在 `.workspace/`，由脚本统一检查：
 
 ```bash
 scripts/bootstrap-analysis-environment.sh --check
 ```
 
-首次准备镜像或检查失败时，以 root 执行固定安装：
+首次准备镜像或检查失败时，执行 workspace 安装：
 
 ```bash
 scripts/bootstrap-analysis-environment.sh --install
 ```
 
-脚本只安装固定版本的 Clang 20、`protoc` 和项目 `.venv`。APT 安装前会模拟事务；任何 NVIDIA/CUDA 包变化都会停止。安装后还会确认 CUDA 软链接和驱动版本没有变化。Plugin 包装脚本会优先使用项目 `.venv`。
-
-本地开发可以显式使用已有 Clang 和 CUDA headers，不修改系统包：
-
-```bash
-scripts/bootstrap-analysis-environment.sh --check --mode development
-PADDLE_PHI_ENV_MODE=development ./paddle-phi-agent.sh check
-```
-
-开发模式会记录实际工具来源，结果不能作为 `verified` 正式报告。环境模式的边界见[开发环境设计](docs/architecture/development-environment.md)。
+脚本只检查或准备 `.workspace/venv`、workspace Clang、workspace `protoc` 和 CUDA headers，
+不执行 APT，不依赖系统 PATH，也不修改 CUDA driver。环境锁见
+`configs/workspace-environment.json`，Plugin 包装脚本会强制使用同一套 workspace 环境。
 
 外部 Agent 进入仓库后先运行：
 
@@ -115,7 +108,7 @@ plugins/paddle-phi-analyzer/scripts/phi-tool run-create \
 - 生成最小编译资料，读取 Clang AST，描述输入、依赖和调用模型。
 - 恢复调用参数关系，构建边界条件，检查路径并执行分类规则。
 - 由同一分类资料生成 `report.json`、`report.md` 和哈希清单。
-- 通过运行状态、事件链和证据编号支持中断恢复与独立复核。
+- 通过运行状态、事件链、环境指纹和证据编号支持中断恢复与独立复核。
 
 ## 安全边界
 

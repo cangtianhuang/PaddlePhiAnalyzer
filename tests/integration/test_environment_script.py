@@ -32,15 +32,18 @@ def test_environment_script_has_valid_shell_syntax():
 def test_environment_script_pins_analysis_tool_versions():
     source = SCRIPT.read_text(encoding='utf-8')
 
-    assert "CLANG_PACKAGE_VERSION='1:20.1.2-0ubuntu1~24.04.3'" in source
-    assert "PROTOC_PACKAGE_VERSION='3.21.12-8.2ubuntu0.3'" in source
-    assert "PYTHON_VERSION='3.12.13'" in source
-    assert "PYTHON_BIN='/usr/local/bin/python'" in source
-    assert 'apt-get install --simulate --no-install-recommends' in source
+    assert 'WORKSPACE_ROOT="${PROJECT_ROOT}/.workspace"' in source
+    assert 'workspace_tool clang' in source
+    assert 'workspace_tool protoc' in source
+    assert 'workspace_tool python' in source
+    assert 'apt-get' not in source
     assert '--no-deps' in source
-    assert (
-        "fail 'APT simulation would change an NVIDIA or CUDA package'" in source
+    lock = Path('configs/workspace-environment.json').read_text(
+        encoding='utf-8'
     )
+    assert '20.1.2' in lock
+    assert '3.21.12' in lock
+    assert '13.0' in lock
 
 
 def test_plugin_prefers_project_virtual_environment():
@@ -48,4 +51,5 @@ def test_plugin_prefers_project_virtual_environment():
         encoding='utf-8'
     )
 
-    assert '${PROJECT_ROOT}/.venv/bin/python' in wrapper
+    assert '${PROJECT_ROOT}/.workspace/venv/bin/python' in wrapper
+    assert 'workspace-env.sh' in wrapper

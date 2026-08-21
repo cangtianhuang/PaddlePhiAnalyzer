@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import subprocess
 import sys
 import uuid
@@ -67,18 +66,16 @@ def _prompt(
         if role == 'reviewer'
         else ''
     )
-    environment_mode = os.environ.get('PADDLE_PHI_ENV_MODE', 'verified')
+    environment_id = 'workspace-clang20.1.2-cuda13.0-python3.12'
     environment_note = (
-        '使用开发环境：执行工具前设置 PADDLE_PHI_ENV_MODE=development；'
-        '结果必须标注为非正式来源。'
-        if environment_mode == 'development'
-        else '使用固定验证环境，保持默认严格 profile 校验。'
+        '所有执行工具、Python 依赖、Clang、protoc 和 CUDA headers 必须来自 '
+        '.workspace，并在运行资料中记录环境指纹。'
     )
     return f"""你是 {role} 子 Agent，执行统一 PaddlePhiAnalyzer 工作流。
 项目根目录：{project_root}
 工作目录：{run_dir}
 模式：{mode}
-环境模式：{environment_mode}。{environment_note}
+执行环境：{environment_id}。{environment_note}
 目标：{target}
 {review_note}
 严格边界：不得启动其他 Agent 或 ducX；不得修改正式运行、.workspace/paddle、CUDA
@@ -151,7 +148,7 @@ def _new_run(project_root: Path, mode: str, target: Path) -> dict[str, Any]:
         'status': 'WAITING_EXECUTOR',
         'project_root': project_root.as_posix(),
         'mode': mode,
-        'environment_mode': os.environ.get('PADDLE_PHI_ENV_MODE', 'verified'),
+        'environment_id': 'workspace-clang20.1.2-cuda13.0-python3.12',
         'target': target.as_posix(),
         'run_dir': run_dir.as_posix(),
         'policy': (
@@ -248,10 +245,7 @@ def _check(project_root: Path) -> dict[str, Any]:
         name: f'{sys.executable} -m {name}' if _module_available(name) else None
         for name in ('pytest', 'ruff')
     }
-    # Linters and pytest are development conveniences, not runtime inputs for
-    # the packaged workflow.  Verified CI can still require them explicitly.
-    if os.environ.get('PADDLE_PHI_ENV_MODE', 'verified') != 'development':
-        missing.extend(name for name, path in commands.items() if path is None)
+    missing.extend(name for name, path in commands.items() if path is None)
     if missing:
         raise WorkflowError(
             'required workflow inputs are missing: ' + ', '.join(missing)

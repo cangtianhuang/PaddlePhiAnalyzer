@@ -8,20 +8,14 @@
 
 ## 决策
 
-项目提供两个环境模式：
-
-* `verified`：沿用固定 profile、包哈希和精确版本要求，用于可发布的正式结果。
-* `development`：使用机器已有的 `clang++` 和 CUDA headers，不执行 APT 操作，
-  仍固定 Paddle commit，并把实际工具路径、版本和 `development` provenance 写入
-  运行上下文。开发模式可以完整执行 Kernel 状态机并生成报告，但报告明确不是
-  `verified` 正式结果。
-
-默认仍是 `verified`，避免无意降低已有门禁。开发者显式设置
-`PADDLE_PHI_ENV_MODE=development`，或执行：
+项目使用唯一的 workspace 环境：所有用户态工具、Python 依赖、Clang、`protoc`
+和 CUDA headers 都位于 `.workspace/`，由
+`configs/workspace-environment.json` 锁定并记录版本。报告和开发运行使用同一
+环境，不再区分 `verified` 与 `development`。
 
 ```bash
-scripts/bootstrap-analysis-environment.sh --check --mode development
-PADDLE_PHI_ENV_MODE=development paddle-phi-agent check
+scripts/bootstrap-analysis-environment.sh --check
+paddle-phi-agent check
 ```
 
 ## Python 包入口
@@ -38,7 +32,6 @@ paddle-phi-agent check|prepare|finalize ...  # Executor/Reviewer 编排
 
 ## 非目标
 
-开发模式不会自动安装或修复系统包，不会修改 CUDA driver，不会伪造正式 profile，
-也不会放开 Paddle commit 约束。Clang/CUDA 二进制暂不打包进 wheel，后续可通过
-独立 profile archive 或容器分发。
-
+安装脚本不会修改系统包或 CUDA driver，也不会放开 Paddle commit 约束。宿主仍需
+提供 Linux kernel、glibc 和（若实际运行 GPU 才需要的）NVIDIA driver；分析器本身
+不编译或运行 GPU Kernel。

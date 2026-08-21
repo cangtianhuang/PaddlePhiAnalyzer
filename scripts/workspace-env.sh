@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Source this file from every project entry point.  It changes only the
+# current process environment and never modifies the host toolchain.
+WORKSPACE_ROOT="${PROJECT_ROOT}/.workspace"
+WORKSPACE_TOOLCHAIN="${WORKSPACE_ROOT}/toolchain"
+
+if [[ ! -d "${WORKSPACE_ROOT}" ]]; then
+  printf 'workspace environment missing: %s\n' "${WORKSPACE_ROOT}" >&2
+  exit 1
+fi
+
+export PATH="${WORKSPACE_TOOLCHAIN}/usr/lib/llvm-20/bin:${WORKSPACE_TOOLCHAIN}/usr/bin:${PATH}"
+export LD_LIBRARY_PATH="${WORKSPACE_TOOLCHAIN}/usr/lib/x86_64-linux-gnu:${WORKSPACE_TOOLCHAIN}/usr/lib/llvm-20/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+export CUDA_HOME="${WORKSPACE_ROOT}/toolchain/cuda-13.0"
+export CUDA_PATH="${CUDA_HOME}"
+export PADDLE_PHI_CLANG="${WORKSPACE_TOOLCHAIN}/usr/lib/llvm-20/bin/clang++"
+export PADDLE_PHI_PROTOC="${WORKSPACE_TOOLCHAIN}/usr/bin/protoc"
