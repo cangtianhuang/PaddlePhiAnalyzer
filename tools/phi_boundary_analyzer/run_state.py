@@ -2533,26 +2533,11 @@ class RunStore:
                 data=data,
                 next_allowed_tools=self._next_tools(next_state),
             )
-            result = self._write_evidence(run_id, result)
-            assert result.evidence_id is not None
-            if result.evidence_id in record.evidence_ids:
-                return result
-
-            updated = replace(
-                record,
-                state=next_state,
-                updated_at=_now(),
-                evidence_ids=(*record.evidence_ids, result.evidence_id),
+            return self._record_result(
+                record=record,
+                result=result,
+                next_state=next_state,
             )
-            _atomic_json(self._record_path(run_id), updated.to_dict())
-            self._append_event(
-                run_id,
-                tool=result.tool,
-                from_state=record.state,
-                to_state=updated.state,
-                evidence_id=result.evidence_id,
-            )
-            return result
 
     def prepare_build(self, run_id: str) -> ToolResult:
         with self._lock(run_id):
@@ -2612,25 +2597,11 @@ class RunStore:
                 data=bundle.to_dict(self.project_root),
                 next_allowed_tools=self._next_tools(next_state),
             )
-            result = self._write_evidence(run_id, result)
-            assert result.evidence_id is not None
-            if result.evidence_id in record.evidence_ids:
-                return result
-            updated = replace(
-                record,
-                state=next_state,
-                updated_at=_now(),
-                evidence_ids=(*record.evidence_ids, result.evidence_id),
+            return self._record_result(
+                record=record,
+                result=result,
+                next_state=next_state,
             )
-            _atomic_json(self._record_path(run_id), updated.to_dict())
-            self._append_event(
-                run_id,
-                tool=result.tool,
-                from_state=record.state,
-                to_state=updated.state,
-                evidence_id=result.evidence_id,
-            )
-            return result
 
     def read_source(self, run_id: str) -> ToolResult:
         with self._lock(run_id):
@@ -2695,25 +2666,11 @@ class RunStore:
                 data=source_bundle.to_dict(self.project_root),
                 next_allowed_tools=self._next_tools(next_state),
             )
-            result = self._write_evidence(run_id, result)
-            assert result.evidence_id is not None
-            if result.evidence_id in record.evidence_ids:
-                return result
-            updated = replace(
-                record,
-                state=next_state,
-                updated_at=_now(),
-                evidence_ids=(*record.evidence_ids, result.evidence_id),
+            return self._record_result(
+                record=record,
+                result=result,
+                next_state=next_state,
             )
-            _atomic_json(self._record_path(run_id), updated.to_dict())
-            self._append_event(
-                run_id,
-                tool=result.tool,
-                from_state=record.state,
-                to_state=updated.state,
-                evidence_id=result.evidence_id,
-            )
-            return result
 
     def describe_inputs(self, run_id: str) -> ToolResult:
         with self._lock(run_id):
