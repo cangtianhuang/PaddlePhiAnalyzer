@@ -128,6 +128,20 @@ plugins/paddle-phi-analyzer/scripts/phi-tool generic-proof \
 manifest/record。只有语义完整、契约全部为 `observed`、路径覆盖完整且无 blocker 时，才会
 在声明的有限范围内返回 `supported_static`；任何未知值或缺口都会返回 `unknown`。
 
+汇总并复用 artifact 报告：
+
+```bash
+plugins/paddle-phi-analyzer/scripts/phi-tool generic-report \
+  --project-root . \
+  --contracts .workspace/boundary-contracts/<contract-id> \
+  --paths .workspace/symbolic-paths/<path-id> \
+  --proof .workspace/generic-proofs/<proof-id>
+```
+
+报告写入 `.workspace/generic-reports/<report-id>/`，包含同源 `report.json` 和
+`report.md`。report ID 绑定所有输入 artifact 和 Markdown 内容，相同输入会命中缓存并
+再次校验；输入或产物变化会拒绝恢复，不会静默使用旧结论。
+
 指定 `--entry` 时，结果还包含 `generic-kernel-semantic-model-v1`，统一记录入口参数角色、
 依赖调用、条件表达式、内存操作和 CUDA launch 配置。无法解析的调用、opaque 节点和未
 归属节点保留在 `gaps`，未知值不会被猜测，也不会改变通用报告的 `unknown` 结果。对显式

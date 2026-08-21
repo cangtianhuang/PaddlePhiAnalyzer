@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://paddlepaddle.org/schemas/phi-boundary/generic-report-manifest-v1.schema.json",
+  "title": "PaddlePhiAnalyzer generic artifact report manifest v1",
+  "type": "object",
+  "required": ["schema_version", "report_id", "json", "markdown", "summary"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "report_id": {"type": "string", "pattern": "^report-[0-9a-f]{24}$"},
+    "json": {"$ref": "#/$defs/file"},
+    "markdown": {"$ref": "#/$defs/file"},
+    "summary": {
+      "type": "object",
+      "required": ["result", "blocker_count"],
+      "properties": {
+        "result": {"enum": ["supported_static", "unknown"]},
+        "blocker_count": {"type": "integer", "minimum": 0}
+      },
+      "additionalProperties": false
+    }
+  },
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "file": {
+      "type": "object",
+      "required": ["path", "sha256"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "sha256": {"$ref": "#/$defs/sha256"}
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

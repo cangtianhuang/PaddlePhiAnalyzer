@@ -5,7 +5,7 @@
 frontend、IR、依赖闭包、边界契约、路径求解和 proof gate。旧的特定 Kernel 规则会在
 迁移完成后删除。
 
-当前阶段状态：阶段 0 已完成（`bf0fb8e`），阶段 1 已完成（`8899cb9`），阶段 2 已完成（`1a8f710`），阶段 3 已完成（`bc8afd1`），阶段 4 已完成（`ca06ac2`）；阶段 5 的通用证明门正在实现。
+当前阶段状态：阶段 0 已完成（`bf0fb8e`），阶段 1 已完成（`8899cb9`），阶段 2 已完成（`1a8f710`），阶段 3 已完成（`bc8afd1`），阶段 4 已完成（`ca06ac2`），阶段 5 已完成（`f47d2ae`）；阶段 6 的报告、缓存和性能正在实现。
 
 ## 目标与非目标
 
@@ -84,6 +84,10 @@ database/normalized command 两种入口，并固定 workspace Clang 的 AST-onl
 - 对未变化的 source/command/profile/模型启用 hash 缓存。
 - 支持大目录预算、增量分析和确定性并行准备。
 - 验收：篡改、源变化、命令变化、缓存错配均被拒绝；重复运行结果 byte-stable。
+
+实现：`generic-report` 汇总契约、路径和证明 artifact，生成同源 JSON/Markdown 报告；
+report ID 绑定输入内容和 Markdown 哈希，相同输入复用并重新校验缓存，变化或篡改拒绝
+恢复。报告显示逐路径求解结果、安全状态、覆盖计数、proof obligation 和 blocker。
 
 ## 统一结果语义
 

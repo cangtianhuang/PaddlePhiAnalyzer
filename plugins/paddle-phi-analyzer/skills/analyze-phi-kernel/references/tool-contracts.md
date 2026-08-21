@@ -55,6 +55,11 @@ plugins/paddle-phi-analyzer/scripts/phi-tool generic-proof \
   --project-root . --semantic <semantic.json> \
   --contracts .workspace/boundary-contracts/<contract-id> \
   --paths .workspace/symbolic-paths/<path-id>
+plugins/paddle-phi-analyzer/scripts/phi-tool generic-report \
+  --project-root . \
+  --contracts .workspace/boundary-contracts/<contract-id> \
+  --paths .workspace/symbolic-paths/<path-id> \
+  --proof .workspace/generic-proofs/<proof-id>
 ```
 
 `inventory` 返回路径、语言、大小、SHA256、行数和预算诊断。`kernel-discover` 扫描
@@ -97,6 +102,11 @@ resolution 和 follow/exclude/pending 状态；模型产生的新候选不会被
 所有义务闭合时才会输出有限范围的 `supported_static`，否则输出 `unknown` 并列出 blocker。
 该结论不代表任意输入下的完整功能正确性，也不依赖 Kernel 名称规则。
 
+`generic-report` 读取三类已校验 artifact，输出 `.workspace/generic-reports/<report-id>/` 的
+`report.json`、`report.md` 和 manifest。report ID 由输入内容和 Markdown 哈希决定；相同输入
+会直接复用并重新校验已有目录，输入变化自然产生新 ID，篡改会失败。报告逐条展示契约、
+路径、proof obligation、逐路径 `solver_result`/`safety` 和 blocker。
+
 提供 `--entry` 时，`data` 还包含 `kernel_model`，格式为
 `generic-kernel-semantic-model-v1`。该模型只汇总已 lowering 的 IR 事实：入口参数角色、
 依赖调用、条件、内存操作和 launch 配置。未解析调用和无法结构化的节点进入模型及外层
@@ -109,6 +119,7 @@ resolution 和 follow/exclude/pending 状态；模型产生的新候选不会被
 - `schemas/phi-boundary/analysis/generic-boundary-contract-manifest-v1.schema.json`
 - `schemas/phi-boundary/analysis/generic-symbolic-path-manifest-v1.schema.json`
 - `schemas/phi-boundary/analysis/generic-proof-manifest-v1.schema.json`
+- `schemas/phi-boundary/reporting/generic-report-manifest-v1.schema.json`
 
 依赖记录包含稳定 `candidate_id`，`inputs`/`observations` 记录 shape、bytes、offset 和
 dtype 的 `observed`/`unknown` 状态，后续依赖阶段只能沿这些候选继续读取，不能把 unknown

@@ -34,6 +34,7 @@ from .frontend.target import descriptor_from_path, load_target_descriptor
 from .frontend.workspace import WorkspaceConfigError
 from .modeling.dependency_graph import prepare_dependency_graph
 from .modeling.semantic_analysis import analyze_semantic_ast
+from .reporting.generic_artifact_report import prepare_generic_artifact_report
 from .reporting.generic_report import prepare_generic_report
 from .runtime.store import RunStateError, RunStore, tool_error_result
 
@@ -568,6 +569,26 @@ def build_parser() -> argparse.ArgumentParser:
         default=Path('.'),
         help='分析器项目根目录',
     )
+    report_parser = subparsers.add_parser(
+        'generic-report',
+        help='汇总通用契约、路径和证明 artifact',
+        description='生成确定性的 JSON/Markdown 通用分析报告并复用哈希缓存',
+    )
+    report_parser.add_argument(
+        '--contracts', required=True, type=Path, help='边界契约 artifact 目录'
+    )
+    report_parser.add_argument(
+        '--paths', required=True, type=Path, help='符号路径 artifact 目录'
+    )
+    report_parser.add_argument(
+        '--proof', required=True, type=Path, help='通用证明 artifact 目录'
+    )
+    report_parser.add_argument(
+        '--project-root',
+        type=Path,
+        default=Path('.'),
+        help='分析器项目根目录',
+    )
     return parser
 
 
@@ -1068,6 +1089,31 @@ def _generic_proof(args: argparse.Namespace) -> int:
     return 0
 
 
+def _generic_report(args: argparse.Namespace) -> int:
+    project_root = args.project_root.resolve()
+    bundle = prepare_generic_artifact_report(
+        project_root=project_root,
+        contracts=args.contracts,
+        paths=args.paths,
+        proof=args.proof,
+    )
+    print(
+        json.dumps(
+            {
+                'schema_version': 1,
+                'tool': 'generic-report',
+                'tool_version': __version__,
+                'status': 'ok',
+                'data': bundle.to_dict(project_root),
+                'diagnostics': [],
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -1137,6 +1183,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _symbolic_paths(args)
         if args.command == 'generic-proof':
             return _generic_proof(args)
+        if args.command == 'generic-report':
+            return _generic_report(args)
     except (
         ValueError,
         RunStateError,

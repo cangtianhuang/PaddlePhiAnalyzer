@@ -267,6 +267,7 @@ CREATED
 | `boundary-contracts` | 通用语义模型 | 输入、shape、bytes、offset、dtype、内存和 launch 契约 | 未知项和未覆盖项保持 gap |
 | `symbolic-paths` | 语义模型、边界契约 | 有限分支路径、操作顺序、Z3 可满足性和覆盖 | `sat` 只代表路径可满足；安全结论保持 unknown |
 | `generic-proof` | 语义、边界契约、符号路径 | 通用 proof obligations 和有限范围分类 | 所有义务闭合才允许 `supported_static` |
+| `generic-report` | 契约、路径、证明 artifact | 确定性 JSON/Markdown 汇总和哈希缓存 | 输入变化产生新 ID；篡改恢复失败 |
 
 ## 8. 工具输出约定
 
