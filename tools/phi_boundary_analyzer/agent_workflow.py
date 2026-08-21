@@ -489,9 +489,6 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest='command', required=True)
     check = sub.add_parser('check')
     check.add_argument('--project-root', type=Path, default=Path('.'))
-    check.add_argument(
-        '--environment-mode', choices=('development', 'verified')
-    )
     check.set_defaults(
         handler=lambda args: (
             print(
@@ -504,9 +501,6 @@ def main(argv: list[str] | None = None) -> int:
     prepare.add_argument('--project-root', type=Path, default=Path('.'))
     prepare.add_argument('--mode', choices=('kernel', 'file'), required=True)
     prepare.add_argument('--target', type=Path, required=True)
-    prepare.add_argument(
-        '--environment-mode', choices=('development', 'verified'), default=None
-    )
     prepare.set_defaults(handler=_prepare)
     finalize = sub.add_parser('finalize')
     finalize.add_argument('--run-dir', type=Path, required=True)
@@ -514,8 +508,6 @@ def main(argv: list[str] | None = None) -> int:
     finalize.add_argument('--reviewer-exit-code', type=int, required=True)
     finalize.set_defaults(handler=_finalize)
     args = parser.parse_args(argv)
-    if getattr(args, 'environment_mode', None):
-        os.environ['PADDLE_PHI_ENV_MODE'] = args.environment_mode
     try:
         result = args.handler(args)
         return result[1] if isinstance(result, tuple) else result

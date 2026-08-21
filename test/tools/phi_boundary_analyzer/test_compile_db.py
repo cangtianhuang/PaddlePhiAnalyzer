@@ -21,8 +21,6 @@ from tools.phi_boundary_analyzer import compile_db
 from tools.phi_boundary_analyzer.compile_db import (
     CompileCommand,
     load_compilation_database,
-    load_compile_commands,
-    load_ninja_compdb,
     normalize_nvcc_command,
     remap_compile_command,
 )
@@ -44,7 +42,7 @@ def header_profile(tmp_path):
     )
 
 
-def test_load_compile_commands_supports_command_and_arguments(tmp_path):
+def test_load_compilation_database_supports_command_and_arguments(tmp_path):
     source_a = tmp_path / 'a.cu'
     source_b = tmp_path / 'b.cu'
     database = tmp_path / 'compile_commands.json'
@@ -66,7 +64,7 @@ def test_load_compile_commands_supports_command_and_arguments(tmp_path):
         encoding='utf-8',
     )
 
-    commands = load_compile_commands(database)
+    commands = load_compilation_database(tmp_path).commands
 
     assert commands[source_a].arguments == (
         'nvcc',
@@ -188,7 +186,7 @@ def test_unknown_nvcc_flag_produces_diagnostic(tmp_path):
     assert '无法映射' in normalized.diagnostics[0].reason
 
 
-def test_load_ninja_compdb_only_reads_build_metadata(tmp_path, monkeypatch):
+def test_load_compilation_database_reads_ninja_metadata(tmp_path, monkeypatch):
     source = tmp_path / 'kernel.cu'
     payload = json.dumps(
         [
@@ -212,7 +210,7 @@ def test_load_ninja_compdb_only_reads_build_metadata(tmp_path, monkeypatch):
 
     monkeypatch.setattr(compile_db.subprocess, 'run', fake_run)
 
-    commands = load_ninja_compdb(tmp_path)
+    commands = load_compilation_database(tmp_path).commands
 
     assert commands[source].source == source
     assert calls[0][0][0] == ['ninja', '-C', str(tmp_path), '-t', 'compdb']

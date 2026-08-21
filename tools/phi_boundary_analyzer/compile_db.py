@@ -87,11 +87,6 @@ def _commands_from_payload(payload: Any) -> dict[Path, CompileCommand]:
     return commands
 
 
-def load_compile_commands(path: Path) -> dict[Path, CompileCommand]:
-    payload = json.loads(path.read_text(encoding='utf-8'))
-    return _commands_from_payload(payload)
-
-
 def _database_from_text(payload: str, origin: str) -> CompilationDatabase:
     return CompilationDatabase(
         commands=_commands_from_payload(json.loads(payload)),
@@ -108,10 +103,6 @@ def load_ninja_compdb_evidence(build_dir: Path) -> CompilationDatabase:
         text=True,
     )
     return _database_from_text(result.stdout, 'ninja -t compdb')
-
-
-def load_ninja_compdb(build_dir: Path) -> dict[Path, CompileCommand]:
-    return load_ninja_compdb_evidence(build_dir).commands
 
 
 def load_compilation_database(build_dir: Path) -> CompilationDatabase:

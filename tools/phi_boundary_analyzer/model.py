@@ -27,12 +27,6 @@ class AnalysisResult(str, Enum):
     UNKNOWN = 'unknown'
 
 
-class Confidence(str, Enum):
-    HIGH = 'high'
-    MEDIUM = 'medium'
-    LOW = 'low'
-
-
 @dataclass(frozen=True)
 class KernelVariant:
     kernel_name: str

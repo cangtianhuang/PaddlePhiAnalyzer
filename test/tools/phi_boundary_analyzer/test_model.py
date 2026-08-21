@@ -16,7 +16,6 @@ from pathlib import Path
 
 from tools.phi_boundary_analyzer.model import (
     AnalysisResult,
-    Confidence,
     InventoryId,
     KernelVariant,
 )
@@ -47,14 +46,6 @@ def test_analysis_results_are_distinct_and_complete():
         'unknown',
     }
     assert AnalysisResult.UNKNOWN != AnalysisResult.SUPPORTED_STATIC
-
-
-def test_confidence_levels_are_distinct_and_complete():
-    assert {confidence.value for confidence in Confidence} == {
-        'high',
-        'medium',
-        'low',
-    }
 
 
 def test_kernel_variant_serialization_is_deterministic():

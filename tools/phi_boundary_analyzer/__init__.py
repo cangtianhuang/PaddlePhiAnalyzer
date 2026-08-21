@@ -12,11 +12,10 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from .model import AnalysisResult, Confidence, InventoryId, KernelVariant
+from .model import AnalysisResult, InventoryId, KernelVariant
 
 __all__ = [
     'AnalysisResult',
-    'Confidence',
     'InventoryId',
     'KernelVariant',
 ]
