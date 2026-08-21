@@ -288,6 +288,9 @@ def test_analyze_kernel_target_defaults_to_declared_entry(tmp_path):
     assert analysis['target']['kind'] == 'kernel'
     assert analysis['semantic']['entry'] == 'Kernel'
     assert analysis['semantic']['target_kind'] == 'kernel'
+    assert analysis['result'] == 'supported_static'
+    assert analysis['supported_static_gate']['eligible'] is True
+    assert analysis['generic_proof']['format'] == 'generic-static-proof-v1'
 
 
 def test_analyze_command_persists_generic_unknown_report(tmp_path):

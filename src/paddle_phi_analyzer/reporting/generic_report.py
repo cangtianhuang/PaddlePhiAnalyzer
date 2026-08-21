@@ -130,7 +130,11 @@ def _markdown(record: dict[str, object], inspection_id: str) -> str:
             '## 限制',
             '',
             f'- {record["supported_static_gate"]["reason"]}',
-            '- 这是静态分析，没有编译、链接或运行目标代码。',
+            (
+                '- 这是入口局部的通用静态证明，没有编译、链接或运行目标代码。'
+                if record.get('result') == 'supported_static'
+                else '- 这是静态分析，没有编译、链接或运行目标代码。'
+            ),
             '',
         ]
     )

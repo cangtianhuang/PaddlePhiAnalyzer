@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://paddlephi.example/schemas/analysis/generic-static-proof-v1.schema.json",
+  "type": "object",
+  "required": [
+    "format",
+    "eligible",
+    "scope",
+    "claim",
+    "obligations",
+    "blockers",
+    "reason"
+  ],
+  "properties": {
+    "format": {"const": "generic-static-proof-v1"},
+    "eligible": {"type": "boolean"},
+    "scope": {"type": "string", "minLength": 1},
+    "claim": {"type": "string", "minLength": 1},
+    "obligations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "status", "reason", "evidence"],
+        "properties": {
+          "id": {"type": "string", "minLength": 1},
+          "status": {"enum": ["satisfied", "blocked"]},
+          "reason": {"type": "string", "minLength": 1},
+          "evidence": {"type": "array", "items": {"type": "string"}}
+        },
+        "additionalProperties": false
+      }
+    },
+    "blockers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["code", "message"],
+        "properties": {
+          "code": {"type": "string", "minLength": 1},
+          "message": {"type": "string", "minLength": 1}
+        },
+        "additionalProperties": false
+      }
+    },
+    "reason": {"type": "string", "minLength": 1}
+  },
+  "additionalProperties": false
+}

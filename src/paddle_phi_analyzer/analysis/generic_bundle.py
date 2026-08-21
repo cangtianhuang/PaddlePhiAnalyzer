@@ -9,6 +9,7 @@ from pathlib import Path
 
 from ..frontend.file_inventory import FileInventory
 from ..frontend.language_analysis import analyze_file, frontend_metadata
+from .generic_proof import assess_generic_static_proof
 from .rules import rule_pack_for_target
 
 GENERIC_ANALYSIS_SCHEMA_VERSION = 1
@@ -177,11 +178,18 @@ def compose_generic_analysis(
                         **identity,
                     }
                 )
+    proof = assess_generic_static_proof(
+        target=inventory.target.to_dict(root),
+        files=files,
+        semantic=semantic_record,
+        inventory_truncated=inventory.truncated,
+        existing_gaps=gaps,
+    )
     rule_gap = {
         'code': 'generic-rule-does-not-prove-safety',
         'message': (
-            'generic-file-v1 记录语法和静态事实，但不证明任意文件或 Kernel '
-            '在所有边界条件下安全。'
+            '通用规则只在 generic-static-proof-v1 证明门通过时给出有限范围结论；'
+            '其他情况保留为 unknown。'
         ),
     }
     gaps.append(
@@ -198,8 +206,12 @@ def compose_generic_analysis(
         'inventory_sha256': inventory_sha256,
         'rule_set': rule_pack.rule_set,
         'classification_rule_set': rule_pack.classification_rule_set,
-        'result': 'unknown',
-        'result_text': '已完成通用静态检查，但没有目标专用安全结论',
+        'result': 'supported_static' if proof['eligible'] else 'unknown',
+        'result_text': (
+            '通用静态证明门通过：入口范围内没有未建模边界操作'
+            if proof['eligible']
+            else '已完成通用静态检查，但通用证明义务未闭合'
+        ),
         'files': files,
         'summary': {
             'file_count': len(files),
@@ -223,11 +235,10 @@ def compose_generic_analysis(
         'diagnostics': diagnostics,
         'gaps': gaps,
         'supported_static_gate': {
-            'eligible': False,
-            'reason': (
-                '通用规则没有目标专用接口约束、完整编译命令和全部适用路径证据。'
-            ),
+            'eligible': proof['eligible'],
+            'reason': proof['reason'],
         },
+        'generic_proof': proof,
         'semantic': semantic_record,
         'semantic_sha256': semantic_sha256,
     }

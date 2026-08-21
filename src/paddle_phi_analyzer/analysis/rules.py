@@ -126,7 +126,10 @@ class GenericFileRulePack:
 class GenericKernelRulePack:
     rule_set: str = 'generic-kernel-v1'
     classification_rule_set: str = 'generic-classification-v1'
-    description: str = '记录显式 Kernel 目标的语言事实，不推断安全结论。'
+    description: str = (
+        '记录显式 Kernel 目标的通用语义事实，并按 generic-static-proof-v1 '
+        '证明门给出有限范围结论。'
+    )
 
     def supports_kernel(self, target: AnalysisTarget) -> bool:
         return False
@@ -149,7 +152,8 @@ class GenericKernelRulePack:
             'classification_rule_set': self.classification_rule_set,
             'target_kind': 'kernel',
             'description': self.description,
-            'supported_static': False,
+            'supported_static': 'conditional',
+            'proof_format': 'generic-static-proof-v1',
         }
 
 

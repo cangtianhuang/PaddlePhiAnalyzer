@@ -64,6 +64,13 @@ Tensor 查询、内存操作、CUDA launch 和 IR lowering 覆盖率；它不重
 dtype 的 `observed`/`unknown` 状态，后续依赖阶段只能沿这些候选继续读取，不能把 unknown
 转换为已证明条件。
 
+通用 Kernel 的 `supported_static_gate` 由 `generic-static-proof-v1` 生成。它只证明
+`entry-local-no-unmodeled-boundary-operations` 范围：所有 hash、语义覆盖、依赖、控制流、
+cast、memory 和 launch 义务必须满足。该门不是特定 Kernel 规则；任一 blocker 存在时，
+`result` 保持 `unknown`。契约文件为：
+
+- `schemas/phi-boundary/analysis/generic-static-proof-v1.schema.json`
+
 机器契约位于：
 
 - `schemas/phi-boundary/frontend/target-descriptor-v1.schema.json`

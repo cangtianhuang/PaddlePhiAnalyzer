@@ -110,6 +110,7 @@ plugins/paddle-phi-analyzer/scripts/phi-tool run-create \
 - 对 Python、JSON、TOML、C/C++/CUDA 和文本类文件调用可注册语言前端，保存 AST、结构化或词法事实；对 normalized Clang AST 可进一步提取语义和 IR lowering 覆盖率。
 - 扫描任意目录中的 Paddle 注册宏，生成稳定的通用 Kernel 目标描述；未知 Kernel 不会复用 `LoadKernel` 专用规则。
 - 对任意 normalized Clang AST 入口生成通用 Kernel 语义模型，统一记录函数候选、参数角色、依赖候选、条件、shape 查询、内存操作和 launch 配置；无法解析的事实保留为 unknown/gap。
+- 使用不依赖 Kernel 名称或注册信息的 `generic-static-proof-v1` 证明门；只有有限范围证明义务全部满足时才生成 `supported_static`，否则保持 `unknown`。
 - 在 `.workspace/inspections/` 持久化通用清单、分析记录、语义 artifact、JSON/Markdown 报告和哈希 manifest，并检测篡改或源文件变化。
 - 恢复调用参数关系，构建边界条件，检查路径并执行分类规则。
 - 通过规则包注册表声明适用目标、路径规则和分类器，`LoadKernel` 作为首个 Kernel 规则包。

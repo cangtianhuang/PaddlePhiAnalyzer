@@ -68,6 +68,12 @@ Kernel 目标使用 `analyze --target ... --ast ...` 时，工具默认使用目
 `observations` 明确列出 shape 查询、字节数、偏移和 dtype 的观察状态。当前仅能从 AST/IR
 确认的事实标记为 `observed`，其余标记为 `unknown` 并说明缺少的绑定条件。
 
+通用 Kernel 现在使用 `generic-static-proof-v1` 证明门。它不是 Kernel 专用规则：只有
+完整绑定的 AST/源文件/命令、完整 lowering、无未解析依赖、无未覆盖分支、无未证明 cast、
+内存或 launch 操作时，才会把有限范围的入口局部结论标为 `supported_static`。该结论的
+范围是“没有未建模边界操作”，不是“任意输入下整个 Kernel 正确”；任一证明义务失败都
+返回 `unknown` 并列出 blocker。
+
 ## 规则包
 
 `analysis.rules` 注册文件和 Kernel 规则包。每个规则包声明稳定编号、分类器、适用

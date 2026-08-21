@@ -17,6 +17,7 @@
     "diagnostics",
     "gaps",
     "supported_static_gate",
+    "generic_proof",
     "semantic",
     "semantic_sha256"
   ],
@@ -27,7 +28,7 @@
     "inventory_sha256": {"$ref": "#/$defs/sha256"},
     "rule_set": {"type": "string", "minLength": 1},
     "classification_rule_set": {"type": "string", "minLength": 1},
-    "result": {"const": "unknown"},
+    "result": {"enum": ["unknown", "supported_static"]},
     "result_text": {"type": "string", "minLength": 1},
     "files": {
       "type": "array",
@@ -71,11 +72,12 @@
       "type": "object",
       "required": ["eligible", "reason"],
       "properties": {
-        "eligible": {"const": false},
+        "eligible": {"type": "boolean"},
         "reason": {"type": "string", "minLength": 1}
       },
       "additionalProperties": false
-    }
+    },
+    "generic_proof": {"type": "object"}
   },
   "$defs": {
     "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
