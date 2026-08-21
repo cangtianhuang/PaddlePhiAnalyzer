@@ -3220,7 +3220,7 @@ class RunStore:
                 next_state=next_state,
             )
 
-    def model_model_call(
+    def model_call_model(
         self,
         run_id: str,
         candidate_id: str,

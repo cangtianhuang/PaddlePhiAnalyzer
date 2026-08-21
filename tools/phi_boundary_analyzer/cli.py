@@ -330,7 +330,7 @@ def _run_list(args: argparse.Namespace) -> int:
     return 0
 
 
-def _run_target_from_run(args: argparse.Namespace) -> int:
+def _run_target_check(args: argparse.Namespace) -> int:
     result = RunStore(args.project_root).verify_target(args.run_id)
     print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
     return 0
@@ -412,7 +412,7 @@ def _run_model_call_source_read(args: argparse.Namespace) -> int:
 
 
 def _run_model_call_model(args: argparse.Namespace) -> int:
-    result = RunStore(args.project_root).model_model_call(
+    result = RunStore(args.project_root).model_call_model(
         args.run_id,
         args.candidate_id,
     )
@@ -464,7 +464,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == 'run-status':
             return _run_status(args)
         if args.command == 'run-target-check':
-            return _run_target_from_run(args)
+            return _run_target_check(args)
         if args.command == 'run-build-prepare':
             return _run_build_prepare(args)
         if args.command == 'run-source-read':
