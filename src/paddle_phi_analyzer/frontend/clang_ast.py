@@ -153,6 +153,28 @@ class AstUnit:
             'root': self.root.to_dict(),
         }
 
+    @classmethod
+    def from_dict(cls, payload: dict[str, Any]) -> 'AstUnit':
+        """Restore a normalized AST artifact without invoking Clang."""
+        source = payload.get('source')
+        command = payload.get('command')
+        root = payload.get('root')
+        if not isinstance(source, str) or not source:
+            raise ValueError('AST artifact 缺少 source')
+        if not isinstance(command, list) or not all(
+            isinstance(item, str) for item in command
+        ):
+            raise ValueError('AST artifact 的 command 结构无效')
+        if not isinstance(root, dict):
+            raise ValueError('AST artifact 缺少 root')
+        return cls(
+            root=_ast_node(root),
+            source=Path(source),
+            command=tuple(command),
+            from_cache=True,
+            diagnostics=str(payload.get('diagnostics') or ''),
+        )
+
 
 class AstParseError(RuntimeError):
     def __init__(
@@ -172,6 +194,8 @@ class AstParseError(RuntimeError):
 
 def _source_location(payload: dict[str, Any]) -> SourceLocation | None:
     location = payload.get('loc')
+    if not isinstance(location, dict):
+        location = payload.get('location')
     if not isinstance(location, dict):
         range_payload = payload.get('range')
         if isinstance(range_payload, dict):
@@ -214,14 +238,20 @@ def _ast_node(
         type_payload.get('qualType') if isinstance(type_payload, dict) else None
     )
     location = _merge_location(_source_location(payload), parent_location)
+    raw_children = payload.get('inner')
+    if not isinstance(raw_children, list):
+        raw_children = payload.get('children', ())
     children = tuple(
         _ast_node(child, location)
-        for child in payload.get('inner', ())
+        for child in raw_children
         if isinstance(child, dict)
     )
     referenced = payload.get('referencedDecl')
     if not isinstance(referenced, dict):
-        referenced = {}
+        referenced = {
+            'name': payload.get('referenced_name'),
+            'kind': payload.get('referenced_kind'),
+        }
     return AstNode(
         kind=str(payload.get('kind', 'Unknown')),
         node_id=payload.get('id'),

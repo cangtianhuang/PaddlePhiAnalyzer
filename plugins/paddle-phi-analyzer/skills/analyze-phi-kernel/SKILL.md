@@ -9,7 +9,7 @@ description: 使用 PaddlePhiAnalyzer 的运行状态工具和不可变证据，
 
 从 PaddlePhiAnalyzer 仓库根目录开始，并遵守 `AGENTS.md`。Agent 编排统一使用 `./paddle-phi-agent.sh`；该入口只准备任务、检查环境和汇总输出，不启动子 Agent。
 
-主 Agent 的顺序固定为：先创建 Executor，等待其完成并确认日志，再创建 Reviewer。Executor 执行 `kernel` 模式的正式状态机；`file` 模式用于检查指定文件或框架行为。需要泛化静态检查时，使用 Plugin 的 `inventory`、`analyze`、`kernel-discover`、`rules` 和 `frontends` 命令，不把它们伪装成 `run-*` 证据。Reviewer 独立复核 Executor、工具证据和测试框架，主 Agent 最后根据 JSON、证据和两份日志出具最终报告。
+主 Agent 的顺序固定为：先创建 Executor，等待其完成并确认日志，再创建 Reviewer。Executor 执行 `kernel` 模式的正式状态机；`file` 模式用于检查指定文件或框架行为。需要泛化静态检查时，使用 Plugin 的 `inventory`、`analyze`、`kernel-discover`、`frontends` 和 `semantic` 命令，不把它们伪装成 `run-*` 证据。Reviewer 独立复核 Executor、工具证据和测试框架，主 Agent 最后根据 JSON、证据和两份日志出具最终报告。
 
 入口和工具采用严格失败策略：缺少依赖、工具错误、状态错误或完整性错误时立即停止，不自动重试，不创建新运行绕过，也不手工修补运行目录。
 

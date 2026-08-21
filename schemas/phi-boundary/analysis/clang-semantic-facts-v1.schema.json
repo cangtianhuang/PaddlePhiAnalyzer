@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://paddlephi.example/schemas/analysis/clang-semantic-facts-v1.schema.json",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "analysis_format",
+    "source",
+    "entry",
+    "facts",
+    "lowering",
+    "diagnostics",
+    "gaps",
+    "coverage"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "analysis_format": {"const": "clang-semantic-facts-v1"},
+    "source": {"type": "string", "minLength": 1},
+    "entry": {"type": ["string", "null"]},
+    "facts": {"type": "object"},
+    "lowering": {"type": ["object", "null"]},
+    "diagnostics": {"type": "array", "items": {"type": "object"}},
+    "gaps": {"type": "array", "items": {"type": "object"}},
+    "coverage": {
+      "type": "object",
+      "required": ["semantic_frontend", "has_entry_model", "complete"],
+      "properties": {
+        "semantic_frontend": {"const": "clang-semantic-v1"},
+        "has_entry_model": {"type": "boolean"},
+        "complete": {"type": "boolean"}
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

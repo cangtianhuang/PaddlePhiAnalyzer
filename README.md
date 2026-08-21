@@ -107,7 +107,7 @@ plugins/paddle-phi-analyzer/scripts/phi-tool run-create \
 - 固定 Paddle commit、目标注册和 Header profile，并审计工作区完整性。
 - 生成最小编译资料，读取 Clang AST，描述输入、依赖和调用模型。
 - 对任意项目文件/目录生成路径、语言、大小、哈希和预算诊断清单。
-- 对 Python、JSON、TOML、C/C++/CUDA 和文本类文件调用可注册语言前端，保存 AST、结构化或词法事实。
+- 对 Python、JSON、TOML、C/C++/CUDA 和文本类文件调用可注册语言前端，保存 AST、结构化或词法事实；对 normalized Clang AST 可进一步提取语义和 IR lowering 覆盖率。
 - 扫描任意目录中的 Paddle 注册宏，生成稳定的通用 Kernel 目标描述；未知 Kernel 不会复用 `LoadKernel` 专用规则。
 - 在 `.workspace/inspections/` 持久化通用清单、分析记录、JSON/Markdown 报告和哈希 manifest，并检测篡改或源文件变化。
 - 恢复调用参数关系，构建边界条件，检查路径并执行分类规则。

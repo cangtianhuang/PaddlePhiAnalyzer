@@ -47,6 +47,17 @@ plugins/paddle-phi-analyzer/scripts/phi-tool kernel-discover \
 plugins/paddle-phi-analyzer/scripts/phi-tool frontends
 ```
 
+已有 normalized Clang AST 可以进一步提取语义事实：
+
+```bash
+plugins/paddle-phi-analyzer/scripts/phi-tool semantic \
+  --project-root . --ast <normalized-ast.json> --entry <function>
+```
+
+该命令复用函数模型和 lowering，列出调用、控制流、cast、Tensor 查询、内存操作、
+CUDA launch 及 Opaque/unaccounted 节点。它只生成事实，不执行分类；lowering 不完整时
+返回 `status=blocked` 并保留缺口。
+
 ## 规则包
 
 `analysis.rules` 注册文件和 Kernel 规则包。每个规则包声明稳定编号、分类器、适用

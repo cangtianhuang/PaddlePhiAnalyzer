@@ -231,6 +231,7 @@ CREATED
 | `analyze --path` | 任意文件或目录 | 前端事实、缺口和 `.workspace/inspections/` 报告 | `unknown` |
 | `kernel-discover` | Paddle 文件或目录 | 注册变体、稳定目标和宏诊断 | 不启动 `run-*` |
 | `analyze --target` | 显式通用目标 JSON | 通用 Kernel 文件报告 | `unknown` |
+| `semantic` | normalized Clang AST | 函数、调用、控制流、IR 覆盖率和缺口 | 不改变分类 |
 | `rules` / `frontends` | 无 | 已注册规则包或语言前端 | 能力查询 |
 
 通用前端可通过 registry 扩展；语义前端或专用规则必须显式注册，缺少覆盖时保留

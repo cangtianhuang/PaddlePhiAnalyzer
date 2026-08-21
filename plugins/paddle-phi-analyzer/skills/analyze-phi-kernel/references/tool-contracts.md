@@ -37,6 +37,8 @@ plugins/paddle-phi-analyzer/scripts/phi-tool analyze \
   --project-root . --target <target-descriptor.json>
 plugins/paddle-phi-analyzer/scripts/phi-tool rules
 plugins/paddle-phi-analyzer/scripts/phi-tool frontends
+plugins/paddle-phi-analyzer/scripts/phi-tool semantic \
+  --project-root . --ast <normalized-ast.json> --entry <function>
 ```
 
 `inventory` 返回路径、语言、大小、SHA256、行数和预算诊断。`kernel-discover` 扫描
@@ -46,6 +48,9 @@ plugins/paddle-phi-analyzer/scripts/phi-tool frontends
 报告会核对源文件 hash、artifact hash、manifest 和 Markdown 同源关系，源文件变化或
 篡改都返回错误。通用规则的 `result` 固定为 `unknown`，`supported_static_gate.eligible`
 固定为 `false`；词法事实、解析失败和未覆盖语义必须分别保留，不能解释为安全证明。
+`semantic` 消费已经生成的 normalized Clang AST，提取函数定义、调用、控制流、cast、
+Tensor 查询、内存操作、CUDA launch 和 IR lowering 覆盖率；它不重新编译源码，也不
+改变分类结果。缺少入口、Opaque 或 unaccounted 节点会保留为 gap。
 
 机器契约位于：
 
@@ -55,6 +60,7 @@ plugins/paddle-phi-analyzer/scripts/phi-tool frontends
 - `schemas/phi-boundary/analysis/generic-analysis-v1.schema.json`
 - `schemas/phi-boundary/reporting/generic-file-report-v1.schema.json`
 - `schemas/phi-boundary/reporting/generic-inspection-manifest-v1.schema.json`
+- `schemas/phi-boundary/analysis/clang-semantic-facts-v1.schema.json`
 
 ## 通用外层结构
 

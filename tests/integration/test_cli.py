@@ -48,6 +48,7 @@ def test_help_lists_current_commands_in_chinese():
     assert 'analyze' in result.stdout
     assert 'kernel-discover' in result.stdout
     assert 'frontends' in result.stdout
+    assert 'semantic' in result.stdout
     assert 'rules' in result.stdout
     assert 'parse' not in result.stdout
     assert '\n    target-check ' not in result.stdout
@@ -119,6 +120,69 @@ def test_frontends_command_lists_deterministic_language_registry():
         'structured-data-v1',
         'text-facts-v1',
     ]
+
+
+def test_semantic_command_consumes_normalized_ast_artifact(tmp_path):
+    source = tmp_path / 'fixture.cu'
+    source.write_text('void Kernel() {}\n', encoding='utf-8')
+    ast_path = tmp_path / 'ast.json'
+    ast_path.write_text(
+        json.dumps(
+            {
+                'source': str(source),
+                'command': ['clang++', '-ast-dump=json'],
+                'root': {
+                    'kind': 'TranslationUnitDecl',
+                    'name': None,
+                    'type_name': None,
+                    'value': None,
+                    'opcode': None,
+                    'cast_kind': None,
+                    'value_category': None,
+                    'referenced_name': None,
+                    'referenced_kind': None,
+                    'has_else': False,
+                    'location': None,
+                    'children': [
+                        {
+                            'kind': 'FunctionDecl',
+                            'name': 'Kernel',
+                            'type_name': 'void ()',
+                            'value': None,
+                            'opcode': None,
+                            'cast_kind': None,
+                            'value_category': None,
+                            'referenced_name': None,
+                            'referenced_kind': None,
+                            'has_else': False,
+                            'location': {
+                                'file': str(source),
+                                'line': 1,
+                                'column': 1,
+                            },
+                            'children': [
+                                {'kind': 'CompoundStmt', 'children': []}
+                            ],
+                        }
+                    ],
+                },
+            }
+        ),
+        encoding='utf-8',
+    )
+
+    result = run_cli(
+        'semantic',
+        '--project-root',
+        str(tmp_path),
+        '--ast',
+        str(ast_path),
+    )
+
+    assert result.returncode == 0, result.stderr
+    payload = json.loads(result.stdout)
+    assert payload['tool'] == 'semantic'
+    assert payload['data']['facts']['function_count'] == 1
 
 
 def test_analyze_command_persists_generic_unknown_report(tmp_path):

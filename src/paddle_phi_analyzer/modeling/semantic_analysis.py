@@ -1,0 +1,97 @@
+"""Semantic AST analysis composed with the existing IR lowering."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from ..frontend.clang_ast import AstUnit
+from ..frontend.semantic_analysis import analyze_ast_unit
+from .lowering import lower_ast_function
+
+
+def _relative_source(
+    source: object, *, project_root: Path
+) -> dict[str, object] | None:
+    file_value = getattr(source, 'file', None)
+    line = getattr(source, 'line', None)
+    column = getattr(source, 'column', None)
+    if not isinstance(file_value, str) or not isinstance(line, int):
+        return None
+    if not isinstance(column, int):
+        return None
+    try:
+        path = Path(file_value).resolve().relative_to(project_root.resolve())
+    except ValueError:
+        return None
+    return {'path': path.as_posix(), 'line': line, 'column': column}
+
+
+def _lowering_facts(
+    unit: AstUnit, entry: str, project_root: Path
+) -> tuple[dict[str, object], list[dict[str, object]]]:
+    gaps: list[dict[str, object]] = []
+    try:
+        lowering = lower_ast_function(unit, unit.require_function(entry))
+    except (KeyError, ValueError, TypeError) as error:
+        return (
+            {
+                'entry': entry,
+                'status': 'error',
+                'ast_kind_counts': {},
+                'lowered_ast_kind_counts': {},
+                'opaque_ast_kind_counts': {},
+                'unaccounted_ast_kind_counts': {},
+            },
+            [
+                {
+                    'code': 'semantic-lowering-failed',
+                    'message': str(error),
+                    'entry': entry,
+                }
+            ],
+        )
+    if lowering.opaque_ast_kind_counts:
+        gaps.append(
+            {
+                'code': 'semantic-lowering-opaque',
+                'message': '部分 AST 节点只能保留为 Opaque，未进入结构化 IR。',
+                'entry': entry,
+                'kinds': sorted(lowering.opaque_ast_kind_counts),
+            }
+        )
+    if lowering.unaccounted_ast_kind_counts:
+        gaps.append(
+            {
+                'code': 'semantic-lowering-unaccounted',
+                'message': '部分 AST 节点没有 lowering 归属。',
+                'entry': entry,
+                'kinds': sorted(lowering.unaccounted_ast_kind_counts),
+            }
+        )
+    return (
+        {
+            'entry': entry,
+            'status': 'partial' if gaps else 'complete',
+            'function_location': _relative_source(
+                lowering.function.meta.source, project_root=project_root
+            ),
+            'ast_kind_counts': lowering.ast_kind_counts,
+            'lowered_ast_kind_counts': lowering.lowered_ast_kind_counts,
+            'opaque_ast_kind_counts': lowering.opaque_ast_kind_counts,
+            'unaccounted_ast_kind_counts': lowering.unaccounted_ast_kind_counts,
+            'opaque_reasons': list(lowering.opaque_reasons),
+            'skipped_reasons': list(lowering.skipped_reasons),
+        },
+        gaps,
+    )
+
+
+def analyze_semantic_ast(
+    unit: AstUnit, *, project_root: Path, entry: str | None = None
+) -> dict[str, object]:
+    return analyze_ast_unit(
+        unit,
+        project_root=project_root,
+        entry=entry,
+        lowering_facts=_lowering_facts,
+    )

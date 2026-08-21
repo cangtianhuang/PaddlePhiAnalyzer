@@ -23,8 +23,10 @@ from .analysis.rules import rule_pack_metadata
 from .frontend.file_inventory import build_inventory
 from .frontend.kernel_discovery import discover_kernels
 from .frontend.language_analysis import frontend_metadata
+from .frontend.semantic_analysis import load_ast_artifact
 from .frontend.target import descriptor_from_path, load_target_descriptor
 from .frontend.workspace import WorkspaceConfigError
+from .modeling.semantic_analysis import analyze_semantic_ast
 from .reporting.generic_report import prepare_generic_report
 from .runtime.store import RunStateError, RunStore, tool_error_result
 
@@ -426,6 +428,21 @@ def build_parser() -> argparse.ArgumentParser:
         help='列出已注册语言前端',
         description='列出语言标签、前端编号和静态分析能力',
     )
+    semantic_parser = subparsers.add_parser(
+        'semantic',
+        help='分析 normalized Clang AST 的语义事实',
+        description='提取函数、调用、分支、Tensor 查询、内存操作和 lowering 缺口',
+    )
+    semantic_parser.add_argument(
+        '--ast', required=True, type=Path, help='normalized AST JSON'
+    )
+    semantic_parser.add_argument('--entry', help='可选入口函数名')
+    semantic_parser.add_argument(
+        '--project-root',
+        type=Path,
+        default=Path('.'),
+        help='分析器项目根目录',
+    )
     return parser
 
 
@@ -691,6 +708,31 @@ def _frontends() -> int:
     return 0
 
 
+def _semantic(args: argparse.Namespace) -> int:
+    project_root = args.project_root.resolve()
+    unit = load_ast_artifact(args.ast)
+    data = analyze_semantic_ast(
+        unit,
+        project_root=project_root,
+        entry=args.entry,
+    )
+    print(
+        json.dumps(
+            {
+                'schema_version': 1,
+                'tool': 'semantic',
+                'tool_version': __version__,
+                'status': 'blocked' if data['gaps'] else 'ok',
+                'data': data,
+                'diagnostics': data['diagnostics'],
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -748,6 +790,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _rules()
         if args.command == 'frontends':
             return _frontends()
+        if args.command == 'semantic':
+            return _semantic(args)
     except (
         ValueError,
         RunStateError,
