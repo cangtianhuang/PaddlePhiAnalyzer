@@ -90,6 +90,17 @@ plugins/paddle-phi-analyzer/scripts/phi-tool dependency-graph \
 缺少模型都会留下 gap。结果写入 `.workspace/dependency-graphs/<graph-id>/`，输入文件哈希和
 图内容哈希共同绑定，输入变化或 artifact 篡改会拒绝恢复。
 
+将 AST lowering 持久化为语义 artifact：
+
+```bash
+plugins/paddle-phi-analyzer/scripts/phi-tool semantic-build \
+  --project-root . --ast <normalized-ast.json> --entry <function>
+```
+
+`semantic-build` 输出 `.workspace/semantic-artifacts/<artifact-id>/semantic.json`，绑定 AST、
+源码和命令 SHA256，并保存通用语义模型、覆盖状态和 gap。相同 AST、入口和源内容复用
+稳定 ID；AST 或源码变化会拒绝恢复。
+
 从语义模型提取边界契约：
 
 ```bash

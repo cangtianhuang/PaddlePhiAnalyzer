@@ -42,6 +42,8 @@ plugins/paddle-phi-analyzer/scripts/phi-tool semantic \
 plugins/paddle-phi-analyzer/scripts/phi-tool ast-build \
   --project-root . --source <file.cu> \
   --compile-database <build/compile_commands.json> --entry <function>
+plugins/paddle-phi-analyzer/scripts/phi-tool semantic-build \
+  --project-root . --ast <normalized-ast.json> --entry <function>
 plugins/paddle-phi-analyzer/scripts/phi-tool dependency-graph \
   --project-root . --candidate-record <dependency-candidates.json> \
   --model-record <dependency-model.json> \
@@ -81,6 +83,11 @@ Tensor 查询、内存操作、CUDA launch 和 IR lowering 覆盖率；它不重
 Git commit、命令输入文件 SHA256、profile fingerprint、Clang 版本、AST 内容哈希和执行
 命令哈希；恢复时任一输入或产物变化都会失败。
 
+`semantic-build` 读取已经校验的 normalized AST，运行通用 AST/IR lowering，并输出
+`.workspace/semantic-artifacts/<artifact-id>/semantic.json` 和 manifest。语义记录绑定 AST、
+源码和命令 SHA256，保存 `generic-kernel-semantic-model-v1`、覆盖率和所有 gap；相同输入
+复用稳定 artifact ID，AST 或源码变化会拒绝恢复。
+
 `dependency-graph` 只读取显式候选、函数模型和选择记录，输出
 `.workspace/dependency-graphs/<graph-id>/`。每个节点保留稳定 candidate ID、父子边、模型
 resolution 和 follow/exclude/pending 状态；模型产生的新候选不会被隐式跟进。缺少选择、
@@ -116,6 +123,7 @@ resolution 和 follow/exclude/pending 状态；模型产生的新候选不会被
 - `schemas/phi-boundary/analysis/generic-kernel-semantic-model-v1.schema.json`
 - `schemas/phi-boundary/frontend/normalized-command-v1.schema.json`
 - `schemas/phi-boundary/frontend/generic-ast-manifest-v1.schema.json`
+- `schemas/phi-boundary/analysis/generic-semantic-manifest-v1.schema.json`
 - `schemas/phi-boundary/analysis/generic-boundary-contract-manifest-v1.schema.json`
 - `schemas/phi-boundary/analysis/generic-symbolic-path-manifest-v1.schema.json`
 - `schemas/phi-boundary/analysis/generic-proof-manifest-v1.schema.json`

@@ -263,6 +263,7 @@ CREATED
 | `run-classify` | `run_id`、路径资料 | 主要结果、逐路径结果、缺口分类 | `generic-classification-v1`；证明门未闭合时保持 `UNKNOWN` |
 | `run-report-build` | `run_id` | JSON、Markdown、校验结果 | 已实现 |
 | `ast-build` | source、compile database 或 normalized command | 可恢复 normalized Clang AST artifact 和完整 manifest | 通用 C/C++/CUDA；仅语法 AST，不生成目标文件 |
+| `semantic-build` | normalized AST、entry | 可恢复通用语义和 lowering artifact | 绑定 AST、源码、命令 hash；gap 保持原样 |
 | `dependency-graph` | 候选、函数模型、选择 artifact | 稳定节点、调用边、模型状态和闭包缺口 | 显式 follow/exclude；不自动递归 |
 | `boundary-contracts` | 通用语义模型 | 输入、shape、bytes、offset、dtype、内存和 launch 契约 | 未知项和未覆盖项保持 gap |
 | `symbolic-paths` | 语义模型、边界契约 | 有限分支路径、操作顺序、Z3 可满足性和覆盖 | `sat` 只代表路径可满足；安全结论保持 unknown |

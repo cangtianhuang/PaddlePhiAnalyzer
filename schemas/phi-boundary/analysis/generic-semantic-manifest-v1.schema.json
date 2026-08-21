@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://paddlepaddle.org/schemas/phi-boundary/generic-semantic-manifest-v1.schema.json",
+  "title": "PaddlePhiAnalyzer generic semantic artifact manifest v1",
+  "type": "object",
+  "required": ["schema_version", "artifact_id", "ast", "semantic", "entry"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "artifact_id": {"type": "string", "pattern": "^semantic-[0-9a-f]{24}$"},
+    "ast": {
+      "type": "object",
+      "required": ["path", "sha256", "source_sha256", "command_sha256"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "sha256": {"$ref": "#/$defs/sha256"},
+        "source_sha256": {"$ref": "#/$defs/sha256"},
+        "command_sha256": {"$ref": "#/$defs/sha256"}
+      },
+      "additionalProperties": false
+    },
+    "semantic": {
+      "type": "object",
+      "required": ["path", "sha256", "gap_count", "readiness"],
+      "properties": {
+        "path": {"const": "semantic.json"},
+        "sha256": {"$ref": "#/$defs/sha256"},
+        "gap_count": {"type": "integer", "minimum": 0},
+        "readiness": {"enum": ["complete", "with_gaps"]}
+      },
+      "additionalProperties": false
+    },
+    "entry": {"type": ["string", "null"]}
+  },
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  },
+  "additionalProperties": false
+}

@@ -34,6 +34,7 @@ from .frontend.target import descriptor_from_path, load_target_descriptor
 from .frontend.workspace import WorkspaceConfigError
 from .modeling.dependency_graph import prepare_dependency_graph
 from .modeling.semantic_analysis import analyze_semantic_ast
+from .modeling.semantic_artifact import prepare_semantic_artifact
 from .reporting.generic_artifact_report import prepare_generic_artifact_report
 from .reporting.generic_report import prepare_generic_report
 from .runtime.store import RunStateError, RunStore, tool_error_result
@@ -482,6 +483,21 @@ def build_parser() -> argparse.ArgumentParser:
         help='固定 workspace header profile lock',
     )
     ast_build_parser.add_argument(
+        '--project-root',
+        type=Path,
+        default=Path('.'),
+        help='分析器项目根目录',
+    )
+    semantic_build_parser = subparsers.add_parser(
+        'semantic-build',
+        help='将 normalized AST 持久化为通用语义 artifact',
+        description='绑定 AST、源码、命令和语义 lowering，生成可恢复语义资料',
+    )
+    semantic_build_parser.add_argument(
+        '--ast', required=True, type=Path, help='normalized AST JSON artifact'
+    )
+    semantic_build_parser.add_argument('--entry', help='可选入口函数名')
+    semantic_build_parser.add_argument(
         '--project-root',
         type=Path,
         default=Path('.'),
@@ -992,6 +1008,30 @@ def _ast_build(args: argparse.Namespace) -> int:
     return 0
 
 
+def _semantic_build(args: argparse.Namespace) -> int:
+    project_root = args.project_root.resolve()
+    bundle = prepare_semantic_artifact(
+        project_root=project_root,
+        ast=args.ast,
+        entry=args.entry,
+    )
+    print(
+        json.dumps(
+            {
+                'schema_version': 1,
+                'tool': 'semantic-build',
+                'tool_version': __version__,
+                'status': 'ok' if bundle.readiness == 'complete' else 'blocked',
+                'data': bundle.to_dict(project_root),
+                'diagnostics': [],
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
+    return 0
+
+
 def _dependency_graph(args: argparse.Namespace) -> int:
     project_root = args.project_root.resolve()
     bundle = prepare_dependency_graph(
@@ -1175,6 +1215,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _semantic(args)
         if args.command == 'ast-build':
             return _ast_build(args)
+        if args.command == 'semantic-build':
+            return _semantic_build(args)
         if args.command == 'dependency-graph':
             return _dependency_graph(args)
         if args.command == 'boundary-contracts':
