@@ -24,7 +24,12 @@ from pathlib import Path
 from typing import Any
 
 from .dependency_bundle import DependencyBundle
-from .dependency_selection import DependencySelectionBundle
+from .dependency_selection import (
+    DependencySelectionBundle,
+    DependencySelectionError,
+    dependency_follow_reason,
+    followed_dependency_ids,
+)
 from .input_bundle import InputBundle
 from .workspace import AnalysisTarget
 
@@ -105,50 +110,19 @@ def _candidate(bundle: DependencyBundle, candidate_id: str) -> dict[str, Any]:
 
 
 def _follow_reason(bundle: DependencySelectionBundle, candidate_id: str) -> str:
-    payload = _read_json(
-        bundle.directory / 'dependency-selection.json', '依赖选择'
-    )
-    decisions = payload.get('decisions')
-    if not isinstance(decisions, list):
-        raise DependencySourceBundleError('依赖选择结构无效')
-    matches = [
-        item
-        for item in decisions
-        if isinstance(item, dict) and item.get('candidate_id') == candidate_id
-    ]
-    if len(matches) != 1:
-        raise DependencySourceBundleError(f'依赖选择不存在：{candidate_id}')
-    decision = matches[0]
-    if decision.get('decision') != 'follow':
-        raise DependencySourceBundleError(
-            f'只能读取选择为 follow 的依赖：{candidate_id}'
-        )
-    reason = decision.get('reason')
-    if not isinstance(reason, str) or not reason:
-        raise DependencySourceBundleError('依赖选择缺少理由')
-    return reason
+    try:
+        return dependency_follow_reason(bundle, candidate_id)
+    except DependencySelectionError as error:
+        raise DependencySourceBundleError(str(error)) from error
 
 
 def followed_candidate_ids(
     bundle: DependencySelectionBundle,
 ) -> tuple[str, ...]:
-    payload = _read_json(
-        bundle.directory / 'dependency-selection.json', '依赖选择'
-    )
-    decisions = payload.get('decisions')
-    if not isinstance(decisions, list):
-        raise DependencySourceBundleError('依赖选择结构无效')
-    result = []
-    for item in decisions:
-        if not isinstance(item, dict):
-            raise DependencySourceBundleError('依赖选择内容无效')
-        if item.get('decision') != 'follow':
-            continue
-        candidate_id = item.get('candidate_id')
-        if not isinstance(candidate_id, str):
-            raise DependencySourceBundleError('依赖选择缺少候选编号')
-        result.append(candidate_id)
-    return tuple(sorted(result))
+    try:
+        return followed_dependency_ids(bundle)
+    except DependencySelectionError as error:
+        raise DependencySourceBundleError(str(error)) from error
 
 
 def completed_candidate_ids(directory: Path) -> tuple[str, ...]:

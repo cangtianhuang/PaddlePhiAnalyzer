@@ -43,6 +43,7 @@ from tools.phi_boundary_analyzer.model_call_source_bundle import (
     load_model_call_source_bundle,
     prepare_model_call_source_bundle,
 )
+from tools.phi_boundary_analyzer.selection import SelectionError
 from tools.phi_boundary_analyzer.workspace import AnalysisTarget
 
 COMMIT = '1' * 40
@@ -308,7 +309,7 @@ def test_model_call_selection_rejects_missing_candidate(tmp_path):
         },
     )
 
-    with pytest.raises(ModelCallSelectionError, match='覆盖全部候选'):
+    with pytest.raises(ModelCallSelectionError, match='覆盖全部候选') as error:
         prepare_model_call_selection(
             project_root=tmp_path,
             run_directory=run,
@@ -318,6 +319,7 @@ def test_model_call_selection_rejects_missing_candidate(tmp_path):
             model_call_bundle=bundle,
             model_call_evidence_id='3' * 64,
         )
+    assert isinstance(error.value.__cause__, SelectionError)
 
 
 def test_model_call_source_is_repeatable_and_checks_saved_excerpt(tmp_path):

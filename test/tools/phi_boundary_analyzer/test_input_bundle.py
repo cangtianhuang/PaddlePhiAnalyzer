@@ -31,6 +31,7 @@ from tools.phi_boundary_analyzer.input_bundle import (
     load_input_bundle,
     prepare_input_bundle,
 )
+from tools.phi_boundary_analyzer.selection import SelectionError
 from tools.phi_boundary_analyzer.source_bundle import SourceBundle
 from tools.phi_boundary_analyzer.workspace import AnalysisTarget
 
@@ -497,7 +498,7 @@ def test_dependency_selection_rejects_missing_candidate(tmp_path):
         encoding='utf-8',
     )
 
-    with pytest.raises(DependencySelectionError, match='覆盖全部候选'):
+    with pytest.raises(DependencySelectionError, match='覆盖全部候选') as error:
         prepare_dependency_selection(
             project_root=tmp_path,
             run_directory=run_directory,
@@ -507,3 +508,4 @@ def test_dependency_selection_rejects_missing_candidate(tmp_path):
             dependency_bundle=dependency_bundle,
             dependency_evidence_id='8' * 64,
         )
+    assert isinstance(error.value.__cause__, SelectionError)
