@@ -90,7 +90,21 @@ def _lowering_facts(
         source=unit.source,
         project_root=project_root,
     )
-    gaps.extend(model_gaps)
+    existing_gap_codes = {
+        str(item.get('code'))
+        for item in gaps
+        if isinstance(item, dict) and item.get('code') is not None
+    }
+    gaps.extend(
+        item
+        for item in model_gaps
+        if item.get('code') not in existing_gap_codes
+        and item.get('code')
+        not in {
+            'kernel-model-opaque-expression',
+            'kernel-model-unaccounted-node',
+        }
+    )
     kernel_model['function_candidates'] = [
         {
             'name': node.name,
