@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://paddlepaddle.org/schemas/phi-boundary/dependency-graph-manifest-v1.schema.json",
+  "title": "PaddlePhiAnalyzer dependency graph manifest v1",
+  "type": "object",
+  "required": ["schema_version", "graph_id", "graph_sha256", "input_refs", "summary"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "graph_id": {"type": "string", "pattern": "^graph-[0-9a-f]{24}$"},
+    "graph_sha256": {"$ref": "#/$defs/sha256"},
+    "input_refs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["kind", "path", "sha256"],
+        "properties": {
+          "kind": {"type": "string", "minLength": 1},
+          "path": {"type": "string", "minLength": 1},
+          "sha256": {"$ref": "#/$defs/sha256"},
+          "candidate_id": {"type": "string", "minLength": 1},
+          "resolution": {"type": "string", "minLength": 1}
+        },
+        "additionalProperties": false
+      }
+    },
+    "summary": {
+      "type": "object",
+      "required": ["node_count", "edge_count", "gap_count", "readiness"],
+      "properties": {
+        "node_count": {"type": "integer", "minimum": 0},
+        "edge_count": {"type": "integer", "minimum": 0},
+        "gap_count": {"type": "integer", "minimum": 0},
+        "readiness": {"enum": ["complete", "with_gaps"]}
+      },
+      "additionalProperties": false
+    }
+  },
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  },
+  "additionalProperties": false
+}

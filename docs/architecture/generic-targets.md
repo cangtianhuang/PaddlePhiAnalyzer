@@ -75,6 +75,21 @@ workspace Clang 的 `-fsyntax-only` 和 JSON AST dump，不执行编译、链接
 文件 SHA256、profile fingerprint、Clang 版本、AST 内容哈希和执行命令哈希。任何源文件、
 输入命令、profile、AST 或诊断变化都会使恢复校验失败。
 
+依赖闭包由显式 artifact 组装：
+
+```bash
+plugins/paddle-phi-analyzer/scripts/phi-tool dependency-graph \
+  --project-root . \
+  --candidate-record <dependency-candidates.json> \
+  --model-record <dependency-model.json> \
+  --selection-record <selection.json>
+```
+
+每个节点保留稳定候选编号、父子关系、模型 resolution 和 follow/exclude/pending 状态；
+模型中的新候选只进入图并产生选择缺口，不会自动读取。模型、选择、递归环、外部边界和
+缺少模型都会留下 gap。结果写入 `.workspace/dependency-graphs/<graph-id>/`，输入文件哈希和
+图内容哈希共同绑定，输入变化或 artifact 篡改会拒绝恢复。
+
 指定 `--entry` 时，结果还包含 `generic-kernel-semantic-model-v1`，统一记录入口参数角色、
 依赖调用、条件表达式、内存操作和 CUDA launch 配置。无法解析的调用、opaque 节点和未
 归属节点保留在 `gaps`，未知值不会被猜测，也不会改变通用报告的 `unknown` 结果。对显式

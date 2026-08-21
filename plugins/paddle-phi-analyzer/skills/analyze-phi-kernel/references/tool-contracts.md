@@ -42,6 +42,10 @@ plugins/paddle-phi-analyzer/scripts/phi-tool semantic \
 plugins/paddle-phi-analyzer/scripts/phi-tool ast-build \
   --project-root . --source <file.cu> \
   --compile-database <build/compile_commands.json> --entry <function>
+plugins/paddle-phi-analyzer/scripts/phi-tool dependency-graph \
+  --project-root . --candidate-record <dependency-candidates.json> \
+  --model-record <dependency-model.json> \
+  --selection-record <selection.json>
 ```
 
 `inventory` 返回路径、语言、大小、SHA256、行数和预算诊断。`kernel-discover` 扫描
@@ -62,6 +66,11 @@ Tensor 查询、内存操作、CUDA launch 和 IR lowering 覆盖率；它不重
 `normalized-command.json`、诊断和 `generic-ast-manifest-v1`。manifest 绑定源码 SHA256、
 Git commit、命令输入文件 SHA256、profile fingerprint、Clang 版本、AST 内容哈希和执行
 命令哈希；恢复时任一输入或产物变化都会失败。
+
+`dependency-graph` 只读取显式候选、函数模型和选择记录，输出
+`.workspace/dependency-graphs/<graph-id>/`。每个节点保留稳定 candidate ID、父子边、模型
+resolution 和 follow/exclude/pending 状态；模型产生的新候选不会被隐式跟进。缺少选择、
+缺少模型、外部边界或递归环都保留为 gap，输入文件和图内容哈希用于恢复校验。
 
 提供 `--entry` 时，`data` 还包含 `kernel_model`，格式为
 `generic-kernel-semantic-model-v1`。该模型只汇总已 lowering 的 IR 事实：入口参数角色、

@@ -5,7 +5,7 @@
 frontend、IR、依赖闭包、边界契约、路径求解和 proof gate。旧的特定 Kernel 规则会在
 迁移完成后删除。
 
-当前阶段状态：阶段 0 已完成（`bf0fb8e`）；阶段 1 的 AST artifact 和命令归一化入口正在实现。
+当前阶段状态：阶段 0 已完成（`bf0fb8e`），阶段 1 已完成（`8899cb9`）；阶段 2 的依赖闭包 artifact 正在实现。
 
 ## 目标与非目标
 
@@ -32,12 +32,18 @@ frontend、IR、依赖闭包、边界契约、路径求解和 proof gate。旧�
 - AST artifact 绑定 source、command、profile、commit 和 hash。
 - 验收：任意项目内 C/C++/CUDA 文件可独立生成可恢复 AST artifact；源文件或命令变化会拒绝复用。
 
+实现：`ast-build`、`generic-ast-manifest-v1` 和 `normalized-command-v1` 已提供 compile
+database/normalized command 两种入口，并固定 workspace Clang 的 AST-only 执行边界。
+
 ### 阶段 2：依赖闭包与函数模型
 
 - 统一函数、重载、模板和成员调用候选。
 - 一次处理一个 `candidate_id`，显式记录跟进、停止和外部边界。
 - 递归依赖形成闭包；未建模外部实现保持 blocker。
 - 验收：依赖图可重放，候选选择和模型 hash 可验证，没有隐式递归。
+
+实现：`dependency-graph` 从候选、函数模型和选择 artifact 建立显式闭包；新候选、未建模
+函数、外部边界和递归环保留为 gap，不会隐式读取。
 
 ### 阶段 3：通用边界契约
 

@@ -51,6 +51,7 @@ def test_help_lists_current_commands_in_chinese():
     assert 'frontends' in result.stdout
     assert 'semantic' in result.stdout
     assert 'ast-build' in result.stdout
+    assert 'dependency-graph' in result.stdout
     assert 'rules' in result.stdout
     assert 'parse' not in result.stdout
     assert '\n    target-check ' not in result.stdout

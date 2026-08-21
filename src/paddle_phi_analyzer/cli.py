@@ -29,6 +29,7 @@ from .frontend.profile import load_locked_header_profile
 from .frontend.semantic_analysis import load_ast_artifact
 from .frontend.target import descriptor_from_path, load_target_descriptor
 from .frontend.workspace import WorkspaceConfigError
+from .modeling.dependency_graph import prepare_dependency_graph
 from .modeling.semantic_analysis import analyze_semantic_ast
 from .reporting.generic_report import prepare_generic_report
 from .runtime.store import RunStateError, RunStore, tool_error_result
@@ -482,6 +483,37 @@ def build_parser() -> argparse.ArgumentParser:
         default=Path('.'),
         help='分析器项目根目录',
     )
+    graph_parser = subparsers.add_parser(
+        'dependency-graph',
+        help='从候选、函数模型和选择记录生成依赖闭包',
+        description='建立可重放的通用依赖图，不隐式跟进新候选',
+    )
+    graph_parser.add_argument(
+        '--candidate-record',
+        required=True,
+        type=Path,
+        help='dependency-candidates.json',
+    )
+    graph_parser.add_argument(
+        '--model-record',
+        action='append',
+        type=Path,
+        default=[],
+        help='函数模型 JSON，可重复指定',
+    )
+    graph_parser.add_argument(
+        '--selection-record',
+        action='append',
+        type=Path,
+        default=[],
+        help='选择记录 JSON，可重复指定',
+    )
+    graph_parser.add_argument(
+        '--project-root',
+        type=Path,
+        default=Path('.'),
+        help='分析器项目根目录',
+    )
     return parser
 
 
@@ -885,6 +917,31 @@ def _ast_build(args: argparse.Namespace) -> int:
     return 0
 
 
+def _dependency_graph(args: argparse.Namespace) -> int:
+    project_root = args.project_root.resolve()
+    bundle = prepare_dependency_graph(
+        project_root=project_root,
+        candidate_record=args.candidate_record,
+        model_records=tuple(args.model_record),
+        selection_records=tuple(args.selection_record),
+    )
+    print(
+        json.dumps(
+            {
+                'schema_version': 1,
+                'tool': 'dependency-graph',
+                'tool_version': __version__,
+                'status': 'ok' if bundle.readiness == 'complete' else 'blocked',
+                'data': bundle.to_dict(project_root),
+                'diagnostics': [],
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -946,6 +1003,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _semantic(args)
         if args.command == 'ast-build':
             return _ast_build(args)
+        if args.command == 'dependency-graph':
+            return _dependency_graph(args)
     except (
         ValueError,
         RunStateError,
