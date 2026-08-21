@@ -377,6 +377,10 @@ def build_parser() -> argparse.ArgumentParser:
         help='单文件的可选语言标签，默认按扩展名识别',
     )
     analyze_parser.add_argument(
+        '--ast', type=Path, help='可选 normalized Clang AST JSON'
+    )
+    analyze_parser.add_argument('--entry', help='使用 --ast 时的入口函数名')
+    analyze_parser.add_argument(
         '--max-files',
         type=int,
         default=10000,
@@ -624,13 +628,24 @@ def _analyze(args: argparse.Namespace) -> int:
             target_id=args.target_id,
             language=args.language,
         )
+    semantic = None
+    if args.ast is not None:
+        if not args.entry:
+            raise ValueError('--ast 必须同时指定 --entry')
+        semantic = analyze_semantic_ast(
+            load_ast_artifact(args.ast),
+            project_root=project_root,
+            entry=args.entry,
+        )
     inventory = build_inventory(
         target,
         project_root=project_root,
         max_files=args.max_files,
         max_bytes=args.max_bytes,
     )
-    bundle = prepare_generic_report(inventory, project_root=project_root)
+    bundle = prepare_generic_report(
+        inventory, project_root=project_root, semantic=semantic
+    )
     payload = {
         'schema_version': 1,
         'tool': 'analyze',

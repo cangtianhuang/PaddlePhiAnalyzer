@@ -18,7 +18,9 @@
     "coverage",
     "diagnostics",
     "gaps",
-    "supported_static_gate"
+    "supported_static_gate",
+    "semantic",
+    "semantic_sha256"
   ],
   "properties": {
     "schema_version": {"const": 1},
@@ -36,7 +38,9 @@
     "coverage": {"type": "object"},
     "diagnostics": {"type": "array", "items": {"type": "object"}},
     "gaps": {"type": "array", "items": {"type": "object"}},
-    "supported_static_gate": {"type": "object"}
+    "supported_static_gate": {"type": "object"},
+    "semantic": {"type": ["object", "null"]},
+    "semantic_sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"}
   },
   "$defs": {
     "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$"},

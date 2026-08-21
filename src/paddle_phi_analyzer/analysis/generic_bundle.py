@@ -87,6 +87,7 @@ def compose_generic_analysis(
     inventory: FileInventory,
     *,
     project_root: Path,
+    semantic: dict[str, object] | None = None,
 ) -> dict[str, object]:
     root = project_root.resolve()
     rule_pack = rule_pack_for_target(inventory.target)
@@ -123,6 +124,43 @@ def compose_generic_analysis(
                     **identity,
                 }
             )
+    semantic_record: dict[str, object] | None = None
+    semantic_sha256: str | None = None
+    if semantic is not None:
+        semantic_record = dict(semantic)
+        semantic_source = semantic_record.get('source')
+        entry_paths = {
+            entry.path.relative_to(root).as_posix()
+            for entry in inventory.entries
+        }
+        if (
+            not isinstance(semantic_source, str)
+            or semantic_source not in entry_paths
+        ):
+            raise GenericAnalysisError('语义 AST 的 source 不属于当前目标清单')
+        source_path = root / semantic_source
+        try:
+            source_sha256 = hashlib.sha256(source_path.read_bytes()).hexdigest()
+        except OSError as error:
+            raise GenericAnalysisError(
+                f'语义 AST 的 source 无法读取：{source_path}'
+            ) from error
+        semantic_record['source_sha256'] = source_sha256
+        semantic_sha256 = hashlib.sha256(
+            _canonical_json(semantic_record)
+        ).hexdigest()
+        semantic_gaps = semantic_record.get('gaps')
+        if isinstance(semantic_gaps, list):
+            for item in semantic_gaps:
+                if not isinstance(item, dict):
+                    continue
+                identity = {'path': semantic_source, **item}
+                gaps.append(
+                    {
+                        'gap_id': _stable_id('gap-', identity),
+                        **identity,
+                    }
+                )
     rule_gap = {
         'code': 'generic-rule-does-not-prove-safety',
         'message': (
@@ -174,4 +212,6 @@ def compose_generic_analysis(
                 '通用规则没有目标专用接口约束、完整编译命令和全部适用路径证据。'
             ),
         },
+        'semantic': semantic_record,
+        'semantic_sha256': semantic_sha256,
     }

@@ -14,7 +14,8 @@
         "inventory": {"$ref": "#/$defs/file"},
         "analysis": {"$ref": "#/$defs/file"},
         "report": {"$ref": "#/$defs/file"},
-        "markdown": {"$ref": "#/$defs/file"}
+        "markdown": {"$ref": "#/$defs/file"},
+        "semantic": {"$ref": "#/$defs/file"}
       },
       "additionalProperties": false
     }

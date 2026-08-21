@@ -184,6 +184,31 @@ def test_semantic_command_consumes_normalized_ast_artifact(tmp_path):
     assert payload['tool'] == 'semantic'
     assert payload['data']['facts']['function_count'] == 1
 
+    report_result = run_cli(
+        'analyze',
+        '--project-root',
+        str(tmp_path),
+        '--path',
+        str(source),
+        '--ast',
+        str(ast_path),
+        '--entry',
+        'Kernel',
+    )
+
+    assert report_result.returncode == 0, report_result.stderr
+    report_payload = json.loads(report_result.stdout)
+    inspection = tmp_path / report_payload['data']['directory']
+    analysis = json.loads(
+        (inspection / 'analysis.json').read_text(encoding='utf-8')
+    )
+    manifest = json.loads(
+        (inspection / 'manifest.json').read_text(encoding='utf-8')
+    )
+    assert analysis['semantic']['entry'] == 'Kernel'
+    assert analysis['semantic_sha256']
+    assert 'semantic' in manifest['files']
+
 
 def test_analyze_command_persists_generic_unknown_report(tmp_path):
     source = tmp_path / 'fixture.py'

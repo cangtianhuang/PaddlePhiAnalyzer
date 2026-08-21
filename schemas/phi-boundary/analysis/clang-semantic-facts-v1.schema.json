@@ -17,6 +17,7 @@
     "schema_version": {"const": 1},
     "analysis_format": {"const": "clang-semantic-facts-v1"},
     "source": {"type": "string", "minLength": 1},
+    "source_sha256": {"$ref": "#/$defs/sha256"},
     "entry": {"type": ["string", "null"]},
     "facts": {"type": "object"},
     "lowering": {"type": ["object", "null"]},
@@ -32,6 +33,9 @@
       },
       "additionalProperties": false
     }
+  },
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
   },
   "additionalProperties": false
 }

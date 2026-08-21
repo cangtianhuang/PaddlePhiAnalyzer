@@ -94,6 +94,25 @@ def _markdown(record: dict[str, object], inspection_id: str) -> str:
     lines.extend(
         [
             '',
+            '## 语义前端',
+            '',
+        ]
+    )
+    semantic = record.get('semantic')
+    if isinstance(semantic, dict):
+        coverage = semantic.get('coverage')
+        status = (
+            coverage.get('complete') if isinstance(coverage, dict) else False
+        )
+        lines.append(
+            f'- normalized Clang AST：`{"complete" if status else "partial"}`'
+        )
+        lines.append(f'- 语义缺口：{len(semantic.get("gaps", []))}')
+    else:
+        lines.append('- normalized Clang AST：未提供')
+    lines.extend(
+        [
+            '',
             '## 限制',
             '',
             f'- {record["supported_static_gate"]["reason"]}',
@@ -113,6 +132,7 @@ class GenericReportBundle:
     analysis_sha256: str
     report_sha256: str
     markdown_sha256: str
+    semantic_sha256: str | None
     result: str
     file_count: int
     gap_count: int
@@ -126,6 +146,7 @@ class GenericReportBundle:
             'analysis_sha256': self.analysis_sha256,
             'report_sha256': self.report_sha256,
             'markdown_sha256': self.markdown_sha256,
+            'semantic_sha256': self.semantic_sha256,
             'result': self.result,
             'file_count': self.file_count,
             'gap_count': self.gap_count,
@@ -169,6 +190,30 @@ def _load_bundle(directory: Path) -> GenericReportBundle:
             raise GenericReportError(f'通用分析文件哈希不一致：{name}')
     inventory = _read_json(expected_files['inventory'])
     analysis = _read_json(expected_files['analysis'])
+    semantic_sha256: str | None = None
+    semantic_record = analysis.get('semantic')
+    if semantic_record is not None:
+        semantic_path = directory / 'semantic.json'
+        semantic_file = files.get('semantic')
+        try:
+            actual_semantic_sha256 = _sha256(semantic_path)
+        except OSError as error:
+            raise GenericReportError('通用分析缺少 semantic.json') from error
+        if (
+            not isinstance(semantic_file, dict)
+            or semantic_file.get('path') != semantic_path.name
+            or semantic_file.get('sha256') != actual_semantic_sha256
+        ):
+            raise GenericReportError('通用分析 semantic 文件哈希不一致')
+        semantic_payload = _read_json(semantic_path)
+        if semantic_payload != semantic_record:
+            raise GenericReportError('semantic.json 与分析记录不一致')
+        semantic_sha256 = str(actual_semantic_sha256)
+        if (
+            analysis.get('semantic_sha256')
+            != hashlib.sha256(_canonical_json(semantic_payload)).hexdigest()
+        ):
+            raise GenericReportError('通用分析引用的 semantic 哈希不一致')
     if _inspection_id(analysis) != directory.name:
         raise GenericReportError('通用分析内容与 inspection_id 不一致')
     if (
@@ -207,6 +252,7 @@ def _load_bundle(directory: Path) -> GenericReportBundle:
         analysis_sha256=str(files['analysis']['sha256']),
         report_sha256=str(files['report']['sha256']),
         markdown_sha256=str(files['markdown']['sha256']),
+        semantic_sha256=semantic_sha256,
         result=str(analysis.get('result')),
         file_count=int(summary.get('file_count', 0)),
         gap_count=int(summary.get('gap_count', 0)),
@@ -217,10 +263,13 @@ def prepare_generic_report(
     inventory: FileInventory,
     *,
     project_root: Path,
+    semantic: dict[str, object] | None = None,
 ) -> GenericReportBundle:
     root = project_root.resolve()
     inventory_record = inventory.to_dict(root)
-    analysis = compose_generic_analysis(inventory, project_root=root)
+    analysis = compose_generic_analysis(
+        inventory, project_root=root, semantic=semantic
+    )
     inspection_id = _inspection_id(analysis)
     directory = root / '.workspace' / 'inspections' / inspection_id
     if directory.exists():
@@ -235,6 +284,8 @@ def prepare_generic_report(
     try:
         _write_json(temporary / 'inventory.json', inventory_record)
         _write_json(temporary / 'analysis.json', analysis)
+        if semantic is not None:
+            _write_json(temporary / 'semantic.json', analysis['semantic'])
         report = {
             'schema_version': GENERIC_REPORT_SCHEMA_VERSION,
             'report_format': 'generic-file-report-v1',
@@ -245,14 +296,17 @@ def prepare_generic_report(
         (temporary / 'report.md').write_text(
             _markdown(report, inspection_id), encoding='utf-8'
         )
+        file_paths = {
+            'inventory': temporary / 'inventory.json',
+            'analysis': temporary / 'analysis.json',
+            'report': temporary / 'report.json',
+            'markdown': temporary / 'report.md',
+        }
+        if semantic is not None:
+            file_paths['semantic'] = temporary / 'semantic.json'
         files = {
             name: {'path': path.name, 'sha256': _sha256(path)}
-            for name, path in {
-                'inventory': temporary / 'inventory.json',
-                'analysis': temporary / 'analysis.json',
-                'report': temporary / 'report.json',
-                'markdown': temporary / 'report.md',
-            }.items()
+            for name, path in file_paths.items()
         }
         _write_json(
             temporary / 'manifest.json',
