@@ -368,6 +368,4 @@ Plugin 建立后必须校验 manifest、Skill 元数据、脚本入口和干净�
 
 项目立即采用面向外部 Agent 的方向，但不在项目内创建 Agent，不删除现有分析核心，也不现在重写为 MCP 服务。
 
-当前优先事项从“直接继续解析 `LoadKernel`”调整为：先建立仓库入口、运行目录、状态机、统一工具输出、Skill 和项目内 Plugin；随后由外部 Agent 使用该工作流完成 `LoadKernel` 的第一个真实纵向闭环。
-
-详细开发阶段见 `docs/superpowers/plans/2026-08-04-agent-toolkit-load-kernel.md`。核心分析规则继续由 `docs/superpowers/specs/2026-07-30-phi-boundary-static-analyzer-design.md` 维护。
+仓库入口、运行目录、状态机、统一工具输出、Skill 和项目内 Plugin 共同构成外部 Agent 工作流。核心分析规则由 `docs/superpowers/specs/2026-07-30-phi-boundary-static-analyzer-design.md` 维护。

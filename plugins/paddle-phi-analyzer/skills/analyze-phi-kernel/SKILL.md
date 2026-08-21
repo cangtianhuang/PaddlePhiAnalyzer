@@ -30,9 +30,9 @@ description: 使用 PaddlePhiAnalyzer 的运行状态工具和不可变证据，
 15. 到达 `CLASSIFIED` 后调用一次 `run-report-build`。使用生成的 `report.json` 和 `report.md`，不能手写替代正式报告。
 16. 把工具 JSON 作为状态和证据来源，不能根据退出文字或源码阅读自行判断成功。
 17. 遇到 `status=error` 时停止，解释诊断但不绕过门禁。
-17. 最终报告必须保留所有尚未解决的相关路径。除非人工显式修改仓库目标，否则不开始其他 Kernel，也不更新 Paddle。
+18. 最终报告必须保留所有尚未解决的相关路径。除非人工显式修改仓库目标，否则不开始其他 Kernel，也不更新 Paddle。
 
-当前实现到 `REPORTED` 为止。最新固定运行 `load-gpu-float-20260812T023132Z-f9687d6c` 的整体结果是 `BUG`：3 条路径为 `CLEAN_REJECT`，4 条路径为 `BUG`；分类包含 4 项确定发现和 0 项资料缺口。正式报告位于运行目录的 `report/report.json` 和 `report/report.md`。到达 `REPORTED` 后停止。
+当前实现到 `REPORTED` 为止。正式报告必须由当前运行的 `run-report-build` 生成，并在到达 `REPORTED` 后停止；不得引用其他运行目录的结论。
 
 ## 按需参考
 

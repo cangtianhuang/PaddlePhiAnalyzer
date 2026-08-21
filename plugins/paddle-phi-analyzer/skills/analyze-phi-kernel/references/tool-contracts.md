@@ -115,18 +115,6 @@ plugins/paddle-phi-analyzer/scripts/phi-tool run-status \
 
 运行工具返回错误时，当前工作流立即停止；`run-list` 仅可由主 Agent 或 Reviewer 在后续调查中显式调用，用于重新确认真实状态，不能据此继续原流程或绕过错误。
 
-### 修订已有运行
-
-当同一目标需要使用新版工具重新分析时，执行：
-
-```bash
-plugins/paddle-phi-analyzer/scripts/phi-tool run-revise \
-  --run-id <旧运行编号> \
-  --project-root .
-```
-
-新运行沿用旧运行固定的目标和 Paddle commit，但从 `CREATED` 重新开始。首条证据记录旧运行编号、旧状态和最后一条证据；旧运行不会被修改。相同父运行和工具版本重复调用会返回同一个修订运行。任何运行目录损坏时，该命令会停止，不能用修订运行绕过完整性错误。
-
 ### 检查目标
 
 ```bash
@@ -377,10 +365,6 @@ CREATED -> TARGET_VERIFIED -> BUILD_READY -> SOURCE_READY
         -> BOUNDARY_CONDITIONS_READY -> PATHS_CHECKED -> CLASSIFIED -> REPORTED
 ```
 
-创建运行后只允许 `run-target-check`，后续只调用 `next_allowed_tools`。到达 `DEPENDENCIES_SELECTED` 后允许 `run-dependency-source-read`；到达 `DEPENDENCY_SOURCES_READY` 后允许 `run-dependency-model`；到达 `DEPENDENCY_MODELS_READY` 后允许列出并选择模型调用；到达 `MODEL_CALLS_SELECTED` 后允许逐项读取已选调用源码；到达 `MODEL_CALL_SOURCES_READY` 后允许逐项建立函数模型；到达 `MODEL_CALL_MODELS_READY` 后只允许连接统一边界资料；到达 `IR_READY` 后只允许建立边界条件资料；到达 `BOUNDARY_CONDITIONS_READY` 后只允许检查路径；到达 `PATHS_CHECKED` 后只允许分类。到达 `CLASSIFIED` 后必须停止，统一报告尚未开放。首轮没有 `follow` 候选时，仍会生成空的模型调用候选，并要求提交空选择以形成完整证据。
+创建运行后只允许 `run-target-check`，后续只调用 `next_allowed_tools`。到达 `DEPENDENCIES_SELECTED` 后允许 `run-dependency-source-read`；到达 `DEPENDENCY_SOURCES_READY` 后允许 `run-dependency-model`；到达 `DEPENDENCY_MODELS_READY` 后允许列出并选择模型调用；到达 `MODEL_CALLS_SELECTED` 后允许逐项读取已选调用源码；到达 `MODEL_CALL_SOURCES_READY` 后允许逐项建立函数模型；到达 `MODEL_CALL_MODELS_READY` 后只允许连接统一边界资料；到达 `IR_READY` 后只允许建立边界条件资料；到达 `BOUNDARY_CONDITIONS_READY` 后只允许检查路径；到达 `PATHS_CHECKED` 后只允许分类。首轮没有 `follow` 候选时，仍会生成空的模型调用候选，并要求提交空选择以形成完整证据。
 
-到达 `CLASSIFIED` 后只允许调用 `run-report-build`，进入 `REPORTED` 后停止；旧说明中的“报告尚未开放”不再适用。
-
-## 历史命令（不属于当前 Agent 工作流）
-
-`inventory` 和 `target-check` 是早于运行状态接口的历史开发命令。它们的输出不是正式运行证据，当前 Agent 不得调用或用它们绕过 `run-*` 状态机。底层解析实现只有在被正式 `run-*` 工具使用时才保留；公开 `parse` 命令已删除。
+到达 `CLASSIFIED` 后只允许调用 `run-report-build`，进入 `REPORTED` 后停止。

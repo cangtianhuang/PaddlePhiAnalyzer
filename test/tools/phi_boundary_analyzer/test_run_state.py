@@ -318,52 +318,6 @@ def test_create_run_rejects_compatible_existing_run(tmp_path):
         store.create(source_lock, target)
 
 
-def test_revise_run_preserves_parent_and_is_idempotent(tmp_path):
-    source_lock, target, _ = _prepare_project(tmp_path)
-    store = RunStore(tmp_path)
-    parent = store.create(source_lock, target)
-
-    first = store.revise(parent.run_id)
-    second = store.revise(parent.run_id)
-
-    assert first.to_dict() == second.to_dict()
-    assert first.tool == 'run-revise'
-    assert first.run_id != parent.run_id
-    assert first.data['revision_of'] == parent.run_id
-    assert first.data['revision_source_state'] == 'CREATED'
-    assert store.status(first.run_id).data['integrity'] == 'verified'
-    assert store.load(parent.run_id).evidence_ids == (parent.evidence_id,)
-
-
-def test_revision_event_can_create_run():
-    event = {
-        'timestamp': '2026-08-11T00:00:00Z',
-        'tool': 'run-revise',
-        'from_state': None,
-        'to_state': 'CREATED',
-    }
-
-    state = RunStore._validate_event_transition(
-        event,
-        current_state=None,
-        index=0,
-    )
-
-    assert state == RunState.CREATED
-
-
-def test_corrupt_run_blocks_revision(tmp_path):
-    source_lock, target, _ = _prepare_project(tmp_path)
-    store = RunStore(tmp_path)
-    parent = store.create(source_lock, target)
-    corrupt = tmp_path / '.workspace/runs/corrupt'
-    corrupt.mkdir(parents=True)
-    (corrupt / 'run.json').write_text('{', encoding='utf-8')
-
-    with pytest.raises(RunStateError, match='无法读取的运行目录 corrupt'):
-        store.revise(parent.run_id)
-
-
 def test_missing_status_does_not_create_run_directory(tmp_path):
     store = RunStore(tmp_path)
 
@@ -447,16 +401,15 @@ def test_status_is_read_only_and_lists_next_tool(tmp_path):
     ) == events_before
 
 
-def test_status_keeps_old_tool_version_auditable(tmp_path, monkeypatch):
+def test_status_rejects_old_tool_version(tmp_path, monkeypatch):
     store, created = _create_run(tmp_path)
 
     monkeypatch.setattr(
         'tools.phi_boundary_analyzer.run_state.__version__', '9.0.0'
     )
 
-    result = store.status(created.run_id)
-
-    assert result.data['integrity'] == 'verified'
+    with pytest.raises(RunStateError, match='不兼容的工具版本'):
+        store.status(created.run_id)
 
 
 def test_list_runs_supports_discovery_without_mutation(tmp_path):
@@ -862,10 +815,10 @@ def test_input_and_dependency_tools_are_guarded_and_idempotent(tmp_path):
     assert first_model_selection.to_dict() == second_model_selection.to_dict()
     assert first_model_selection.data['decision_count'] == 0
     status = store.status(created.run_id)
-    assert status.data['state'] == 'MODEL_CALLS_SELECTED'
+    assert status.data['state'] == 'MODEL_CALL_MODELS_READY'
     assert status.data['integrity'] == 'verified'
     assert status.data['evidence_count'] == 9
-    assert status.next_allowed_tools == ()
+    assert status.next_allowed_tools == ('run-boundary-compose',)
 
 
 def test_status_rejects_modified_input_model(tmp_path):

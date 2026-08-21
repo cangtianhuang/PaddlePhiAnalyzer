@@ -480,12 +480,11 @@ class RunStore:
             str(item.get('tool_version')) for item in evidence_by_id.values()
         }
         if tool_versions != {__version__}:
-            self._audit_historical_artifacts(record, evidence_by_id)
-            return {
-                'integrity': 'verified',
-                'evidence_count': len(evidence_by_id),
-                'event_count': event_count,
-            }
+            versions = ', '.join(sorted(tool_versions))
+            raise RunStateError(
+                f'运行证据使用不兼容的工具版本：{versions}；'
+                '请清理旧运行后重新创建'
+            )
         if record.state == RunState.BUILD_READY:
             self._audit_build_state(record, evidence_by_id)
         if record.state in {
@@ -665,72 +664,6 @@ class RunStore:
             'evidence_count': len(evidence_by_id),
             'event_count': event_count,
         }
-
-    def _audit_historical_artifacts(
-        self,
-        record: RunRecord,
-        evidence_by_id: dict[str, dict[str, Any]],
-    ) -> None:
-        run_directory = self._run_directory(record.run_id).resolve()
-        paddle_root = (self.project_root / '.workspace/paddle').resolve()
-        checked: set[Path] = set()
-
-        def checked_path(
-            value: str,
-            expected: str,
-            *,
-            base: Path,
-        ) -> Path:
-            candidates = (
-                (base / value).resolve(),
-                (self.project_root / value).resolve(),
-                (paddle_root / value).resolve(),
-            )
-            for candidate in candidates:
-                try:
-                    candidate.relative_to(self.project_root)
-                except ValueError:
-                    continue
-                if candidate.is_file() and _sha256_file(candidate) == expected:
-                    return candidate
-            raise RunStateError(f'旧版本运行资料缺失或发生变化：{value}')
-
-        def walk(value: object, *, base: Path) -> None:
-            if isinstance(value, list):
-                for item in value:
-                    walk(item, base=base)
-                return
-            if not isinstance(value, dict):
-                return
-            pairs: list[tuple[str, str]] = []
-            path_value = value.get('path')
-            sha_value = value.get('sha256')
-            if isinstance(path_value, str) and isinstance(sha_value, str):
-                pairs.append((path_value, sha_value))
-            manifest = value.get('manifest')
-            manifest_sha = value.get('manifest_sha256')
-            if isinstance(manifest, str) and isinstance(manifest_sha, str):
-                pairs.append((manifest, manifest_sha))
-            for key, item in value.items():
-                if not key.endswith('_path') or not isinstance(item, str):
-                    continue
-                expected = value.get(f'{key[:-5]}_sha256')
-                if isinstance(expected, str):
-                    pairs.append((item, expected))
-            for path_value, sha_value in pairs:
-                path = checked_path(path_value, sha_value, base=base)
-                if path in checked or path.suffix != '.json':
-                    continue
-                checked.add(path)
-                payload = _read_json_object(path, '旧版本运行资料')
-                walk(payload, base=path.parent)
-            for item in value.values():
-                walk(item, base=base)
-
-        for evidence in evidence_by_id.values():
-            data = evidence.get('data')
-            if isinstance(data, dict):
-                walk(data, base=run_directory)
 
     def _audit_build_state(
         self,
@@ -2075,10 +2008,7 @@ class RunStore:
         if from_state != current_state:
             raise RunStateError('事件状态链不连续')
         if index == 0:
-            if (
-                tool not in {'run-create', 'run-revise'}
-                or to_state != RunState.CREATED
-            ):
+            if tool != 'run-create' or to_state != RunState.CREATED:
                 raise RunStateError('首个事件必须创建运行')
         elif tool == 'run-target-check':
             expected = (
@@ -2175,8 +2105,6 @@ class RunStore:
         elif tool == 'run-dependency-list':
             allowed = {
                 RunState.INPUT_MODEL_READY: {
-                    # 0.1.5 在引入独立候选状态前写出的兼容事件。
-                    RunState.INPUT_MODEL_READY,
                     RunState.DEPENDENCIES_LISTED,
                 },
                 RunState.DEPENDENCIES_LISTED: {RunState.DEPENDENCIES_LISTED},
@@ -2247,14 +2175,14 @@ class RunStore:
             ):
                 raise RunStateError('事件包含不允许的 model call list 状态转换')
         elif tool == 'run-model-call-select':
-            if (
-                current_state
-                not in {
-                    RunState.MODEL_CALLS_LISTED,
-                    RunState.MODEL_CALLS_SELECTED,
-                }
-                or to_state != RunState.MODEL_CALLS_SELECTED
-            ):
+            if current_state not in {
+                RunState.MODEL_CALLS_LISTED,
+                RunState.MODEL_CALLS_SELECTED,
+                RunState.MODEL_CALL_MODELS_READY,
+            } or to_state not in {
+                RunState.MODEL_CALLS_SELECTED,
+                RunState.MODEL_CALL_MODELS_READY,
+            }:
                 raise RunStateError(
                     '事件包含不允许的 model call selection 状态转换'
                 )
@@ -2399,9 +2327,7 @@ class RunStore:
                 source_lock_sha256=lock_sha256,
                 target_sha256=target_sha256,
             )
-            if compatible is not None and os.environ.get(
-                'PADDLE_PHI_ENV_MODE'
-            ) != 'development':
+            if compatible is not None:
                 raise RunStateError(
                     '已存在相同配置的运行：'
                     f'{compatible.run_id}；请先执行 run-status'
@@ -2416,77 +2342,6 @@ class RunStore:
                 target_sha256=target_sha256,
             )
 
-    def revise(self, run_id: str) -> ToolResult:
-        parent, _ = self._load_and_audit(run_id)
-        lock_path, target_path = self._verified_config_paths(parent)
-        lock = load_source_lock(lock_path)
-        target = load_analysis_target(target_path)
-
-        with self._runs_lock():
-            parent, _ = self._load_and_audit(run_id)
-            existing = self._find_revision(parent.run_id)
-            if existing is not None:
-                return self._revision_result(parent, existing)
-            return self._create_unlocked(
-                lock=lock,
-                target=target,
-                lock_relative=parent.source_lock,
-                target_relative=parent.target,
-                lock_sha256=parent.source_lock_sha256,
-                target_sha256=parent.target_sha256,
-                revision_of=parent,
-            )
-
-    def _find_revision(self, parent_run_id: str) -> RunRecord | None:
-        for path in sorted(self.runs_root.iterdir()):
-            if not path.is_dir() or path.name == parent_run_id:
-                continue
-            try:
-                record, _ = self._load_and_audit(path.name)
-            except RunStateError as error:
-                raise RunStateError(
-                    f'发现无法读取的运行目录 {path.name}；请先检查或清理：'
-                    f'{error}'
-                ) from error
-            if not record.evidence_ids:
-                raise RunStateError(f'运行 {path.name} 缺少创建证据')
-            first = _read_json_object(
-                path / 'evidence' / f'{record.evidence_ids[0]}.json',
-                '修订运行创建证据',
-            )
-            data = first.get('data')
-            if (
-                first.get('tool') == 'run-revise'
-                and first.get('tool_version') == __version__
-                and isinstance(data, dict)
-                and data.get('revision_of') == parent_run_id
-            ):
-                return record
-        return None
-
-    def _revision_result(
-        self, parent: RunRecord, revision: RunRecord
-    ) -> ToolResult:
-        return ToolResult(
-            tool='run-revise',
-            run_id=revision.run_id,
-            target_id=revision.target_id,
-            paddle_commit=revision.paddle_commit,
-            status='ok',
-            data={
-                'state': revision.state.value,
-                'run_directory': str(
-                    self._run_directory(revision.run_id).relative_to(
-                        self.project_root
-                    )
-                ),
-                'revision_of': parent.run_id,
-                'revision_source_state': parent.state.value,
-                'revision_source_evidence_id': parent.evidence_ids[-1],
-            },
-            next_allowed_tools=('run-target-check',),
-        ).with_evidence_id()
-
     def _create_unlocked(
         self,
         *,
@@ -2496,7 +2351,6 @@ class RunStore:
         target_relative: Path,
         lock_sha256: str,
         target_sha256: str,
-        revision_of: RunRecord | None = None,
     ) -> ToolResult:
         run_id = self._new_run_id(target)
         run_directory = self._run_directory(run_id)
@@ -2518,16 +2372,8 @@ class RunStore:
             'state': record.state.value,
             'run_directory': str(run_directory.relative_to(self.project_root)),
         }
-        if revision_of is not None:
-            data.update(
-                {
-                    'revision_of': revision_of.run_id,
-                    'revision_source_state': revision_of.state.value,
-                    'revision_source_evidence_id': revision_of.evidence_ids[-1],
-                }
-            )
         result = ToolResult(
-            tool='run-revise' if revision_of is not None else 'run-create',
+            tool='run-create',
             run_id=run_id,
             target_id=record.target_id,
             paddle_commit=record.paddle_commit,
@@ -2567,11 +2413,6 @@ class RunStore:
             try:
                 record, _ = self._load_and_audit(path.name)
             except RunStateError as error:
-                if os.environ.get('PADDLE_PHI_ENV_MODE') == 'development':
-                    # Historical runs may reference a retired machine profile.
-                    # They cannot be resumed in development mode, but must not
-                    # prevent a fresh local run from being created.
-                    continue
                 raise RunStateError(
                     f'发现无法读取的运行目录 {path.name}；请先检查或清理：'
                     f'{error}'
@@ -2588,23 +2429,6 @@ class RunStore:
     def status(self, run_id: str) -> ToolResult:
         record, audit = self._load_and_audit(run_id)
         next_tools = self._next_tools(record.state)
-        if record.state == RunState.MODEL_CALLS_SELECTED:
-            # 没有需要跟进的调用时，保留旧状态但不再要求额外操作。
-            selection_evidence = None
-            for evidence_id in reversed(record.evidence_ids):
-                candidate = _read_json_object(
-                    self._run_directory(record.run_id)
-                    / 'evidence'
-                    / f'{evidence_id}.json',
-                    '证据文件',
-                )
-                if candidate.get('tool') == 'run-model-call-select':
-                    selection_evidence = candidate
-                    break
-            if isinstance(selection_evidence, dict):
-                data = selection_evidence.get('data')
-                if isinstance(data, dict) and data.get('follow_count') == 0:
-                    next_tools = ()
         return ToolResult(
             tool='run-status',
             run_id=record.run_id,
@@ -3287,6 +3111,7 @@ class RunStore:
             if record.state not in {
                 RunState.MODEL_CALLS_LISTED,
                 RunState.MODEL_CALLS_SELECTED,
+                RunState.MODEL_CALL_MODELS_READY,
             }:
                 raise RunStateError(
                     f'当前状态不能提交模型调用选择：{record.state.value}'
@@ -3316,7 +3141,11 @@ class RunStore:
                 model_call_bundle=model_call_bundle,
                 model_call_evidence_id=model_call_evidence_id,
             )
-            next_state = RunState.MODEL_CALLS_SELECTED
+            next_state = (
+                RunState.MODEL_CALL_MODELS_READY
+                if bundle.follow_count == 0
+                else RunState.MODEL_CALLS_SELECTED
+            )
             result = ToolResult(
                 tool='run-model-call-select',
                 run_id=record.run_id,

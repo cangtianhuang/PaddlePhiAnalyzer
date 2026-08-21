@@ -18,80 +18,13 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from .inventory import scan_registration_file
 from .run_state import RunStateError, RunStore, tool_error_result
-from .workspace import (
-    WorkspaceConfigError,
-    load_analysis_target,
-    load_source_lock,
-    verify_analysis_target,
-)
+from .workspace import WorkspaceConfigError
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description='PHI 边界静态分析器')
     subparsers = parser.add_subparsers(dest='command')
-    inventory_parser = subparsers.add_parser(
-        'inventory',
-        help='检查一个明确的 Kernel 注册',
-        description='只检查指定名称、后端、布局和数据类型的 Kernel 注册',
-    )
-    inventory_parser.add_argument(
-        '--source',
-        action='append',
-        required=True,
-        type=Path,
-        help='待扫描的 C++ 或 CUDA 源文件，可重复指定',
-    )
-    inventory_parser.add_argument(
-        '--kernel',
-        required=True,
-        help='本次只检查的 Kernel 注册名',
-    )
-    inventory_parser.add_argument(
-        '--backend',
-        required=True,
-        help='本次只检查的运行后端',
-    )
-    inventory_parser.add_argument(
-        '--layout',
-        required=True,
-        help='本次只检查的数据布局',
-    )
-    inventory_parser.add_argument(
-        '--dtype',
-        required=True,
-        help='本次只检查的数据类型',
-    )
-    inventory_parser.add_argument(
-        '--format',
-        choices=('json',),
-        default='json',
-        help='输出格式',
-    )
-    target_parser = subparsers.add_parser(
-        'target-check',
-        help='检查固定版本和单 Kernel 目标',
-        description='检查 Paddle 版本锁和本次唯一的 Kernel 目标',
-    )
-    target_parser.add_argument(
-        '--source-lock',
-        required=True,
-        type=Path,
-        help='Paddle 版本锁 JSON',
-    )
-    target_parser.add_argument(
-        '--target',
-        required=True,
-        type=Path,
-        help='单 Kernel 目标 JSON',
-    )
-    target_parser.add_argument(
-        '--project-root',
-        type=Path,
-        default=Path('.'),
-        help='分析器项目根目录',
-    )
     run_create_parser = subparsers.add_parser(
         'run-create',
         help='为外部 Agent 创建单 Kernel 分析运行',
@@ -110,18 +43,6 @@ def build_parser() -> argparse.ArgumentParser:
         help='单 Kernel 目标 JSON',
     )
     run_create_parser.add_argument(
-        '--project-root',
-        type=Path,
-        default=Path('.'),
-        help='分析器项目根目录',
-    )
-    run_revise_parser = subparsers.add_parser(
-        'run-revise',
-        help='用当前工具修订已有单 Kernel 运行',
-        description='保留旧证据，为相同版本和目标创建可重复的修订运行',
-    )
-    run_revise_parser.add_argument('--run-id', required=True)
-    run_revise_parser.add_argument(
         '--project-root',
         type=Path,
         default=Path('.'),
@@ -388,67 +309,11 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _run_inventory(
-    sources: Sequence[Path],
-    *,
-    kernel_name: str,
-    backend: str,
-    layout: str,
-    dtype: str,
-) -> int:
-    variants = []
-    diagnostics = []
-    for source in sources:
-        source_variants, source_diagnostics = scan_registration_file(source)
-        variants.extend(
-            item
-            for item in source_variants
-            if item.kernel_name == kernel_name
-            and item.backend == backend
-            and item.layout == layout
-            and item.dtype == dtype
-        )
-        diagnostics.extend(source_diagnostics)
-
-    if len(variants) != 1:
-        reasons = '; '.join(item.reason for item in diagnostics)
-        suffix = f'；扫描说明：{reasons}' if reasons else ''
-        identity = f'{kernel_name}/{backend}/{layout}/{dtype}'
-        raise ValueError(
-            f'目标 Kernel 注册匹配数为 {len(variants)}，期望 1：'
-            f'{identity}{suffix}'
-        )
-
-    variants.sort(key=lambda item: item.inventory_id)
-    payload = {
-        'kernels': [item.to_dict() for item in variants],
-        'diagnostics': [],
-    }
-    print(json.dumps(payload, ensure_ascii=False, indent=2))
-    return 0
-
-
-def _run_target_check(args: argparse.Namespace) -> int:
-    result = verify_analysis_target(
-        load_source_lock(args.source_lock),
-        load_analysis_target(args.target),
-        project_root=args.project_root,
-    )
-    print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
-    return 0
-
-
 def _run_create(args: argparse.Namespace) -> int:
     result = RunStore(args.project_root).create(
         args.source_lock,
         args.target,
     )
-    print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
-    return 0
-
-
-def _run_revise(args: argparse.Namespace) -> int:
-    result = RunStore(args.project_root).revise(args.run_id)
     print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
     return 0
 
@@ -592,20 +457,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.print_help()
         return 0
     try:
-        if args.command == 'inventory':
-            return _run_inventory(
-                args.source,
-                kernel_name=args.kernel,
-                backend=args.backend,
-                layout=args.layout,
-                dtype=args.dtype,
-            )
-        if args.command == 'target-check':
-            return _run_target_check(args)
         if args.command == 'run-create':
             return _run_create(args)
-        if args.command == 'run-revise':
-            return _run_revise(args)
         if args.command == 'run-list':
             return _run_list(args)
         if args.command == 'run-status':
