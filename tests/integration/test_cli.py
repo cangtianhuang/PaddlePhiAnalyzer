@@ -98,7 +98,7 @@ def test_inventory_command_accepts_file_and_returns_structured_manifest(
     assert payload['data']['entries'][0]['language'] == 'cuda'
 
 
-def test_rules_command_lists_generic_and_load_rule_packs():
+def test_rules_command_lists_only_generic_rule_packs():
     result = run_cli('rules')
 
     assert result.returncode == 0, result.stderr
@@ -106,7 +106,6 @@ def test_rules_command_lists_generic_and_load_rule_packs():
     assert [item['rule_set'] for item in payload['data']['rule_packs']] == [
         'generic-file-v1',
         'generic-kernel-v1',
-        'load-kernel-v1',
     ]
 
 

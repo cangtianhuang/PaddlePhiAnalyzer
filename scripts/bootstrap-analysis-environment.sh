@@ -63,6 +63,7 @@ expected = {
     'ruff': '0.16.1',
     'z3-solver': '4.15.4.0',
     'jsonschema': '4.26.0',
+    'PyYAML': '6.0.2',
 }
 for name, wanted in expected.items():
     actual = version(name)

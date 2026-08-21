@@ -19,7 +19,7 @@
     "run_id": {"$ref": "#/$defs/id"},
     "target_id": {"type": "string", "minLength": 1, "maxLength": 102},
     "paddle_commit": {"$ref": "#/$defs/commit"},
-    "rule_set": {"const": "load-kernel-v1"},
+    "rule_set": {"const": "generic-kernel-v1"},
     "boundary_condition_evidence_id": {"$ref": "#/$defs/sha256"},
     "boundary_condition_manifest_sha256": {"$ref": "#/$defs/sha256"},
     "boundary_condition_record_sha256": {"$ref": "#/$defs/sha256"},

@@ -84,6 +84,6 @@ plugins/paddle-phi-analyzer/scripts/phi-tool rules
 ```
 
 路径和分类 bundle 根据目标从注册表取得规则，而不是在运行时状态机中判断函数名。
-`generic-file-v1` 和 `generic-kernel-v1` 只允许通用事实报告，`supported_static_gate`
-始终为 false。`load-kernel-v1` 才是当前 `LoadKernel` 的专用规则。新增专用 Kernel
-需要注册独立规则包；没有唯一适用规则时工具返回错误，不能退回其他规则并生成安全结论。
+`generic-file-v1` 和 `generic-kernel-v1` 是当前唯一内置目标规则；Kernel 的
+`generic-static-proof-v1` 证明门只按通用 artifact 和契约工作，不识别具体 Kernel 名称。
+没有唯一适用规则或通用证明义务未闭合时工具返回错误或 `unknown`，不能退回其他规则并生成安全结论。

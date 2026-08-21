@@ -258,9 +258,9 @@ CREATED
 | `run-model-call-source-read` | `run_id`、候选编号 | 已选调用的受限源码、位置和缺口 | 已实现 |
 | `run-model-call-model` | `run_id`、候选编号 | 已选调用的参数、条件、调用、读写和缺口 | 已实现 |
 | `run-boundary-compose` | `run_id` | 入口、两层调用、边界步骤和缺口 | 已实现 |
-| `run-boundary-condition-build` | `run_id`、统一边界资料 | 参数对应、确认条件和未确认限制 | 已用 `LoadKernel` 验收；其他 Kernel 仍需增加对应规则 |
-| `run-path-check` | `run_id`、条件集合 | 主要路径、入口拒绝和未完成原因 | 通过规则包注册表选择；当前 Kernel pack 为 `load-kernel-v1` |
-| `run-classify` | `run_id`、路径资料 | 主要结果、逐路径结果、缺口分类 | 已用 `LoadKernel` 验收；当前路径格式只允许产生 `UNKNOWN` 或 `CLEAN_REJECT` |
+| `run-boundary-condition-build` | `run_id`、统一边界资料 | 参数对应、确认条件和未确认限制 | 通用契约；不依赖 Kernel 名称 |
+| `run-path-check` | `run_id`、条件集合 | 通用入口路径和未完成原因 | `generic-kernel-v1`；求解结果不等于安全结论 |
+| `run-classify` | `run_id`、路径资料 | 主要结果、逐路径结果、缺口分类 | `generic-classification-v1`；证明门未闭合时保持 `UNKNOWN` |
 | `run-report-build` | `run_id` | JSON、Markdown、校验结果 | 已实现 |
 
 ## 8. 工具输出约定

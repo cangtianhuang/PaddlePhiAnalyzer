@@ -141,28 +141,24 @@ def _context(tmp_path: Path, *, omit_expression: str | None = None):
     }
 
 
-def test_path_bundle_builds_satisfiable_load_paths(tmp_path):
+def test_path_bundle_builds_satisfiable_generic_path(tmp_path):
     arguments = _context(tmp_path)
 
     first = prepare_path_bundle(**arguments)
     second = prepare_path_bundle(**arguments)
     record = json.loads((first.directory / 'paths.json').read_text())
-    by_name = {item['name']: item for item in record['paths']}
 
     assert first == second
-    assert first.path_count == 7
-    assert first.rejected_path_count == 3
-    assert first.unknown_path_count == 4
-    assert first.new_gap_count == 0
+    assert first.path_count == 1
+    assert first.rejected_path_count == 0
+    assert first.unknown_path_count == 1
+    assert first.new_gap_count == 1
     assert {item['solver_result'] for item in record['paths']} == {'sat'}
-    assert by_name['null-output']['outcome'] == 'rejected'
-    assert by_name['null-output']['classification'] is None
-    assert by_name['invalid-seek']['outcome'] == 'rejected'
-    assert by_name['file-open-failure']['outcome'] == 'rejected'
-    assert by_name['full-record-no-conversion']['blocking_gap_ids']
-    assert by_name['full-record-conversion']['blocking_gap_ids']
-    assert by_name['shaped-no-conversion']['blocking_gap_ids']
-    assert by_name['shaped-conversion']['blocking_gap_ids']
+    assert record['paths'][0]['name'] == 'entry-generic'
+    assert record['paths'][0]['outcome'] == 'unknown'
+    assert record['paths'][0]['classification'] is None
+    assert record['paths'][0]['blocking_gap_ids']
+    assert record['new_gaps'][0]['code'] == 'generic-path-safety-unproven'
     gap_ids = {item['gap_id'] for item in record['gaps']}
     assert all(
         path['blocking_gap_ids']
@@ -188,22 +184,21 @@ def test_path_bundle_builds_satisfiable_load_paths(tmp_path):
     assert set(schema['required']) == _MANIFEST_FIELDS
 
 
-def test_path_bundle_marks_missing_rule_input(tmp_path):
+def test_path_bundle_does_not_infer_kernel_specific_missing_input(tmp_path):
     arguments = _context(tmp_path, omit_expression='out != null')
 
     bundle = prepare_path_bundle(**arguments)
     record = json.loads((bundle.directory / 'paths.json').read_text())
 
     assert any(
-        item['code'] == 'path-rule-input-missing'
-        and item['required_value'] == 'out != null'
+        item['code'] == 'generic-path-safety-unproven'
         for item in record['new_gaps']
     )
-    null_path = next(
-        item for item in record['paths'] if item['name'] == 'null-output'
+    generic_path = next(
+        item for item in record['paths'] if item['name'] == 'entry-generic'
     )
-    assert null_path['outcome'] == 'unknown'
-    assert null_path['blocking_gap_ids']
+    assert generic_path['outcome'] == 'unknown'
+    assert generic_path['blocking_gap_ids']
     assert record['classification'] is None
 
 

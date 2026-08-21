@@ -23,11 +23,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from ..frontend.entry_ast import walk_nodes
 from ..frontend.source_bundle import SourceBundle
 from ..frontend.workspace import AnalysisTarget
 from .boundary_bundle import BoundaryBundle, BoundaryModelInput
-from .call_binding import bind_call_parameters, expression_text, locate_calls
+from .call_binding import bind_call_parameters, locate_calls
 
 BOUNDARY_CONDITION_SCHEMA_VERSION = 1
 _RECORD = Path('boundary-conditions.json')
@@ -219,267 +218,66 @@ def _condition(
     return {'condition_id': _stable_id('bcond-', payload), **payload}
 
 
-def _find_variable_expression(
-    root: dict[str, Any], name: str, paddle_root: Path
-) -> list[tuple[str, dict[str, object] | None]]:
-    results = []
-    for node in walk_nodes(root):
-        if node.get('kind') != 'VarDecl' or node.get('name') != name:
-            continue
-        children = node.get('children')
-        if not isinstance(children, list) or not children:
-            continue
-        location = node.get('location')
-        normalized = None
-        if isinstance(location, dict) and isinstance(location.get('file'), str):
-            try:
-                path = (
-                    Path(location['file'])
-                    .resolve()
-                    .relative_to(paddle_root.resolve())
-                )
-                normalized = {
-                    'path': path.as_posix(),
-                    'line': location.get('line'),
-                    'column': location.get('column'),
-                }
-            except ValueError as error:
-                raise BoundaryConditionBundleError(
-                    '条件表达式位置不属于固定 Paddle'
-                ) from error
-        value = expression_text(children[-1])
-        item = (value, normalized)
-        if item not in results:
-            results.append(item)
-    return results
-
-
-def _binding_map(
-    bindings: list[dict[str, object]],
-) -> dict[str, dict[str, object]]:
-    return {
-        str(item.get('function')): item
-        for item in bindings
-        if isinstance(item.get('function'), str)
-    }
-
-
-def _build_conditions(
+def _build_generic_conditions(
     *,
-    paddle_root: Path,
     boundary_evidence_id: str,
     bindings: list[dict[str, object]],
-    ast_paths: dict[str, Path],
     dependency_models: tuple[BoundaryModelInput, ...],
     model_call_models: tuple[BoundaryModelInput, ...],
 ) -> list[dict[str, object]]:
-    conditions: list[dict[str, object]] = []
-    by_function = _binding_map(bindings)
-    entry_root = _ast_root(ast_paths['entry'])
-    model_evidence = {
+    """Record only AST-backed bindings and an explicit coverage blocker."""
+    evidence_by_scope = {
         model.candidate_id: model.evidence_id
         for model in (*dependency_models, *model_call_models)
     }
-    model_inputs = {
-        model.candidate_id: (model, 'dependency-model.json')
-        for model in dependency_models
-    }
-    model_inputs.update(
-        {
-            model.candidate_id: (model, 'model-call-model.json')
-            for model in model_call_models
-        }
-    )
-
-    def modeled_without_gaps(function: str) -> bool:
-        binding = by_function.get(function)
-        scope_id = (
-            binding.get('callee_scope_id')
-            if isinstance(binding, dict)
+    conditions = []
+    for binding in bindings:
+        binding_id = str(binding.get('binding_id'))
+        callee_scope = str(binding.get('callee_scope_id'))
+        status = (
+            'confirmed' if binding.get('status') == 'bound' else 'unresolved'
+        )
+        locations = binding.get('locations')
+        location = (
+            locations[0]
+            if isinstance(locations, list)
+            and locations
+            and isinstance(locations[0], dict)
             else None
         )
-        value = model_inputs.get(str(scope_id))
-        if value is None:
-            return False
-        model, filename = value
-        record = _read_json(model.directory / filename, f'{function} 模型')
-        return (
-            record.get('resolution') == 'modeled' and record.get('gaps') == []
-        )
-
-    def add(
-        subject: str,
-        status: str,
-        expression: str,
-        explanation: str,
-        scope_id: str = 'entry',
-        location: dict[str, object] | None = None,
-    ) -> None:
         conditions.append(
             _condition(
-                subject=subject,
+                subject='call_binding',
                 status=status,
-                expression=expression,
-                explanation=explanation,
-                scope_id=scope_id,
-                evidence_id=model_evidence.get(scope_id, boundary_evidence_id),
+                expression=(
+                    f'{binding_id} maps call arguments to callee parameters'
+                ),
+                explanation=(
+                    '固定 AST 已逐项恢复调用实参并绑定到函数模型参数。'
+                    if status == 'confirmed'
+                    else '调用实参与函数模型参数尚未形成唯一、完整的对应。'
+                ),
+                scope_id=callee_scope,
+                evidence_id=evidence_by_scope.get(
+                    callee_scope, boundary_evidence_id
+                ),
                 location=location,
             )
         )
-
-    stream = by_function.get('std::ifstream::<constructor>')
-    if stream is not None:
-        add(
-            'file_path',
-            'confirmed',
-            'std::ifstream(file_path, std::ios::binary)',
-            '文件路径作为二进制输入流的路径。',
-            location=(stream.get('locations') or [None])[0],
+    conditions.append(
+        _condition(
+            subject='contract_coverage',
+            status='unresolved',
+            expression=(
+                'all boundary-relevant operations have explicit contracts'
+            ),
+            explanation=(
+                '通用契约提取尚未证明所有输入、内存、转换和启动操作的前后置条件。'
+            ),
+            scope_id='entry',
+            evidence_id=boundary_evidence_id,
+            location=None,
         )
-        add(
-            'file_path',
-            'confirmed',
-            'file_open == false => reject before output access',
-            '入口紧接着检查文件流；打开失败时抛出错误，不会访问输出。',
-            location=(stream.get('locations') or [None])[0],
-        )
-    add(
-        'file_path',
-        'missing_guard',
-        'required_file_bytes <= available_file_bytes',
-        '源码连续读取元数据和 Tensor 数据，但没有在每次读取后检查文件是否足够长。',
-    )
-
-    deserialize = by_function.get('DeserializeFromStream')
-    if deserialize is not None:
-        add(
-            'file_offset',
-            'confirmed',
-            'seek == -1 or seek >= 0',
-            'seek 为 -1 时读取完整记录；其他取值在入口先检查为非负。',
-            location=(deserialize.get('locations') or [None])[0],
-        )
-        add(
-            'shape',
-            'confirmed',
-            'seek != -1 => DeserializeFromStream(..., seek, shape)',
-            '只有带偏移的分支把外部 shape 继续传给反序列化函数。',
-            location=(deserialize.get('locations') or [None])[0],
-        )
-
-    tensor_binding = by_function.get('TensorFromStream')
-    tensor_scope = (
-        str(tensor_binding.get('callee_scope_id'))
-        if tensor_binding is not None
-        else None
-    )
-    if tensor_scope not in ast_paths:
-        tensor_scope = None
-    if tensor_scope is not None:
-        tensor_root = _ast_root(ast_paths[tensor_scope])
-        for expression, location in _find_variable_expression(
-            tensor_root, 'seekg', paddle_root
-        ):
-            if 'seek' in expression and 'SizeOfType' in expression:
-                add(
-                    'file_offset',
-                    'confirmed',
-                    f'byte_offset = {expression}',
-                    '元素偏移会乘以文件中元素类型的字节数。',
-                    tensor_scope,
-                    location,
-                )
-        for expression, location in _find_variable_expression(
-            tensor_root, 'size', paddle_root
-        ):
-            if 'numel' in expression and 'SizeOfType' in expression:
-                add(
-                    'byte_count',
-                    'confirmed',
-                    f'byte_count = {expression}',
-                    '读取字节数由输出元素数量和文件中元素类型共同计算。',
-                    tensor_scope,
-                    location,
-                )
-        add(
-            'shape',
-            'confirmed',
-            'tensor.Resize(make_ddim(shape))',
-            '带偏移分支会先用外部 shape 设置输出形状。',
-            tensor_scope,
-        )
-    add(
-        'file_offset',
-        'missing_guard',
-        'seek * element_size fits size_t and stream offset',
-        '源码直接计算 seek 与元素字节数的乘积，没有在定位前检查乘法范围和文件边界。',
-    )
-    add(
-        'shape',
-        'missing_guard',
-        'all shape dimensions and numel are valid',
-        '外部 shape 直接用于修改输出形状，源码没有先检查每一维和元素总数。',
-    )
-    add(
-        'byte_count',
-        'missing_guard',
-        'numel * element_size fits size_t',
-        '源码直接用元素数与单个元素字节数的乘积作为读取或复制长度，没有先检查乘法范围。',
-    )
-    add(
-        'output',
-        'confirmed',
-        'out != null',
-        '入口在反序列化前拒绝空输出指针。',
-    )
-    add(
-        'output',
-        'confirmed',
-        'DeserializeFromStream(..., out, ...) writes output metadata and data',
-        '输出对象由反序列化路径设置形状、类型和数据。',
-    )
-
-    cast = by_function.get('CastKernel')
-    for expression, location in _find_variable_expression(
-        entry_root, 'out_dtype', paddle_root
-    ):
-        if 'load_as_fp16' in expression:
-            add(
-                'conversion',
-                'confirmed',
-                f'out_dtype = {expression}',
-                '开启 load_as_fp16 时目标类型为 FLOAT16，否则保持文件中的类型。',
-                location=location,
-            )
-    if cast is not None:
-        add(
-            'conversion',
-            'confirmed',
-            'in_dtype != out_dtype => CastKernel(dev_ctx, *out, out_dtype, out)',
-            '只有输入类型和目标类型不同时才执行转换。',
-            location=(cast.get('locations') or [None])[0],
-        )
-    cast_cuda_complete = modeled_without_gaps('CastCUDAKernel')
-    copy_complete = modeled_without_gaps('Copy')
-    add(
-        'conversion',
-        'confirmed' if cast_cuda_complete else 'unresolved',
-        'CastCUDAKernel completes for the selected dtype and size',
-        (
-            '固定 Paddle 版本中的 GPU 转换实现已建立完整模型。'
-            if cast_cuda_complete
-            else '底层 GPU 转换函数的固定解析尚未成功。'
-        ),
-    )
-    add(
-        'output',
-        'confirmed' if cast_cuda_complete and copy_complete else 'unresolved',
-        'all output allocation and copy sizes are valid',
-        (
-            '分配、复制和 GPU 转换的调用实现已建立完整模型；字节数本身的范围问题由单独条件报告。'
-            if cast_cuda_complete and copy_complete
-            else '分配、复制或底层转换调用仍有未完整模型。'
-        ),
     )
     conditions.sort(key=lambda item: str(item['condition_id']))
     return conditions
@@ -594,11 +392,9 @@ def _compose_record(
         else:
             remaining_gaps.append(gap)
 
-    conditions = _build_conditions(
-        paddle_root=paddle_root,
+    conditions = _build_generic_conditions(
         boundary_evidence_id=boundary_evidence_id,
         bindings=bindings,
-        ast_paths=ast_paths,
         dependency_models=dependency_models,
         model_call_models=model_call_models,
     )

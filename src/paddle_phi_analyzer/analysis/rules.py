@@ -27,74 +27,6 @@ class RulePack(Protocol):
 
 
 @dataclass(frozen=True)
-class KernelRulePack:
-    rule_set: str
-    classification_rule_set: str
-    kernel_name: str
-    backend: str
-    layout: str
-    dtype: str
-    entry: str
-    description: str
-    supported_languages: tuple[str, ...] = ('cuda',)
-
-    def supports_kernel(self, target: AnalysisTarget) -> bool:
-        return (
-            target.kernel_name == self.kernel_name
-            and target.backend == self.backend
-            and target.layout == self.layout
-            and target.dtype == self.dtype
-            and target.entry == self.entry
-        )
-
-    def supports_target(self, target: TargetDescriptor) -> bool:
-        return (
-            target.kind == 'kernel'
-            and target.entry == self.entry
-            and target.language in self.supported_languages
-            and target.rule_set == self.rule_set
-        )
-
-    def validate_kernel(self, target: AnalysisTarget) -> None:
-        if self.supports_kernel(target):
-            return
-        identity = (
-            target.kernel_name,
-            target.backend,
-            target.layout,
-            target.dtype,
-            target.entry,
-        )
-        expected = (
-            self.kernel_name,
-            self.backend,
-            self.layout,
-            self.dtype,
-            self.entry,
-        )
-        raise RulePackError(
-            f'{self.rule_set} 不适用于目标 {identity}，期望 {expected}'
-        )
-
-    def metadata(self) -> dict[str, object]:
-        return {
-            'rule_set': self.rule_set,
-            'classification_rule_set': self.classification_rule_set,
-            'target_kind': 'kernel',
-            'description': self.description,
-            'kernel': {
-                'name': self.kernel_name,
-                'backend': self.backend,
-                'layout': self.layout,
-                'dtype': self.dtype,
-                'entry': self.entry,
-            },
-            'supported_languages': list(self.supported_languages),
-            'supported_static': False,
-        }
-
-
-@dataclass(frozen=True)
 class GenericFileRulePack:
     rule_set: str = 'generic-file-v1'
     classification_rule_set: str = 'generic-classification-v1'
@@ -132,7 +64,16 @@ class GenericKernelRulePack:
     )
 
     def supports_kernel(self, target: AnalysisTarget) -> bool:
-        return False
+        return all(
+            isinstance(value, str) and bool(value)
+            for value in (
+                target.kernel_name,
+                target.backend,
+                target.layout,
+                target.dtype,
+                target.entry,
+            )
+        )
 
     def supports_target(self, target: TargetDescriptor) -> bool:
         return (
@@ -144,7 +85,8 @@ class GenericKernelRulePack:
         )
 
     def validate_kernel(self, target: AnalysisTarget) -> None:
-        raise RulePackError('generic-kernel-v1 不接受正式 Kernel 运行目标')
+        if not self.supports_kernel(target):
+            raise RulePackError('generic-kernel-v1 目标字段不完整')
 
     def metadata(self) -> dict[str, object]:
         return {
@@ -157,21 +99,10 @@ class GenericKernelRulePack:
         }
 
 
-LOAD_KERNEL_RULE = KernelRulePack(
-    rule_set='load-kernel-v1',
-    classification_rule_set='path-classification-v1',
-    kernel_name='load',
-    backend='GPU',
-    layout='ALL_LAYOUT',
-    dtype='float',
-    entry='phi::LoadKernel',
-    description='LoadKernel 文件读取、偏移、shape 和类型转换边界路径。',
-)
 GENERIC_FILE_RULE = GenericFileRulePack()
 GENERIC_KERNEL_RULE = GenericKernelRulePack()
 
 _RULE_PACKS: dict[str, RulePack] = {
-    LOAD_KERNEL_RULE.rule_set: LOAD_KERNEL_RULE,
     GENERIC_FILE_RULE.rule_set: GENERIC_FILE_RULE,
     GENERIC_KERNEL_RULE.rule_set: GENERIC_KERNEL_RULE,
 }

@@ -174,7 +174,7 @@ def _context(tmp_path: Path):
     }
 
 
-def test_boundary_conditions_bind_calls_and_keep_unresolved_rules(tmp_path):
+def test_boundary_conditions_bind_calls_and_keep_contract_blocker(tmp_path):
     arguments = _context(tmp_path)
 
     first = prepare_boundary_condition_bundle(**arguments)
@@ -196,7 +196,15 @@ def test_boundary_conditions_bind_calls_and_keep_unresolved_rules(tmp_path):
         'gap-1111111111111111'
     )
     assert record['classification'] is None
+    assert {item['subject'] for item in record['conditions']} == {
+        'call_binding',
+        'contract_coverage',
+    }
+    assert any(item['status'] == 'confirmed' for item in record['conditions'])
     assert any(item['status'] == 'unresolved' for item in record['conditions'])
+    assert {item['code'] for item in record['gaps']} == {
+        'boundary-condition-unresolved'
+    }
     schema = json.loads(
         Path(
             'schemas/phi-boundary/analysis/boundary-conditions-manifest-v1.schema.json'

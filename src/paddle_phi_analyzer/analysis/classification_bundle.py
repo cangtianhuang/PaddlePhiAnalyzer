@@ -29,7 +29,7 @@ from .path_bundle import PathBundle
 from .rules import rule_pack_for_kernel
 
 CLASSIFICATION_SCHEMA_VERSION = 1
-CLASSIFICATION_RULE_SET = 'path-classification-v1'
+CLASSIFICATION_RULE_SET = 'generic-classification-v1'
 _RECORD = Path('classification.json')
 _MANIFEST = Path('classification-manifest.json')
 _SHA256 = re.compile(r'^[0-9a-f]{64}$')

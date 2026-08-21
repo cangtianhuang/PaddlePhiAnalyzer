@@ -389,9 +389,15 @@ plugins/paddle-phi-analyzer/scripts/phi-tool run-path-check \
   --project-root .
 ```
 
-工具只接受 `BOUNDARY_CONDITIONS_READY`，规则名称为 `load-kernel-v1`，不能用于其他目标。产物位于 `.workspace/runs/<run-id>/paths/`。它使用 Z3 检查 7 个预设场景的条件能否同时成立，并按真实入口顺序记录文件打开、输出检查、偏移分支、反序列化和可选类型转换。
+工具只接受 `BOUNDARY_CONDITIONS_READY`，Kernel 目标统一使用 `generic-kernel-v1`，不按
+函数名选择规则。产物位于 `.workspace/runs/<run-id>/paths/`。它使用 Z3 检查通用入口路径的
+条件是否可满足，并按 artifact 中的操作和边界证据保存稳定 ID；不会生成任何固定 Kernel
+场景或安全结论。
 
-`solver_result=sat` 只表示该场景的条件不互相冲突，不表示读取成功或路径安全。`outcome=rejected` 只说明这一条路径在入口提前结束，不能直接写成 `CLEAN_REJECT`。`outcome=unknown` 必须带 `blocking_gap_ids`。资料原样保留边界条件阶段的全部缺口；规则所需条件缺失时新增 `path-rule-input-missing`，不会自行补成通过。`classification` 固定为 `null`。
+`solver_result=sat` 只表示路径条件不互相冲突，不表示操作成功或路径安全。通用路径的
+`outcome` 默认是 `unknown`，必须带 `blocking_gap_ids`；只有后续证明门闭合才能改变结果。
+资料原样保留边界条件阶段的全部缺口，并新增 `generic-path-safety-unproven` 作为通用证明
+阻塞项；不会自行补成通过。`classification` 固定为 `null`。
 
 ### 综合路径结果
 

@@ -69,7 +69,7 @@ class TargetDescriptor:
             layout=target.layout,
             dtype=target.dtype,
             paddle_commit=target.paddle_commit,
-            rule_set='load-kernel-v1',
+            rule_set='generic-kernel-v1',
         )
 
 

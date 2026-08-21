@@ -283,8 +283,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     run_path_parser = subparsers.add_parser(
         'run-path-check',
-        help='检查 LoadKernel 的主要路径',
-        description='用已有条件列出入口拒绝、读取和转换路径，保留未解决缺口',
+        help='检查 Kernel 的通用入口路径',
+        description='用已有条件建立通用路径资料并保留未解决缺口',
     )
     run_path_parser.add_argument('--run-id', required=True)
     run_path_parser.add_argument(
