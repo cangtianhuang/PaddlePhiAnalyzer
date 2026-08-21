@@ -23,15 +23,15 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .dependency_source_bundle import (
-    _companion_paths,
-    _extract_symbols,
-    _relevant_include_paths,
-)
 from .model_call_bundle import ModelCallBundle, model_call_candidate
 from .model_call_selection import (
     ModelCallSelectionBundle,
     model_call_follow_reason,
+)
+from .source_lookup import (
+    companion_paths,
+    extract_symbols,
+    relevant_include_paths,
 )
 from .workspace import AnalysisTarget
 
@@ -158,13 +158,13 @@ def _candidate_search_paths(
             r'\b(?:const|volatile)\b|[&*]', '', str(receiver_types[0])
         ).strip()
         type_name = type_name.rsplit('::', 1)[-1]
-    relevant = _relevant_include_paths(
+    relevant = relevant_include_paths(
         paddle_root,
         seeds,
         function=function,
         type_name=type_name,
     )
-    return _companion_paths(paddle_root, relevant, target.backend)
+    return companion_paths(paddle_root, relevant, target.backend)
 
 
 def _source_matches(
@@ -185,7 +185,7 @@ def _source_matches(
             text = absolute.read_text(encoding='utf-8')
         except (ValueError, FileNotFoundError, OSError, UnicodeError):
             continue
-        for start_line, end_line, role in _extract_symbols(text, function):
+        for start_line, end_line, role in extract_symbols(text, function):
             excerpt = (
                 '\n'.join(text.splitlines()[start_line - 1 : end_line]) + '\n'
             )

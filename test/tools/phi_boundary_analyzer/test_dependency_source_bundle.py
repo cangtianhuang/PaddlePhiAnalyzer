@@ -18,26 +18,12 @@ from pathlib import Path
 from tools.phi_boundary_analyzer.dependency_source_bundle import (
     _MANIFEST_FIELDS,
     _RECORD_SUMMARY_FIELDS,
-    _extract_symbols,
     _record_payload,
 )
 from tools.phi_boundary_analyzer.input_bundle import InputBundle
 from tools.phi_boundary_analyzer.workspace import AnalysisTarget
 
 COMMIT = '1' * 40
-
-
-def test_extract_symbols_finds_out_of_class_member_definition():
-    source = (
-        'class DenseTensor { bool IsSharedWith(const DenseTensor&) const; };\n'
-        'bool DenseTensor::IsSharedWith(const DenseTensor& other) const {\n'
-        '  return this == &other;\n'
-        '}\n'
-    )
-
-    matches = _extract_symbols(source, 'IsSharedWith')
-
-    assert (2, 4, 'definition') in matches
 
 
 def test_dependency_source_schema_matches_manifest_fields():
