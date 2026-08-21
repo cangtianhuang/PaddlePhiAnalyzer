@@ -16,6 +16,8 @@ load / GPU / ALL_LAYOUT / float / phi::LoadKernel
 
 源码、schema 和测试按运行时、前端、建模、分析和报告五个能力域组织，详见[架构索引](docs/architecture/README.md)。
 
+通用 Kernel 的后续阶段、契约和验收标准见[通用 Kernel 路线图](docs/architecture/generic-kernel-roadmap.md)。
+
 ```text
 主 Agent
   -> ./paddle-phi-agent.sh check/prepare

@@ -21,3 +21,4 @@ PaddlePhiAnalyzer 按能力域组织源码、契约和测试：
 - [开发环境](development-environment.md)
 - [术语表](glossary.md)
 - [通用目标与文件清单](generic-targets.md)
+- [通用 Kernel 路线图](generic-kernel-roadmap.md)

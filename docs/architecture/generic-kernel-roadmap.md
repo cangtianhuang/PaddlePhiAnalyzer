@@ -1,0 +1,79 @@
+# 通用 Kernel 分析路线图
+
+本文定义 PaddlePhiAnalyzer 从“事实提取”演进到“通用 Kernel 证明”的实施边界。
+路线不按 Kernel 名称、backend、layout 或 dtype 注册专用规则；所有目标统一经过
+frontend、IR、依赖闭包、边界契约、路径求解和 proof gate。旧的特定 Kernel 规则会在
+迁移完成后删除。
+
+## 目标与非目标
+
+目标是对任意项目内 C/C++/CUDA Kernel 建立可复现、可审计、可恢复的语义模型，并在证据
+闭合时给出有限范围的 `supported_static`。目标不是把缺少源码、编译命令、模板实例、
+外部实现或路径证明的代码猜成安全。
+
+所有结果必须保留 source、AST、command、profile、依赖模型和求解器证据的 hash。未知值
+只能产生 `unknown` 或 proof blocker，不能被转换成通过条件。
+
+## 阶段
+
+### 阶段 0：规则清理与统一入口
+
+- 删除 `load-kernel-v1` 和其他特定 Kernel 规则注册。
+- `generic-kernel-v1` 成为正式 Kernel target 的唯一通用规则。
+- 正式状态机的路径、分类和报告只消费通用证明资料。
+- 验收：规则注册表不包含 Kernel 名称；旧 LoadKernel 配置只能作为普通通用 target 验收数据。
+
+### 阶段 1：通用 AST 与编译配方
+
+- 新增 compile database/normalized command 输入入口。
+- 使用 workspace Clang 生成 normalized AST，不编译、链接或运行 Paddle。
+- AST artifact 绑定 source、command、profile、commit 和 hash。
+- 验收：任意项目内 C/C++/CUDA 文件可独立生成可恢复 AST artifact；源文件或命令变化会拒绝复用。
+
+### 阶段 2：依赖闭包与函数模型
+
+- 统一函数、重载、模板和成员调用候选。
+- 一次处理一个 `candidate_id`，显式记录跟进、停止和外部边界。
+- 递归依赖形成闭包；未建模外部实现保持 blocker。
+- 验收：依赖图可重放，候选选择和模型 hash 可验证，没有隐式递归。
+
+### 阶段 3：通用边界契约
+
+- 定义输入 shape、dtype、bytes、offset、cast、内存和 launch 契约。
+- 每个契约记录前置条件、后置条件、证据位置、状态和未知原因。
+- 契约不包含具体 Kernel 名称或固定 Paddle API 名称。
+- 验收：同一契约 schema 可用于不同注册项和不同 C/C++/CUDA 实现。
+
+### 阶段 4：符号路径与覆盖
+
+- 扩展现有 IR/Z3 求解器，处理整数范围、溢出、除法、shape、offset 和有限循环摘要。
+- 建立分支覆盖、操作支配和路径 blocker 关系。
+- 求解器 `sat` 只说明路径可满足，不能单独说明路径安全。
+- 验收：每条路径都有稳定 ID、条件、操作顺序、证据和未决项。
+
+### 阶段 5：通用证明门
+
+- 扩展 `generic-static-proof-v1`，按契约和路径证据决定 `supported_static` 或 `unknown`。
+- 证明范围必须写入报告；范围外结论一律 unknown。
+- 发现明确违反通用契约时生成 `bug`，但不得依赖 Kernel 专用规则。
+- 验收：所有 proof obligation 可逐条复核，任何缺失证据都阻塞通过。
+
+### 阶段 6：报告、缓存和性能
+
+- 增加依赖图、契约、路径和 proof obligation 报告。
+- 对未变化的 source/command/profile/模型启用 hash 缓存。
+- 支持大目录预算、增量分析和确定性并行准备。
+- 验收：篡改、源变化、命令变化、缓存错配均被拒绝；重复运行结果 byte-stable。
+
+## 统一结果语义
+
+`unknown` 表示至少一个必要证明义务未闭合；`bug` 表示通用契约在可满足路径上被明确违反；
+`supported_static` 只表示报告中声明范围内的全部义务已满足，不代表任意输入下的完整功能正确性。
+
+## 硬约束
+
+- 不新增任何特定 Kernel 规则包。
+- 所有工具和依赖继续使用 `.workspace` 环境。
+- 不修改 `.workspace/paddle`，不编译或链接 Paddle，不运行 NVCC/GPU。
+- 正式报告只能由工具从同源 artifact 生成，不能手写或跳过状态机。
+
