@@ -26,6 +26,7 @@ from typing import Any
 from ..domain import AnalysisResult
 from ..frontend.workspace import AnalysisTarget
 from .path_bundle import PathBundle
+from .rules import rule_pack_for_kernel
 
 CLASSIFICATION_SCHEMA_VERSION = 1
 CLASSIFICATION_RULE_SET = 'path-classification-v1'
@@ -284,6 +285,15 @@ def _compose_record(
     paddle_commit: str,
     path_bundle: PathBundle,
 ) -> dict[str, object]:
+    try:
+        rule_pack = rule_pack_for_kernel(target)
+    except ValueError as error:
+        raise ClassificationBundleError(str(error)) from error
+    if rule_pack.classification_rule_set != CLASSIFICATION_RULE_SET:
+        raise ClassificationBundleError(
+            '当前分类 bundle 不支持规则包的分类器：'
+            f'{rule_pack.classification_rule_set}'
+        )
     path_record = path_bundle.directory / 'paths.json'
     if _sha256(path_record) != path_bundle.record_sha256:
         raise ClassificationBundleError('路径记录发生变化')
@@ -458,6 +468,10 @@ def prepare_classification_bundle(
     path_bundle: PathBundle,
     path_evidence_id: str,
 ) -> ClassificationBundle:
+    try:
+        rule_pack = rule_pack_for_kernel(target)
+    except ValueError as error:
+        raise ClassificationBundleError(str(error)) from error
     directory = run_directory / 'classification'
     arguments = {
         'project_root': project_root,
@@ -486,7 +500,7 @@ def prepare_classification_bundle(
             'run_id': run_directory.name,
             'target_id': target.target_id,
             'paddle_commit': paddle_commit,
-            'rule_set': CLASSIFICATION_RULE_SET,
+            'rule_set': rule_pack.classification_rule_set,
             'path_evidence_id': path_evidence_id,
             'path_manifest_sha256': path_bundle.manifest_sha256,
             'path_record_sha256': path_bundle.record_sha256,
@@ -510,6 +524,10 @@ def load_classification_bundle(
     path_bundle: PathBundle,
     path_evidence_id: str,
 ) -> ClassificationBundle:
+    try:
+        rule_pack = rule_pack_for_kernel(target)
+    except ValueError as error:
+        raise ClassificationBundleError(str(error)) from error
     manifest_path = directory / _MANIFEST
     record_path = directory / _RECORD
     manifest = _read_json(manifest_path, '分类 manifest')
@@ -520,7 +538,7 @@ def load_classification_bundle(
         'run_id': run_directory.name,
         'target_id': target.target_id,
         'paddle_commit': paddle_commit,
-        'rule_set': CLASSIFICATION_RULE_SET,
+        'rule_set': rule_pack.classification_rule_set,
         'path_evidence_id': path_evidence_id,
         'path_manifest_sha256': path_bundle.manifest_sha256,
         'path_record_sha256': path_bundle.record_sha256,

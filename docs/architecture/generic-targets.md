@@ -18,3 +18,16 @@ plugins/paddle-phi-analyzer/scripts/phi-tool inventory \
 `inventory` 只负责确定性文件事实，不把文件内容直接当成安全结论。对未知语言、
 二进制或无法解析的文件，后续前端必须记录 `UNKNOWN` 或明确的不支持项。Kernel
 目标仍通过现有单 Kernel 状态机处理，`LoadKernel` 是当前回归规则。
+
+## 规则包
+
+`analysis.rules` 注册文件和 Kernel 规则包。每个规则包声明稳定编号、分类器、适用
+目标和 `SUPPORTED_STATIC` 门禁。当前规则可通过以下命令查询：
+
+```bash
+plugins/paddle-phi-analyzer/scripts/phi-tool rules
+```
+
+路径和分类 bundle 根据目标从注册表取得规则，而不是在运行时状态机中判断函数名。
+新增 Kernel 需要先注册独立规则包；没有唯一适用规则时工具返回错误，不能退回通用
+规则并生成安全结论。

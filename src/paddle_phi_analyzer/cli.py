@@ -19,6 +19,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from . import __version__
+from .analysis.rules import rule_pack_metadata
 from .frontend.file_inventory import build_inventory
 from .frontend.target import descriptor_from_path
 from .frontend.workspace import WorkspaceConfigError
@@ -347,6 +348,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=Path('.'),
         help='分析器项目根目录',
     )
+    subparsers.add_parser(
+        'rules',
+        help='列出已注册分析规则包',
+        description='列出规则适用目标、分类器和能力门禁',
+    )
     return parser
 
 
@@ -517,6 +523,24 @@ def _inventory(args: argparse.Namespace) -> int:
     return 0
 
 
+def _rules() -> int:
+    print(
+        json.dumps(
+            {
+                'schema_version': 1,
+                'tool': 'rules',
+                'tool_version': __version__,
+                'status': 'ok',
+                'data': {'rule_packs': list(rule_pack_metadata())},
+                'diagnostics': [],
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -566,6 +590,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _run_report_build(args)
         if args.command == 'inventory':
             return _inventory(args)
+        if args.command == 'rules':
+            return _rules()
     except (
         ValueError,
         RunStateError,

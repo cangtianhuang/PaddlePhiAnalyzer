@@ -108,6 +108,7 @@ plugins/paddle-phi-analyzer/scripts/phi-tool run-create \
 - 生成最小编译资料，读取 Clang AST，描述输入、依赖和调用模型。
 - 对任意项目文件/目录生成路径、语言、大小、哈希和预算诊断清单。
 - 恢复调用参数关系，构建边界条件，检查路径并执行分类规则。
+- 通过规则包注册表声明适用目标、路径规则和分类器，`LoadKernel` 作为首个 Kernel 规则包。
 - 由同一分类资料生成 `report.json`、`report.md` 和哈希清单。
 - 通过运行状态、事件链、环境指纹和证据编号支持中断恢复与独立复核。
 

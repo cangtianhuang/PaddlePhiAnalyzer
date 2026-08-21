@@ -27,6 +27,7 @@ from z3 import Bool, Int, Not, Solver, get_version_string, sat, unknown
 
 from ..frontend.workspace import AnalysisTarget
 from .boundary_condition_bundle import BoundaryConditionBundle
+from .rules import rule_pack_for_kernel
 
 PATH_SCHEMA_VERSION = 1
 PATH_RULE_SET = 'load-kernel-v1'
@@ -111,18 +112,10 @@ def _required_list(
 
 
 def _check_target(target: AnalysisTarget) -> None:
-    identity = (
-        target.kernel_name,
-        target.backend,
-        target.layout,
-        target.dtype,
-        target.entry,
-    )
-    expected = ('load', 'GPU', 'ALL_LAYOUT', 'float', 'phi::LoadKernel')
-    if identity != expected:
-        raise PathBundleError(
-            'load-kernel-v1 只适用于 load/GPU/ALL_LAYOUT/float/phi::LoadKernel'
-        )
+    try:
+        rule_pack_for_kernel(target).validate_kernel(target)
+    except ValueError as error:
+        raise PathBundleError(str(error)) from error
 
 
 def _solver_result(constraints: list[object]) -> str:
@@ -156,6 +149,7 @@ def _compose_record(
     boundary_condition_bundle: BoundaryConditionBundle,
 ) -> dict[str, object]:
     _check_target(target)
+    rule_pack = rule_pack_for_kernel(target)
     boundary_path = (
         boundary_condition_bundle.directory / 'boundary-conditions.json'
     )
@@ -617,7 +611,7 @@ def _compose_record(
                 'path_id': _stable_id(
                     'path-',
                     {
-                        'rule_set': PATH_RULE_SET,
+                        'rule_set': rule_pack.rule_set,
                         'name': payload['name'],
                         'profile': payload['profile'],
                         'constraints': constraint_text,
@@ -637,7 +631,7 @@ def _compose_record(
         'target_id': target.target_id,
         'paddle_commit': paddle_commit,
         'entry': target.entry,
-        'rule_set': PATH_RULE_SET,
+        'rule_set': rule_pack.rule_set,
         'readiness': 'with_gaps' if gaps else 'complete',
         'solver': {
             'engine': 'z3',
@@ -723,6 +717,7 @@ def prepare_path_bundle(
     boundary_condition_bundle: BoundaryConditionBundle,
     boundary_condition_evidence_id: str,
 ) -> PathBundle:
+    rule_pack = rule_pack_for_kernel(target)
     directory = run_directory / 'paths'
     arguments = {
         'project_root': project_root,
@@ -749,7 +744,7 @@ def prepare_path_bundle(
             'run_id': run_directory.name,
             'target_id': target.target_id,
             'paddle_commit': paddle_commit,
-            'rule_set': PATH_RULE_SET,
+            'rule_set': rule_pack.rule_set,
             'boundary_condition_evidence_id': boundary_condition_evidence_id,
             'boundary_condition_manifest_sha256': (
                 boundary_condition_bundle.manifest_sha256
@@ -777,6 +772,7 @@ def load_path_bundle(
     boundary_condition_bundle: BoundaryConditionBundle,
     boundary_condition_evidence_id: str,
 ) -> PathBundle:
+    rule_pack = rule_pack_for_kernel(target)
     manifest_path = directory / _MANIFEST
     record_path = directory / _RECORD
     manifest = _read_json(manifest_path, '路径 manifest')
@@ -787,7 +783,7 @@ def load_path_bundle(
         'run_id': run_directory.name,
         'target_id': target.target_id,
         'paddle_commit': paddle_commit,
-        'rule_set': PATH_RULE_SET,
+        'rule_set': rule_pack.rule_set,
         'boundary_condition_evidence_id': boundary_condition_evidence_id,
         'boundary_condition_manifest_sha256': (
             boundary_condition_bundle.manifest_sha256

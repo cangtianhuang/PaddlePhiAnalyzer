@@ -45,6 +45,7 @@ def test_help_lists_current_commands_in_chinese():
     assert result.returncode == 0
     assert 'PHI 边界静态分析器' in result.stdout
     assert 'inventory' in result.stdout
+    assert 'rules' in result.stdout
     assert 'parse' not in result.stdout
     assert '\n    target-check ' not in result.stdout
     assert 'run-create' in result.stdout
@@ -90,6 +91,17 @@ def test_inventory_command_accepts_file_and_returns_structured_manifest(
     assert payload['status'] == 'ok'
     assert payload['data']['target']['kind'] == 'file'
     assert payload['data']['entries'][0]['language'] == 'cuda'
+
+
+def test_rules_command_lists_generic_and_load_rule_packs():
+    result = run_cli('rules')
+
+    assert result.returncode == 0, result.stderr
+    payload = json.loads(result.stdout)
+    assert [item['rule_set'] for item in payload['data']['rule_packs']] == [
+        'generic-file-v1',
+        'load-kernel-v1',
+    ]
 
 
 def test_removed_parse_command_returns_nonzero():
