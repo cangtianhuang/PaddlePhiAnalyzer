@@ -14,4 +14,5 @@ if [[ -z "${PYTHON_BIN}" ]]; then
 fi
 
 cd "${PROJECT_ROOT}"
-exec "${PYTHON_BIN}" -m tools.phi_boundary_analyzer.cli "$@"
+export PYTHONPATH="${PROJECT_ROOT}/src${PYTHONPATH:+:${PYTHONPATH}}"
+exec "${PYTHON_BIN}" -m paddle_phi_analyzer.cli "$@"

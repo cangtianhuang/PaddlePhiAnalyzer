@@ -42,26 +42,28 @@ plugins/paddle-phi-analyzer/scripts/phi-tool <command> [arguments]
 
 机器可读定义位于：
 
-- `schemas/phi-boundary/tool-result-v1.schema.json`
-- `schemas/phi-boundary/run-record-v1.schema.json`
-- `schemas/phi-boundary/header-profile-lock-v1.schema.json`
-- `schemas/phi-boundary/build-manifest-v1.schema.json`
-- `schemas/phi-boundary/source-manifest-v1.schema.json`
-- `schemas/phi-boundary/input-manifest-v1.schema.json`
-- `schemas/phi-boundary/dependency-manifest-v1.schema.json`
-- `schemas/phi-boundary/dependency-selection-request-v1.schema.json`
-- `schemas/phi-boundary/dependency-selection-manifest-v1.schema.json`
-- `schemas/phi-boundary/dependency-source-manifest-v1.schema.json`
-- `schemas/phi-boundary/dependency-model-manifest-v1.schema.json`
-- `schemas/phi-boundary/model-call-manifest-v1.schema.json`
-- `schemas/phi-boundary/model-call-selection-request-v1.schema.json`
-- `schemas/phi-boundary/model-call-selection-manifest-v1.schema.json`
-- `schemas/phi-boundary/model-call-source-manifest-v1.schema.json`
-- `schemas/phi-boundary/model-call-model-manifest-v1.schema.json`
-- `schemas/phi-boundary/boundary-manifest-v1.schema.json`
-- `schemas/phi-boundary/boundary-conditions-manifest-v1.schema.json`
-- `schemas/phi-boundary/path-manifest-v1.schema.json`
-- `schemas/phi-boundary/classification-manifest-v1.schema.json`
+- `schemas/phi-boundary/runtime/tool-result-v1.schema.json`
+- `schemas/phi-boundary/runtime/run-record-v1.schema.json`
+- `schemas/phi-boundary/frontend/header-profile-lock-v1.schema.json`
+- `schemas/phi-boundary/frontend/build-manifest-v1.schema.json`
+- `schemas/phi-boundary/frontend/source-manifest-v1.schema.json`
+- `schemas/phi-boundary/modeling/input-manifest-v1.schema.json`
+- `schemas/phi-boundary/modeling/dependency-manifest-v1.schema.json`
+- `schemas/phi-boundary/modeling/dependency-selection-request-v1.schema.json`
+- `schemas/phi-boundary/modeling/dependency-selection-manifest-v1.schema.json`
+- `schemas/phi-boundary/modeling/dependency-source-manifest-v1.schema.json`
+- `schemas/phi-boundary/modeling/dependency-model-manifest-v1.schema.json`
+- `schemas/phi-boundary/modeling/model-call-manifest-v1.schema.json`
+- `schemas/phi-boundary/modeling/model-call-selection-request-v1.schema.json`
+- `schemas/phi-boundary/modeling/model-call-selection-manifest-v1.schema.json`
+- `schemas/phi-boundary/modeling/model-call-source-manifest-v1.schema.json`
+- `schemas/phi-boundary/modeling/model-call-model-manifest-v1.schema.json`
+- `schemas/phi-boundary/analysis/boundary-manifest-v1.schema.json`
+- `schemas/phi-boundary/analysis/boundary-conditions-manifest-v1.schema.json`
+- `schemas/phi-boundary/analysis/path-manifest-v1.schema.json`
+- `schemas/phi-boundary/analysis/classification-manifest-v1.schema.json`
+- `schemas/phi-boundary/reporting/report-manifest-v1.schema.json`
+- `schemas/phi-boundary/reporting/report-v1.schema.json`
 
 只有跨运行查询，或在读取运行前发生错误时，`run_id`、`target_id` 和 `paddle_commit` 才能为 null。
 

@@ -1,0 +1,33 @@
+import json
+from pathlib import Path
+
+from jsonschema import Draft202012Validator
+
+from paddle_phi_analyzer.runtime.schema_registry import (
+    SCHEMA_GROUPS,
+    all_schema_paths,
+    schema_path,
+)
+
+PROJECT_ROOT = Path(__file__).parents[2]
+
+
+def test_schema_registry_finds_all_versioned_contracts():
+    paths = all_schema_paths(PROJECT_ROOT)
+
+    assert len(paths) == 22
+    assert {path.parent.name for path in paths} == set(SCHEMA_GROUPS)
+    assert (
+        schema_path(PROJECT_ROOT, 'runtime', 'tool-result-v1.schema.json')
+        in paths
+    )
+
+
+def test_all_schemas_are_valid_and_have_unique_ids():
+    ids = []
+    for path in all_schema_paths(PROJECT_ROOT):
+        schema = json.loads(path.read_text(encoding='utf-8'))
+        Draft202012Validator.check_schema(schema)
+        ids.append(schema['$id'])
+
+    assert len(ids) == len(set(ids))

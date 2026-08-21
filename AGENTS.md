@@ -69,10 +69,11 @@ plugins/paddle-phi-analyzer/scripts/phi-tool run-list --project-root .
 ## 文档索引
 
 - 项目概览：`README.md`
-- 外部 Agent 工具集架构：`docs/superpowers/specs/2026-08-04-agent-oriented-phi-analysis-toolkit-design.md`
-- 单 Kernel 核心规则：`docs/superpowers/specs/2026-07-30-phi-boundary-static-analyzer-design.md`
-- 开发环境设计：`docs/superpowers/specs/2026-08-20-development-environment-redesign.md`
-- 术语表：`docs/superpowers/specs/2026-08-20-glossary.md`
+- 架构索引：`docs/architecture/README.md`
+- 外部 Agent 工具集架构：`docs/architecture/agent-workflow.md`
+- 单 Kernel 核心规则：`docs/architecture/core-analysis.md`
+- 开发环境设计：`docs/architecture/development-environment.md`
+- 术语表：`docs/architecture/glossary.md`
 - 工具接口：`plugins/paddle-phi-analyzer/skills/analyze-phi-kernel/references/tool-contracts.md`
 - 结果含义：`plugins/paddle-phi-analyzer/skills/analyze-phi-kernel/references/result-semantics.md`
 - 当前 Paddle 源码说明：`plugins/paddle-phi-analyzer/skills/analyze-phi-kernel/references/paddle-source-guide.md`
@@ -82,12 +83,12 @@ plugins/paddle-phi-analyzer/scripts/phi-tool run-list --project-root .
 修改 Python 代码后执行：
 
 ```bash
-python -m pytest -q test/tools/phi_boundary_analyzer
-python -m ruff check tools/phi_boundary_analyzer test/tools/phi_boundary_analyzer
+python -m pytest -q tests
+python -m ruff check src/paddle_phi_analyzer tests
 python -m ruff format --check \
-  tools/phi_boundary_analyzer test/tools/phi_boundary_analyzer
+  src/paddle_phi_analyzer tests
 python -m compileall -q \
-  tools/phi_boundary_analyzer test/tools/phi_boundary_analyzer
+  src/paddle_phi_analyzer tests
 ```
 
 修改 Skill 或 Plugin 后还必须运行对应校验器。

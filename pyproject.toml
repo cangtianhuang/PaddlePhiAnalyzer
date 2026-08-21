@@ -12,11 +12,12 @@ dependencies = [
 ]
 
 [project.scripts]
-paddle-phi-analyzer = "tools.phi_boundary_analyzer.cli:main"
-paddle-phi-agent = "tools.phi_boundary_analyzer.agent_workflow:main"
+paddle-phi-analyzer = "paddle_phi_analyzer.cli:main"
+paddle-phi-agent = "paddle_phi_analyzer.agent_workflow:main"
 
 [tool.setuptools.packages.find]
-include = ["tools*"]
+where = ["src"]
+include = ["paddle_phi_analyzer*"]
 
 [tool.ruff]
 line-length = 80
@@ -30,4 +31,5 @@ ignore = ["E501"]
 quote-style = "single"
 
 [tool.pytest.ini_options]
-testpaths = ["test"]
+testpaths = ["tests"]
+pythonpath = ["src"]

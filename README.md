@@ -14,6 +14,8 @@ load / GPU / ALL_LAYOUT / float / phi::LoadKernel
 
 ## 架构原则
 
+源码、schema 和测试按运行时、前端、建模、分析和报告五个能力域组织，详见[架构索引](docs/architecture/README.md)。
+
 ```text
 主 Agent
   -> ./paddle-phi-agent.sh check/prepare
@@ -25,7 +27,7 @@ load / GPU / ALL_LAYOUT / float / phi::LoadKernel
   -> 报告工具生成机器报告和通俗报告
 ```
 
-外部 Agent 不能凭源码阅读直接给出“发现问题”或“当前规则内通过”，也不能跳过版本和状态门禁。进入仓库后的第一入口是 `AGENTS.md`；支持 Plugin 的环境可以加载 `plugins/paddle-phi-analyzer/`。完整架构见[面向 Agent 的工具集设计](docs/superpowers/specs/2026-08-04-agent-oriented-phi-analysis-toolkit-design.md)。
+外部 Agent 不能凭源码阅读直接给出“发现问题”或“当前规则内通过”，也不能跳过版本和状态门禁。进入仓库后的第一入口是 `AGENTS.md`；支持 Plugin 的环境可以加载 `plugins/paddle-phi-analyzer/`。完整架构见[面向 Agent 的工具集设计](docs/architecture/agent-workflow.md)。
 
 统一入口支持两种模式：`--mode kernel` 用于按状态机分析一个固定 Kernel；`--mode file` 用于检查指定文件、配置、报告或测试行为。任何缺少依赖、工具错误、状态错误或完整性错误都立即停止，不自动重试或创建新运行绕过。
 
@@ -88,7 +90,7 @@ scripts/bootstrap-analysis-environment.sh --check --mode development
 PADDLE_PHI_ENV_MODE=development ./paddle-phi-agent.sh check
 ```
 
-开发模式会记录实际工具来源，结果不能作为 `verified` 正式报告。环境模式的边界见[开发环境设计](docs/superpowers/specs/2026-08-20-development-environment-redesign.md)。
+开发模式会记录实际工具来源，结果不能作为 `verified` 正式报告。环境模式的边界见[开发环境设计](docs/architecture/development-environment.md)。
 
 外部 Agent 进入仓库后先运行：
 
@@ -126,10 +128,10 @@ plugins/paddle-phi-analyzer/scripts/phi-tool run-create \
 ## 开发验证
 
 ```bash
-python -m pytest -q test/tools/phi_boundary_analyzer
-python -m ruff check tools/phi_boundary_analyzer test/tools/phi_boundary_analyzer
+python -m pytest -q tests
+python -m ruff check src/paddle_phi_analyzer tests
 python -m ruff format --check \
-  tools/phi_boundary_analyzer test/tools/phi_boundary_analyzer
+  src/paddle_phi_analyzer tests
 python -m compileall -q \
-  tools/phi_boundary_analyzer test/tools/phi_boundary_analyzer
+  src/paddle_phi_analyzer tests
 ```

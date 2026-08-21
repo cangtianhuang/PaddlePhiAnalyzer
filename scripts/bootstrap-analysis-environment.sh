@@ -118,8 +118,9 @@ for name, expected in expected_packages.items():
 PY
   (
     cd -- "${PROJECT_ROOT}"
-    "${PROJECT_ROOT}/.venv/bin/python" - <<'PY'
-from tools.phi_boundary_analyzer.profile import load_locked_header_profile
+    PYTHONPATH="${PROJECT_ROOT}/src${PYTHONPATH:+:${PYTHONPATH}}" \
+      "${PROJECT_ROOT}/.venv/bin/python" - <<'PY'
+from paddle_phi_analyzer.frontend.profile import load_locked_header_profile
 from pathlib import Path
 
 load_locked_header_profile(Path('configs/header-profile.lock.json'))

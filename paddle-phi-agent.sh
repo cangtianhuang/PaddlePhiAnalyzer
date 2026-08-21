@@ -10,4 +10,5 @@ else
   PYTHON_BIN="python3"
 fi
 cd "${PROJECT_ROOT}"
-exec "${PYTHON_BIN}" -m tools.phi_boundary_analyzer.agent_workflow "$@"
+export PYTHONPATH="${PROJECT_ROOT}/src${PYTHONPATH:+:${PYTHONPATH}}"
+exec "${PYTHON_BIN}" -m paddle_phi_analyzer.agent_workflow "$@"
