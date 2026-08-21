@@ -18,6 +18,9 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from . import __version__
+from .frontend.file_inventory import build_inventory
+from .frontend.target import descriptor_from_path
 from .frontend.workspace import WorkspaceConfigError
 from .runtime.store import RunStateError, RunStore, tool_error_result
 
@@ -306,6 +309,44 @@ def build_parser() -> argparse.ArgumentParser:
         default=Path('.'),
         help='分析器项目根目录',
     )
+    inventory_parser = subparsers.add_parser(
+        'inventory',
+        help='清单化任意项目文件或目录',
+        description='生成带哈希、语言和预算诊断的确定性文件清单',
+    )
+    inventory_parser.add_argument(
+        '--path',
+        required=True,
+        type=Path,
+        help='项目内文件或目录路径',
+    )
+    inventory_parser.add_argument(
+        '--target-id',
+        help='可选稳定目标编号，默认使用路径名称',
+    )
+    inventory_parser.add_argument(
+        '--language',
+        default='auto',
+        help='目标语言标签，默认 auto',
+    )
+    inventory_parser.add_argument(
+        '--max-files',
+        type=int,
+        default=10000,
+        help='文件数量上限',
+    )
+    inventory_parser.add_argument(
+        '--max-bytes',
+        type=int,
+        default=128 * 1024 * 1024,
+        help='文件总大小上限',
+    )
+    inventory_parser.add_argument(
+        '--project-root',
+        type=Path,
+        default=Path('.'),
+        help='分析器项目根目录',
+    )
     return parser
 
 
@@ -450,6 +491,32 @@ def _run_report_build(args: argparse.Namespace) -> int:
     return 0
 
 
+def _inventory(args: argparse.Namespace) -> int:
+    project_root = args.project_root.resolve()
+    target = descriptor_from_path(
+        args.path,
+        project_root=project_root,
+        target_id=args.target_id,
+        language=args.language,
+    )
+    inventory = build_inventory(
+        target,
+        project_root=project_root,
+        max_files=args.max_files,
+        max_bytes=args.max_bytes,
+    )
+    payload = {
+        'schema_version': 1,
+        'tool': 'inventory',
+        'tool_version': __version__,
+        'status': 'blocked' if inventory.truncated else 'ok',
+        'data': inventory.to_dict(project_root),
+        'diagnostics': list(inventory.diagnostics),
+    }
+    print(json.dumps(payload, ensure_ascii=False, indent=2))
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -497,6 +564,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _run_classify(args)
         if args.command == 'run-report-build':
             return _run_report_build(args)
+        if args.command == 'inventory':
+            return _inventory(args)
     except (
         ValueError,
         RunStateError,

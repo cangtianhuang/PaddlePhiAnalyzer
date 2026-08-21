@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import json
 import os
 import subprocess
 import sys
@@ -43,7 +44,7 @@ def test_help_lists_current_commands_in_chinese():
 
     assert result.returncode == 0
     assert 'PHI 边界静态分析器' in result.stdout
-    assert 'inventory' not in result.stdout
+    assert 'inventory' in result.stdout
     assert 'parse' not in result.stdout
     assert '\n    target-check ' not in result.stdout
     assert 'run-create' in result.stdout
@@ -67,6 +68,28 @@ def test_help_lists_current_commands_in_chinese():
     assert 'run-boundary-condition-build' in result.stdout
     assert 'run-path-check' in result.stdout
     assert 'run-classify' in result.stdout
+
+
+def test_inventory_command_accepts_file_and_returns_structured_manifest(
+    tmp_path,
+):
+    source = tmp_path / 'fixture.cu'
+    source.write_text('__global__ void k() {}\n', encoding='utf-8')
+
+    result = run_cli(
+        'inventory',
+        '--project-root',
+        str(tmp_path),
+        '--path',
+        str(source),
+    )
+
+    assert result.returncode == 0, result.stderr
+    payload = json.loads(result.stdout)
+    assert payload['tool'] == 'inventory'
+    assert payload['status'] == 'ok'
+    assert payload['data']['target']['kind'] == 'file'
+    assert payload['data']['entries'][0]['language'] == 'cuda'
 
 
 def test_removed_parse_command_returns_nonzero():

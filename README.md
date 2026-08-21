@@ -29,7 +29,7 @@ load / GPU / ALL_LAYOUT / float / phi::LoadKernel
 
 外部 Agent 不能凭源码阅读直接给出“发现问题”或“当前规则内通过”，也不能跳过版本和状态门禁。进入仓库后的第一入口是 `AGENTS.md`；支持 Plugin 的环境可以加载 `plugins/paddle-phi-analyzer/`。完整架构见[面向 Agent 的工具集设计](docs/architecture/agent-workflow.md)。
 
-统一入口支持两种模式：`--mode kernel` 用于按状态机分析一个固定 Kernel；`--mode file` 用于检查指定文件、配置、报告或测试行为。任何缺少依赖、工具错误、状态错误或完整性错误都立即停止，不自动重试或创建新运行绕过。
+统一入口支持两种编排模式：`--mode kernel` 用于按状态机分析一个 Kernel；`--mode file` 用于检查指定文件或框架行为。分析器 CLI 另提供 `inventory`，对项目内任意文件或目录生成确定性清单。任何缺少依赖、工具错误、状态错误或完整性错误都立即停止，不自动重试或创建新运行绕过。
 
 ## 核心流程
 
@@ -106,6 +106,7 @@ plugins/paddle-phi-analyzer/scripts/phi-tool run-create \
 
 - 固定 Paddle commit、目标注册和 Header profile，并审计工作区完整性。
 - 生成最小编译资料，读取 Clang AST，描述输入、依赖和调用模型。
+- 对任意项目文件/目录生成路径、语言、大小、哈希和预算诊断清单。
 - 恢复调用参数关系，构建边界条件，检查路径并执行分类规则。
 - 由同一分类资料生成 `report.json`、`report.md` 和哈希清单。
 - 通过运行状态、事件链、环境指纹和证据编号支持中断恢复与独立复核。

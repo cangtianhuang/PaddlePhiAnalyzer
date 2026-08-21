@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://paddlephi.example/schemas/frontend/inventory-v1.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "target", "entries", "summary", "diagnostics"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "target": {"$ref": "target-descriptor-v1.schema.json"},
+    "entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "kind", "language", "size", "sha256", "line_count", "mime_type"],
+        "properties": {
+          "path": {"type": "string", "minLength": 1},
+          "kind": {"const": "file"},
+          "language": {"type": "string", "minLength": 1},
+          "size": {"type": "integer", "minimum": 0},
+          "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+          "line_count": {"type": ["integer", "null"], "minimum": 0},
+          "mime_type": {"type": ["string", "null"]}
+        }
+      }
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file_count", "total_bytes", "truncated"],
+      "properties": {
+        "file_count": {"type": "integer", "minimum": 0},
+        "total_bytes": {"type": "integer", "minimum": 0},
+        "truncated": {"type": "boolean"}
+      }
+    },
+    "diagnostics": {"type": "array", "items": {"type": "object"}}
+  }
+}
