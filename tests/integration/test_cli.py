@@ -45,6 +45,7 @@ def test_help_lists_current_commands_in_chinese():
     assert result.returncode == 0
     assert 'PHI 边界静态分析器' in result.stdout
     assert 'inventory' in result.stdout
+    assert 'analyze' in result.stdout
     assert 'rules' in result.stdout
     assert 'parse' not in result.stdout
     assert '\n    target-check ' not in result.stdout
@@ -102,6 +103,28 @@ def test_rules_command_lists_generic_and_load_rule_packs():
         'generic-file-v1',
         'load-kernel-v1',
     ]
+
+
+def test_analyze_command_persists_generic_unknown_report(tmp_path):
+    source = tmp_path / 'fixture.py'
+    source.write_text('print("ok")\n', encoding='utf-8')
+
+    result = run_cli(
+        'analyze',
+        '--project-root',
+        str(tmp_path),
+        '--path',
+        str(source),
+    )
+
+    assert result.returncode == 0, result.stderr
+    payload = json.loads(result.stdout)
+    assert payload['tool'] == 'analyze'
+    assert payload['status'] == 'ok'
+    assert payload['data']['result'] == 'unknown'
+    report = tmp_path / payload['data']['directory'] / 'report.json'
+    assert report.is_file()
+    assert json.loads(report.read_text(encoding='utf-8'))['result'] == 'unknown'
 
 
 def test_removed_parse_command_returns_nonzero():

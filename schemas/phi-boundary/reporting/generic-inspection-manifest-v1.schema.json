@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://paddlephi.example/schemas/reporting/generic-inspection-manifest-v1.schema.json",
+  "type": "object",
+  "required": ["schema_version", "inspection_id", "target_id", "files"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "inspection_id": {"$ref": "#/$defs/id"},
+    "target_id": {"$ref": "#/$defs/id"},
+    "files": {
+      "type": "object",
+      "required": ["inventory", "analysis", "report", "markdown"],
+      "properties": {
+        "inventory": {"$ref": "#/$defs/file"},
+        "analysis": {"$ref": "#/$defs/file"},
+        "report": {"$ref": "#/$defs/file"},
+        "markdown": {"$ref": "#/$defs/file"}
+      },
+      "additionalProperties": false
+    }
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$"},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "file": {
+      "type": "object",
+      "required": ["path", "sha256"],
+      "properties": {
+        "path": {"type": "string", "pattern": "^[^/]+$"},
+        "sha256": {"$ref": "#/$defs/sha256"}
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

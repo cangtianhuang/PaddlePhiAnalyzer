@@ -23,6 +23,7 @@ from .analysis.rules import rule_pack_metadata
 from .frontend.file_inventory import build_inventory
 from .frontend.target import descriptor_from_path
 from .frontend.workspace import WorkspaceConfigError
+from .reporting.generic_report import prepare_generic_report
 from .runtime.store import RunStateError, RunStore, tool_error_result
 
 
@@ -348,6 +349,44 @@ def build_parser() -> argparse.ArgumentParser:
         default=Path('.'),
         help='分析器项目根目录',
     )
+    analyze_parser = subparsers.add_parser(
+        'analyze',
+        help='分析任意项目文件或目录',
+        description='清单化目标，调用语言前端并在 .workspace 中生成确定性报告',
+    )
+    analyze_parser.add_argument(
+        '--path',
+        required=True,
+        type=Path,
+        help='项目内文件或目录路径',
+    )
+    analyze_parser.add_argument(
+        '--target-id',
+        help='可选稳定目标编号，默认使用路径名称',
+    )
+    analyze_parser.add_argument(
+        '--language',
+        default='auto',
+        help='单文件的可选语言标签，默认按扩展名识别',
+    )
+    analyze_parser.add_argument(
+        '--max-files',
+        type=int,
+        default=10000,
+        help='文件数量上限',
+    )
+    analyze_parser.add_argument(
+        '--max-bytes',
+        type=int,
+        default=128 * 1024 * 1024,
+        help='文件总大小上限',
+    )
+    analyze_parser.add_argument(
+        '--project-root',
+        type=Path,
+        default=Path('.'),
+        help='分析器项目根目录',
+    )
     subparsers.add_parser(
         'rules',
         help='列出已注册分析规则包',
@@ -523,6 +562,33 @@ def _inventory(args: argparse.Namespace) -> int:
     return 0
 
 
+def _analyze(args: argparse.Namespace) -> int:
+    project_root = args.project_root.resolve()
+    target = descriptor_from_path(
+        args.path,
+        project_root=project_root,
+        target_id=args.target_id,
+        language=args.language,
+    )
+    inventory = build_inventory(
+        target,
+        project_root=project_root,
+        max_files=args.max_files,
+        max_bytes=args.max_bytes,
+    )
+    bundle = prepare_generic_report(inventory, project_root=project_root)
+    payload = {
+        'schema_version': 1,
+        'tool': 'analyze',
+        'tool_version': __version__,
+        'status': 'blocked' if inventory.truncated else 'ok',
+        'data': bundle.to_dict(project_root),
+        'diagnostics': list(inventory.diagnostics),
+    }
+    print(json.dumps(payload, ensure_ascii=False, indent=2))
+    return 0
+
+
 def _rules() -> int:
     print(
         json.dumps(
@@ -590,6 +656,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _run_report_build(args)
         if args.command == 'inventory':
             return _inventory(args)
+        if args.command == 'analyze':
+            return _analyze(args)
         if args.command == 'rules':
             return _rules()
     except (

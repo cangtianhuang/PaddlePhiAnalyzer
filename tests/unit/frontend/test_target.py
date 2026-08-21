@@ -33,6 +33,17 @@ def test_descriptor_from_path_rejects_outside_project(tmp_path):
         descriptor_from_path(outside, project_root=tmp_path)
 
 
+def test_descriptor_from_path_generates_safe_id_for_arbitrary_name(tmp_path):
+    source = tmp_path / '包含 空格.py'
+    source.write_text('', encoding='utf-8')
+
+    first = descriptor_from_path(source, project_root=tmp_path)
+    second = descriptor_from_path(source, project_root=tmp_path)
+
+    assert first.target_id == second.target_id
+    assert first.target_id.startswith('target-')
+
+
 def test_load_directory_descriptor_rejects_kernel_only_fields(tmp_path):
     target_path = tmp_path / 'target.json'
     target_path.write_text(

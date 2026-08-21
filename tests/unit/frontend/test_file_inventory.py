@@ -50,3 +50,27 @@ def test_inventory_rejects_invalid_budget(tmp_path):
 
     with pytest.raises(InventoryError, match='预算必须为正数'):
         build_inventory(descriptor, project_root=tmp_path, max_files=0)
+
+
+def test_inventory_ignores_workspace_outputs_and_honors_file_language(tmp_path):
+    source = tmp_path / 'source.custom'
+    source.write_text('print("ok")\n', encoding='utf-8')
+    workspace = tmp_path / '.workspace'
+    workspace.mkdir()
+    (workspace / 'generated.json').write_text('{}\n', encoding='utf-8')
+
+    directory_inventory = build_inventory(
+        descriptor_from_path(tmp_path, project_root=tmp_path),
+        project_root=tmp_path,
+    )
+    file_inventory = build_inventory(
+        descriptor_from_path(
+            source,
+            project_root=tmp_path,
+            language='python',
+        ),
+        project_root=tmp_path,
+    )
+
+    assert [entry.path for entry in directory_inventory.entries] == [source]
+    assert file_inventory.entries[0].language == 'python'

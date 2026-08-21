@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from dataclasses import dataclass
@@ -167,6 +168,10 @@ def descriptor_from_path(
     if not target_path.exists():
         raise TargetDescriptorError(f'目标路径不存在：{target_path}')
     identifier = target_id or target_path.name or 'project'
+    if target_id is None and _SAFE_ID.fullmatch(identifier) is None:
+        relative = target_path.relative_to(root).as_posix()
+        digest = hashlib.sha256(relative.encode('utf-8')).hexdigest()[:16]
+        identifier = f'target-{digest}'
     if _SAFE_ID.fullmatch(identifier) is None:
         raise TargetDescriptorError(f'target_id 不安全：{identifier}')
     return TargetDescriptor(

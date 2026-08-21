@@ -26,13 +26,22 @@ _LANGUAGES = {
     '.py': 'python',
     '.json': 'json',
     '.md': 'markdown',
+    '.proto': 'protobuf',
     '.rst': 'restructuredtext',
     '.sh': 'shell',
     '.toml': 'toml',
+    '.txt': 'text',
     '.yaml': 'yaml',
     '.yml': 'yaml',
 }
-_SKIP_DIRECTORIES = {'.git', '__pycache__', '.pytest_cache', '.ruff_cache'}
+_SKIP_DIRECTORIES = {
+    '.git',
+    '.mypy_cache',
+    '.pytest_cache',
+    '.ruff_cache',
+    '.workspace',
+    '__pycache__',
+}
 
 
 class InventoryError(ValueError):
@@ -110,7 +119,7 @@ def _files(target: TargetDescriptor) -> tuple[Path, ...]:
         return (target.path,)
     if not target.path.is_dir():
         raise InventoryError(f'目标路径不是文件或目录：{target.path}')
-    result = []
+    result: set[Path] = set()
     for root, directories, names in os.walk(target.path, followlinks=False):
         directories[:] = sorted(
             name for name in directories if name not in _SKIP_DIRECTORIES
@@ -118,7 +127,7 @@ def _files(target: TargetDescriptor) -> tuple[Path, ...]:
         for name in sorted(names):
             path = (Path(root) / name).resolve()
             if path.is_file():
-                result.append(path)
+                result.add(path)
     return tuple(sorted(result))
 
 
@@ -160,6 +169,14 @@ def build_inventory(
                 }
             )
             continue
+        if not path.is_relative_to(root):
+            diagnostics.append(
+                {
+                    'code': 'file-outside-project',
+                    'message': '符号链接目标位于项目目录外，已跳过',
+                }
+            )
+            continue
         if total_bytes + size > max_bytes:
             truncated = True
             diagnostics.append(
@@ -169,7 +186,11 @@ def build_inventory(
                 }
             )
             break
-        language = _language(path)
+        language = (
+            target.language
+            if target.kind != 'directory' and target.language != 'auto'
+            else _language(path)
+        )
         entries.append(
             InventoryEntry(
                 path=path,
