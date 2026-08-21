@@ -192,13 +192,14 @@ def compose_generic_analysis(
             '其他情况保留为 unknown。'
         ),
     }
-    gaps.append(
-        {
-            'gap_id': _stable_id('gap-', rule_gap),
-            'path': None,
-            **rule_gap,
-        }
-    )
+    if not proof['eligible']:
+        gaps.append(
+            {
+                'gap_id': _stable_id('gap-', rule_gap),
+                'path': None,
+                **rule_gap,
+            }
+        )
     return {
         'schema_version': GENERIC_ANALYSIS_SCHEMA_VERSION,
         'analysis_format': 'generic-analysis-v1',

@@ -291,6 +291,10 @@ def test_analyze_kernel_target_defaults_to_declared_entry(tmp_path):
     assert analysis['result'] == 'supported_static'
     assert analysis['supported_static_gate']['eligible'] is True
     assert analysis['generic_proof']['format'] == 'generic-static-proof-v1'
+    assert not any(
+        item['code'] == 'generic-rule-does-not-prove-safety'
+        for item in analysis['gaps']
+    )
 
 
 def test_analyze_command_persists_generic_unknown_report(tmp_path):
