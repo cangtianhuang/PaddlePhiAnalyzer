@@ -6,7 +6,7 @@ PaddlePhiAnalyzer 按能力域组织源码、契约和测试：
 |---|---|---|---|
 | 运行时 | `runtime` | `runtime` | 状态图、运行目录、证据、事件和完整性 |
 | 前端 | `frontend` | `frontend` | 目标描述、文件清单、注册发现、可注册语言前端、Paddle 工作区、profile、编译资料和 Clang AST |
-| 建模 | `modeling` | `modeling` | 输入、IR lowering、依赖选择和函数模型 |
+| 建模 | `modeling` | `modeling` | 输入、IR lowering、通用 Kernel 语义、依赖选择和函数模型 |
 | 分析 | `analysis` | `analysis` | 边界条件、路径求解和分类 |
 | 报告 | `reporting` | `reporting` | 机器报告、Markdown 报告和引用校验 |
 

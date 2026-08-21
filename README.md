@@ -109,7 +109,8 @@ plugins/paddle-phi-analyzer/scripts/phi-tool run-create \
 - 对任意项目文件/目录生成路径、语言、大小、哈希和预算诊断清单。
 - 对 Python、JSON、TOML、C/C++/CUDA 和文本类文件调用可注册语言前端，保存 AST、结构化或词法事实；对 normalized Clang AST 可进一步提取语义和 IR lowering 覆盖率。
 - 扫描任意目录中的 Paddle 注册宏，生成稳定的通用 Kernel 目标描述；未知 Kernel 不会复用 `LoadKernel` 专用规则。
-- 在 `.workspace/inspections/` 持久化通用清单、分析记录、JSON/Markdown 报告和哈希 manifest，并检测篡改或源文件变化。
+- 对任意 normalized Clang AST 入口生成通用 Kernel 语义模型，统一记录函数候选、参数角色、依赖候选、条件、shape 查询、内存操作和 launch 配置；无法解析的事实保留为 unknown/gap。
+- 在 `.workspace/inspections/` 持久化通用清单、分析记录、语义 artifact、JSON/Markdown 报告和哈希 manifest，并检测篡改或源文件变化。
 - 恢复调用参数关系，构建边界条件，检查路径并执行分类规则。
 - 通过规则包注册表声明适用目标、路径规则和分类器，`LoadKernel` 作为首个 Kernel 规则包。
 - 由同一分类资料生成 `report.json`、`report.md` 和哈希清单。
@@ -121,6 +122,7 @@ plugins/paddle-phi-analyzer/scripts/phi-tool run-create \
 - 不构建或链接 Paddle，不运行 NVCC 或 GPU Kernel。
 - 不初始化 CUDA，不修改 CUDA driver、`/usr/local/cuda` 或全局 CUDA 环境变量。
 - Clang 只读取源码并生成结构化信息，不生成目标文件。
+- AST artifact 必须绑定 project-root 内的源文件；携带生成时 source SHA256 的 artifact 与当前源码不一致时立即拒绝，缺失该 hash 时报告明确缺口。
 - 第三方子模块仅在当前目标确实需要时按需获取。
 
 ## 开发验证

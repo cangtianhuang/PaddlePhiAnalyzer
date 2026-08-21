@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import hashlib
 import json
 import os
 import subprocess
@@ -216,6 +217,77 @@ def test_semantic_command_consumes_normalized_ast_artifact(tmp_path):
         for item in analysis['semantic']['gaps']
     )
     assert 'semantic' in manifest['files']
+
+
+def test_analyze_kernel_target_defaults_to_declared_entry(tmp_path):
+    source = tmp_path / 'fixture.cu'
+    source.write_text('void Kernel() {}\n', encoding='utf-8')
+    target = tmp_path / 'target.json'
+    target.write_text(
+        json.dumps(
+            {
+                'schema_version': 1,
+                'target_id': 'kernel-fixture',
+                'kind': 'kernel',
+                'path': 'fixture.cu',
+                'language': 'cuda',
+                'kernel_name': 'fixture',
+                'entry': 'Kernel',
+                'backend': 'GPU',
+                'layout': 'ALL_LAYOUT',
+                'dtype': 'float',
+                'paddle_commit': None,
+                'rule_set': 'generic-kernel-v1',
+            }
+        ),
+        encoding='utf-8',
+    )
+    ast = tmp_path / 'ast.json'
+    ast.write_text(
+        json.dumps(
+            {
+                'source': str(source),
+                'source_sha256': hashlib.sha256(
+                    source.read_bytes()
+                ).hexdigest(),
+                'command': ['clang++', '-ast-dump=json'],
+                'root': {
+                    'kind': 'TranslationUnitDecl',
+                    'children': [
+                        {
+                            'kind': 'FunctionDecl',
+                            'name': 'Kernel',
+                            'type_name': 'void ()',
+                            'children': [
+                                {'kind': 'CompoundStmt', 'children': []}
+                            ],
+                        }
+                    ],
+                },
+            }
+        ),
+        encoding='utf-8',
+    )
+
+    result = run_cli(
+        'analyze',
+        '--project-root',
+        str(tmp_path),
+        '--target',
+        str(target),
+        '--ast',
+        str(ast),
+    )
+
+    assert result.returncode == 0, result.stderr
+    payload = json.loads(result.stdout)
+    inspection = tmp_path / payload['data']['directory']
+    analysis = json.loads(
+        (inspection / 'analysis.json').read_text(encoding='utf-8')
+    )
+    assert analysis['target']['kind'] == 'kernel'
+    assert analysis['semantic']['entry'] == 'Kernel'
+    assert analysis['semantic']['target_kind'] == 'kernel'
 
 
 def test_analyze_command_persists_generic_unknown_report(tmp_path):
