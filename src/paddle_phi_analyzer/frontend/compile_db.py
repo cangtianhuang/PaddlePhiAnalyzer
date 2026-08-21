@@ -377,3 +377,150 @@ def normalize_nvcc_command(
         profile_id=profile.profile_id,
         profile_fingerprint=profile.fingerprint,
     )
+
+
+def _compiler_index(arguments: tuple[str, ...]) -> int | None:
+    compiler_names = {
+        'c++',
+        'cc',
+        'clang',
+        'clang++',
+        'gcc',
+        'g++',
+    }
+    return next(
+        (
+            index
+            for index, argument in enumerate(arguments)
+            if Path(argument).name in compiler_names
+        ),
+        None,
+    )
+
+
+def _is_source_argument(argument: str, *, command: CompileCommand) -> bool:
+    path = Path(argument)
+    if not path.is_absolute():
+        path = command.directory / path
+    return path.resolve() == command.source.resolve()
+
+
+def normalize_clang_command(
+    command: CompileCommand,
+    *,
+    profile: HeaderProfile,
+) -> NormalizedCommand:
+    """Normalize a C/C++ compile command into a Clang AST-only command."""
+    compiler_index = _compiler_index(command.arguments)
+    if compiler_index is None:
+        raise ValueError('编译命令中未找到 C/C++ 编译器')
+    language = None
+    for index, argument in enumerate(command.arguments):
+        if argument == '-x' and index + 1 < len(command.arguments):
+            language = command.arguments[index + 1]
+    is_cuda = command.source.suffix.lower() == '.cu' or language in {
+        'cu',
+        'cuda',
+    }
+    normalized = [str(profile.clang)]
+    if is_cuda:
+        normalized.extend(
+            (
+                '-x',
+                'cuda',
+                '--cuda-host-only',
+                f'--cuda-path={profile.cuda_root}',
+                '-nocudalib',
+            )
+        )
+        for include_dir in profile.include_dirs:
+            normalized.extend(('-isystem', str(include_dir)))
+    normalized.extend(
+        (
+            '-fsyntax-only',
+            '-Xclang',
+            '-ast-dump=json',
+            '-Xclang',
+            '-detailed-preprocessing-record',
+        )
+    )
+    diagnostics: list[CommandDiagnostic] = []
+    paired_preserved = {'-I', '-isystem', '-iquote', '-include', '-D', '-U'}
+    paired_dropped = {'-o', '-MT', '-MF', '-MQ'}
+    single_dropped = {
+        '-c',
+        '-S',
+        '-E',
+        '-MD',
+        '-MMD',
+        '-MP',
+        '-MM',
+        '-M',
+        '-w',
+    }
+    index = compiler_index + 1
+    while index < len(command.arguments):
+        argument = command.arguments[index]
+        if argument in paired_preserved:
+            if index + 1 >= len(command.arguments):
+                diagnostics.append(
+                    CommandDiagnostic(argument, '参数缺少对应值')
+                )
+                break
+            normalized.extend((argument, command.arguments[index + 1]))
+            index += 2
+            continue
+        if argument in paired_dropped:
+            if index + 1 >= len(command.arguments):
+                diagnostics.append(
+                    CommandDiagnostic(argument, '参数缺少对应值')
+                )
+                break
+            index += 2
+            continue
+        if argument == '-x':
+            if index + 1 >= len(command.arguments):
+                diagnostics.append(
+                    CommandDiagnostic(argument, '参数缺少对应值')
+                )
+                break
+            index += 2
+            continue
+        if argument in single_dropped or argument.startswith(('-O', '-W')):
+            index += 1
+            continue
+        if _is_source_argument(argument, command=command):
+            index += 1
+            continue
+        if argument == '-pthread' or argument.startswith(
+            ('-I', '-D', '-U', '-std=', '--std=', '-m', '-f')
+        ):
+            normalized.append(argument.replace('--std=', '-std=', 1))
+            index += 1
+            continue
+        diagnostics.append(
+            CommandDiagnostic(
+                argument,
+                'C/C++ 参数无法映射到 Clang 纯语法命令',
+            )
+        )
+        index += 1
+    normalized.append(str(command.source.resolve()))
+    return NormalizedCommand(
+        directory=command.directory.resolve(),
+        source=command.source.resolve(),
+        arguments=tuple(normalized),
+        diagnostics=tuple(diagnostics),
+        profile_id=profile.profile_id,
+        profile_fingerprint=profile.fingerprint,
+    )
+
+
+def normalize_compile_command(
+    command: CompileCommand,
+    *,
+    profile: HeaderProfile,
+) -> NormalizedCommand:
+    if any(Path(argument).name == 'nvcc' for argument in command.arguments):
+        return normalize_nvcc_command(command, profile=profile)
+    return normalize_clang_command(command, profile=profile)

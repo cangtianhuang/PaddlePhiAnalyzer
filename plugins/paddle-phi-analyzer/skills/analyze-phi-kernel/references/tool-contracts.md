@@ -39,6 +39,9 @@ plugins/paddle-phi-analyzer/scripts/phi-tool rules
 plugins/paddle-phi-analyzer/scripts/phi-tool frontends
 plugins/paddle-phi-analyzer/scripts/phi-tool semantic \
   --project-root . --ast <normalized-ast.json> --entry <function>
+plugins/paddle-phi-analyzer/scripts/phi-tool ast-build \
+  --project-root . --source <file.cu> \
+  --compile-database <build/compile_commands.json> --entry <function>
 ```
 
 `inventory` 返回路径、语言、大小、SHA256、行数和预算诊断。`kernel-discover` 扫描
@@ -52,6 +55,14 @@ plugins/paddle-phi-analyzer/scripts/phi-tool semantic \
 Tensor 查询、内存操作、CUDA launch 和 IR lowering 覆盖率；它不重新编译源码，也不
 改变分类结果。缺少入口、Opaque 或 unaccounted 节点会保留为 gap。
 
+`ast-build` 只接受项目内 C/C++/CUDA 源码和 compile database，或者
+`normalized-command-v1` JSON。它将命令归一化为 workspace Clang 的
+`-fsyntax-only`/JSON AST 调用，拒绝代码生成、链接、未处理参数和项目外 include。产物
+保存在 `.workspace/ast-artifacts/<artifact-id>/`，包含 `ast.json`、
+`normalized-command.json`、诊断和 `generic-ast-manifest-v1`。manifest 绑定源码 SHA256、
+Git commit、命令输入文件 SHA256、profile fingerprint、Clang 版本、AST 内容哈希和执行
+命令哈希；恢复时任一输入或产物变化都会失败。
+
 提供 `--entry` 时，`data` 还包含 `kernel_model`，格式为
 `generic-kernel-semantic-model-v1`。该模型只汇总已 lowering 的 IR 事实：入口参数角色、
 依赖调用、条件、内存操作和 launch 配置。未解析调用和无法结构化的节点进入模型及外层
@@ -59,6 +70,8 @@ Tensor 查询、内存操作、CUDA launch 和 IR lowering 覆盖率；它不重
 `SUPPORTED_STATIC`。对应契约为：
 
 - `schemas/phi-boundary/analysis/generic-kernel-semantic-model-v1.schema.json`
+- `schemas/phi-boundary/frontend/normalized-command-v1.schema.json`
+- `schemas/phi-boundary/frontend/generic-ast-manifest-v1.schema.json`
 
 依赖记录包含稳定 `candidate_id`，`inputs`/`observations` 记录 shape、bytes、offset 和
 dtype 的 `observed`/`unknown` 状态，后续依赖阶段只能沿这些候选继续读取，不能把 unknown

@@ -58,6 +58,23 @@ plugins/paddle-phi-analyzer/scripts/phi-tool semantic \
 CUDA launch 及 Opaque/unaccounted 节点。它只生成事实，不执行分类；lowering 不完整时
 返回 `status=blocked` 并保留缺口。
 
+生成 normalized AST artifact：
+
+```bash
+plugins/paddle-phi-analyzer/scripts/phi-tool ast-build \
+  --project-root . \
+  --source <project-file.cu> \
+  --compile-database <build/compile_commands.json> \
+  --entry <optional-function>
+```
+
+也可以传入 `normalized-command-v1` JSON 的 `--normalized-command`。命令只允许
+workspace Clang 的 `-fsyntax-only` 和 JSON AST dump，不执行编译、链接或 NVCC。产物位于
+`.workspace/ast-artifacts/<artifact-id>/`，包含 AST、归一化命令、诊断和
+`generic-ast-manifest-v1`；manifest 同时绑定 source SHA256、源码 Git commit、输入命令
+文件 SHA256、profile fingerprint、Clang 版本、AST 内容哈希和执行命令哈希。任何源文件、
+输入命令、profile、AST 或诊断变化都会使恢复校验失败。
+
 指定 `--entry` 时，结果还包含 `generic-kernel-semantic-model-v1`，统一记录入口参数角色、
 依赖调用、条件表达式、内存操作和 CUDA launch 配置。无法解析的调用、opaque 节点和未
 归属节点保留在 `gaps`，未知值不会被猜测，也不会改变通用报告的 `unknown` 结果。对显式

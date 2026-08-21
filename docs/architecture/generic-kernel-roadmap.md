@@ -5,6 +5,8 @@
 frontend、IR、依赖闭包、边界契约、路径求解和 proof gate。旧的特定 Kernel 规则会在
 迁移完成后删除。
 
+当前阶段状态：阶段 0 已完成（`bf0fb8e`）；阶段 1 的 AST artifact 和命令归一化入口正在实现。
+
 ## 目标与非目标
 
 目标是对任意项目内 C/C++/CUDA Kernel 建立可复现、可审计、可恢复的语义模型，并在证据
@@ -76,4 +78,3 @@ frontend、IR、依赖闭包、边界契约、路径求解和 proof gate。旧�
 - 所有工具和依赖继续使用 `.workspace` 环境。
 - 不修改 `.workspace/paddle`，不编译或链接 Paddle，不运行 NVCC/GPU。
 - 正式报告只能由工具从同源 artifact 生成，不能手写或跳过状态机。
-

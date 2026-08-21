@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://paddlepaddle.org/schemas/phi-boundary/normalized-command-v1.schema.json",
+  "title": "PaddlePhiAnalyzer normalized command v1",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "directory",
+    "source",
+    "arguments",
+    "profile_id",
+    "profile_fingerprint"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "directory": {"$ref": "#/$defs/path"},
+    "source": {"$ref": "#/$defs/path"},
+    "arguments": {
+      "type": "array",
+      "minItems": 2,
+      "items": {"type": "string", "minLength": 1}
+    },
+    "profile_id": {"type": "string", "minLength": 1},
+    "profile_fingerprint": {"$ref": "#/$defs/sha256"}
+  },
+  "$defs": {
+    "path": {"type": "string", "minLength": 1},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  },
+  "additionalProperties": false
+}

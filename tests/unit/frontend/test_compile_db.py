@@ -21,6 +21,7 @@ from paddle_phi_analyzer.frontend import compile_db
 from paddle_phi_analyzer.frontend.compile_db import (
     CompileCommand,
     load_compilation_database,
+    normalize_compile_command,
     normalize_nvcc_command,
     remap_compile_command,
 )
@@ -184,6 +185,43 @@ def test_unknown_nvcc_flag_produces_diagnostic(tmp_path):
     assert len(normalized.diagnostics) == 1
     assert normalized.diagnostics[0].argument == '--mystery-nvcc-flag'
     assert '无法映射' in normalized.diagnostics[0].reason
+
+
+def test_normalize_cxx_command_is_clang_ast_only(tmp_path):
+    source = tmp_path / 'kernel.cc'
+    command = CompileCommand(
+        directory=tmp_path,
+        source=source,
+        arguments=(
+            '/usr/bin/ccache',
+            '/usr/bin/g++',
+            '-I',
+            str(tmp_path),
+            '-DVALUE=1',
+            '-std=c++20',
+            '-O2',
+            '-Wall',
+            '-c',
+            str(source),
+            '-o',
+            'kernel.o',
+        ),
+    )
+
+    normalized = normalize_compile_command(
+        command, profile=header_profile(tmp_path)
+    )
+
+    assert normalized.arguments[0] == '/opt/llvm/bin/clang++'
+    assert '-fsyntax-only' in normalized.arguments
+    assert '-ast-dump=json' in normalized.arguments
+    assert '-DVALUE=1' in normalized.arguments
+    assert '-std=c++20' in normalized.arguments
+    assert '-c' not in normalized.arguments
+    assert '-o' not in normalized.arguments
+    assert '-O2' not in normalized.arguments
+    assert normalized.arguments[-1] == str(source.resolve())
+    assert normalized.diagnostics == ()
 
 
 def test_load_compilation_database_reads_ninja_metadata(tmp_path, monkeypatch):

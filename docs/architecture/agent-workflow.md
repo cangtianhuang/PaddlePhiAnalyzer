@@ -262,6 +262,7 @@ CREATED
 | `run-path-check` | `run_id`、条件集合 | 通用入口路径和未完成原因 | `generic-kernel-v1`；求解结果不等于安全结论 |
 | `run-classify` | `run_id`、路径资料 | 主要结果、逐路径结果、缺口分类 | `generic-classification-v1`；证明门未闭合时保持 `UNKNOWN` |
 | `run-report-build` | `run_id` | JSON、Markdown、校验结果 | 已实现 |
+| `ast-build` | source、compile database 或 normalized command | 可恢复 normalized Clang AST artifact 和完整 manifest | 通用 C/C++/CUDA；仅语法 AST，不生成目标文件 |
 
 ## 8. 工具输出约定
 

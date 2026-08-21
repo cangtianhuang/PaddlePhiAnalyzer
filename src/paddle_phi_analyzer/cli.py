@@ -21,9 +21,11 @@ from pathlib import Path
 
 from . import __version__
 from .analysis.rules import rule_pack_metadata
+from .frontend.ast_artifact import prepare_ast_artifact
 from .frontend.file_inventory import build_inventory
 from .frontend.kernel_discovery import discover_kernels
 from .frontend.language_analysis import frontend_metadata
+from .frontend.profile import load_locked_header_profile
 from .frontend.semantic_analysis import load_ast_artifact
 from .frontend.target import descriptor_from_path, load_target_descriptor
 from .frontend.workspace import WorkspaceConfigError
@@ -448,6 +450,38 @@ def build_parser() -> argparse.ArgumentParser:
         default=Path('.'),
         help='分析器项目根目录',
     )
+    ast_build_parser = subparsers.add_parser(
+        'ast-build',
+        help='为任意 C/C++/CUDA 文件生成通用 AST artifact',
+        description='使用 workspace Clang 生成纯语法 AST，并绑定源码、命令、profile 和 revision',
+    )
+    ast_build_parser.add_argument(
+        '--source', required=True, type=Path, help='project-root 内的源码文件'
+    )
+    command_group = ast_build_parser.add_mutually_exclusive_group(required=True)
+    command_group.add_argument(
+        '--compile-database',
+        type=Path,
+        help='compile_commands.json 或其所在目录',
+    )
+    command_group.add_argument(
+        '--normalized-command',
+        type=Path,
+        help='normalized-command-v1 JSON',
+    )
+    ast_build_parser.add_argument('--entry', help='可选入口函数名')
+    ast_build_parser.add_argument(
+        '--profile-lock',
+        type=Path,
+        default=Path('configs/header-profile.lock.json'),
+        help='固定 workspace header profile lock',
+    )
+    ast_build_parser.add_argument(
+        '--project-root',
+        type=Path,
+        default=Path('.'),
+        help='分析器项目根目录',
+    )
     return parser
 
 
@@ -820,6 +854,37 @@ def _semantic(args: argparse.Namespace) -> int:
     return 0
 
 
+def _ast_build(args: argparse.Namespace) -> int:
+    project_root = args.project_root.resolve()
+    profile_lock = args.profile_lock
+    if not profile_lock.is_absolute():
+        profile_lock = project_root / profile_lock
+    profile = load_locked_header_profile(profile_lock)
+    bundle = prepare_ast_artifact(
+        project_root=project_root,
+        source=args.source,
+        profile=profile,
+        entry=args.entry,
+        compile_database=args.compile_database,
+        normalized_command=args.normalized_command,
+    )
+    print(
+        json.dumps(
+            {
+                'schema_version': 1,
+                'tool': 'ast-build',
+                'tool_version': __version__,
+                'status': 'ok',
+                'data': bundle.to_dict(project_root),
+                'diagnostics': [],
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -879,6 +944,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _frontends()
         if args.command == 'semantic':
             return _semantic(args)
+        if args.command == 'ast-build':
+            return _ast_build(args)
     except (
         ValueError,
         RunStateError,
