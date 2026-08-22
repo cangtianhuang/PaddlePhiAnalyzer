@@ -134,6 +134,59 @@ def _status(value: object, *, observed_values: set[str]) -> str:
     return 'unknown'
 
 
+def _constant_bool(expression: object) -> bool | None:
+    if not isinstance(expression, dict):
+        return None
+    kind = expression.get('kind')
+    if kind == 'integer' and isinstance(expression.get('value'), int):
+        return expression['value'] != 0
+    if kind == 'cast':
+        return _constant_bool(expression.get('value'))
+    if kind == 'unary':
+        value = _constant_bool(expression.get('value'))
+        if value is None:
+            return None
+        if expression.get('operator') in {'!', 'not'}:
+            return not value
+        return value
+    if kind != 'binary':
+        return None
+    left = expression.get('left')
+    right = expression.get('right')
+    if (
+        isinstance(left, dict)
+        and isinstance(right, dict)
+        and left.get('kind') == 'integer'
+        and right.get('kind') == 'integer'
+        and isinstance(left.get('value'), int)
+        and isinstance(right.get('value'), int)
+    ):
+        left_value = left['value']
+        right_value = right['value']
+        operator = expression.get('operator')
+        if operator == '==':
+            return left_value == right_value
+        if operator == '!=':
+            return left_value != right_value
+        if operator == '<':
+            return left_value < right_value
+        if operator == '<=':
+            return left_value <= right_value
+        if operator == '>':
+            return left_value > right_value
+        if operator == '>=':
+            return left_value >= right_value
+    left_bool = _constant_bool(left)
+    right_bool = _constant_bool(right)
+    if left_bool is None or right_bool is None:
+        return None
+    if expression.get('operator') == '&&':
+        return left_bool and right_bool
+    if expression.get('operator') == '||':
+        return left_bool or right_bool
+    return None
+
+
 def _extract_contracts(
     semantic: dict[str, Any], *, semantic_path: Path
 ) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
@@ -272,6 +325,16 @@ def _extract_contracts(
             if not isinstance(value, dict):
                 add_gap(f'{field}-invalid', f'{field} 条目无效。', value)
                 continue
+            constant_value = (
+                _constant_bool(value.get('expression'))
+                if field == 'conditions'
+                else None
+            )
+            condition_status = (
+                'observed' if constant_value is not None else 'unknown'
+            )
+            if field == 'conditions' and condition_status == 'observed':
+                value = {**value, 'constant_value': constant_value}
             contracts.append(
                 _contract(
                     kind=kind,
@@ -281,20 +344,34 @@ def _extract_contracts(
                         or value.get('condition_id')
                         or kind
                     ),
-                    status='observed'
-                    if field == 'dependencies' and value.get('resolved') is True
-                    else 'unknown',
+                    status=(
+                        'observed'
+                        if field == 'dependencies'
+                        and value.get('resolved') is True
+                        else condition_status
+                        if field == 'conditions'
+                        else 'unknown'
+                    ),
                     observation=value,
                     location=value.get('location'),
                     reason=(
                         None
-                        if field == 'dependencies'
-                        and value.get('resolved') is True
+                        if (
+                            field == 'dependencies'
+                            and value.get('resolved') is True
+                        )
+                        or (
+                            field == 'conditions'
+                            and condition_status == 'observed'
+                        )
                         else reason
                     ),
                 )
             )
-            if not (field == 'dependencies' and value.get('resolved') is True):
+            if not (
+                (field == 'dependencies' and value.get('resolved') is True)
+                or (field == 'conditions' and condition_status == 'observed')
+            ):
                 add_gap(f'{kind}-contract-unknown', reason, value)
 
     facts = semantic.get('facts')

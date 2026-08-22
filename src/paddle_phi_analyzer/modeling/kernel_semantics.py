@@ -429,6 +429,7 @@ def build_kernel_semantic_model(
                 item.get('column') or 0,
             )
         )
+        record['location'] = locations[0] if locations else None
         record['candidate_id'] = _stable_id(
             'dep-',
             {'target': target, 'locations': locations},

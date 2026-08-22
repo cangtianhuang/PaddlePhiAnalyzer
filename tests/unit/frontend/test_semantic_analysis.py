@@ -83,6 +83,7 @@ def test_semantic_frontend_extracts_kernel_facts_and_lowering_coverage(
         item for item in model['dependencies'] if item['target'] == 'launch'
     )
     assert launch_dependency['candidate_id'].startswith('dep-')
+    assert launch_dependency['location']['path'] == 'fixture.cu'
     assert model['inputs'][0]['shape']['status'] == 'observed'
     assert model['observations']['dtype']['status'] == 'unknown'
     assert model['summary']['function_candidate_count'] == 1

@@ -155,7 +155,10 @@ def _has_location(value: object) -> bool:
         isinstance(location, dict)
         and isinstance(location.get('path'), str)
         and isinstance(location.get('line'), int)
-        and isinstance(location.get('column'), int)
+        and (
+            location.get('column') is None
+            or isinstance(location.get('column'), int)
+        )
     )
 
 
@@ -175,6 +178,59 @@ def _condition_expression(condition: dict[str, Any]) -> str:
     )
 
 
+def _constant_bool(expression: object) -> bool | None:
+    if not isinstance(expression, dict):
+        return None
+    kind = expression.get('kind')
+    if kind == 'integer' and isinstance(expression.get('value'), int):
+        return expression['value'] != 0
+    if kind == 'cast':
+        return _constant_bool(expression.get('value'))
+    if kind == 'unary':
+        value = _constant_bool(expression.get('value'))
+        if value is None:
+            return None
+        return (
+            not value if expression.get('operator') in {'!', 'not'} else value
+        )
+    if kind != 'binary':
+        return None
+    left = expression.get('left')
+    right = expression.get('right')
+    if (
+        isinstance(left, dict)
+        and isinstance(right, dict)
+        and left.get('kind') == 'integer'
+        and right.get('kind') == 'integer'
+        and isinstance(left.get('value'), int)
+        and isinstance(right.get('value'), int)
+    ):
+        left_value = left['value']
+        right_value = right['value']
+        operator = expression.get('operator')
+        if operator == '==':
+            return left_value == right_value
+        if operator == '!=':
+            return left_value != right_value
+        if operator == '<':
+            return left_value < right_value
+        if operator == '<=':
+            return left_value <= right_value
+        if operator == '>':
+            return left_value > right_value
+        if operator == '>=':
+            return left_value >= right_value
+    left_bool = _constant_bool(left)
+    right_bool = _constant_bool(right)
+    if left_bool is None or right_bool is None:
+        return None
+    if expression.get('operator') == '&&':
+        return left_bool and right_bool
+    if expression.get('operator') == '||':
+        return left_bool or right_bool
+    return None
+
+
 def _z3_expression(
     expression: object, variables: dict[str, object]
 ) -> object | None:
@@ -186,6 +242,8 @@ def _z3_expression(
         return IntVal(expression['value'])
     if kind == 'variable' and isinstance(expression.get('name'), str):
         return variables.setdefault(expression['name'], Int(expression['name']))
+    if kind == 'cast':
+        return _z3_expression(expression.get('value'), variables)
     if kind == 'unary':
         value = _z3_expression(expression.get('value'), variables)
         if value is None:
@@ -361,12 +419,9 @@ def _build_paths(
         gaps.append({'gap_id': _stable('gap-', item), **item})
 
     decisions: list[dict[str, object]] = []
-    loop_found = False
     for index, condition in enumerate(conditions, start=1):
         condition_id = _condition_name(condition, index)
         kind = condition.get('kind')
-        if kind in {'for', 'while', 'do', 'range'}:
-            loop_found = True
         expression = _condition_expression(condition)
         decision = {
             'condition_id': condition_id,
@@ -398,7 +453,12 @@ def _build_paths(
                 'condition_id': condition_id,
             }
             gaps.append({'gap_id': _stable('gap-', gap), **gap})
-    if loop_found:
+    unresolved_loop = any(
+        condition.get('kind') in {'for', 'while', 'do', 'range'}
+        and _constant_bool(condition.get('expression')) is not False
+        for condition in conditions
+    )
+    if unresolved_loop:
         gap = {
             'code': 'loop-bound-unproven',
             'message': '循环存在，但有限迭代上界和摘要尚未证明。',
