@@ -92,7 +92,9 @@ def _write_json(path: Path, payload: object) -> None:
     )
 
 
-def _ast_summary(root: dict[str, Any], entry: str) -> tuple[int, object]:
+def _ast_summary(
+    root: dict[str, Any], entry: str, expected_type: str | None = None
+) -> tuple[int, object]:
     count = 0
     entry_type: object = None
     short_name = entry.rsplit('::', 1)[-1]
@@ -101,11 +103,18 @@ def _ast_summary(root: dict[str, Any], entry: str) -> tuple[int, object]:
         node = stack.pop()
         count += 1
         if (
-            entry_type is None
-            and node.get('kind') == 'FunctionDecl'
+            node.get('kind')
+            in {
+                'FunctionDecl',
+                'CXXMethodDecl',
+                'CXXConstructorDecl',
+                'CXXConversionDecl',
+            }
             and node.get('name') == short_name
         ):
-            entry_type = node.get('type_name')
+            node_type = node.get('type_name')
+            if expected_type is None or node_type == expected_type:
+                entry_type = node_type
         children = node.get('children')
         if not isinstance(children, list) or not all(
             isinstance(child, dict) for child in children
@@ -423,7 +432,7 @@ def load_source_bundle(
     if not isinstance(nodes, int) or nodes < 1:
         raise SourceBundleError('AST 节点数无效')
     actual_nodes, actual_entry_type = _ast_summary(
-        ast_payload['root'], target.entry
+        ast_payload['root'], target.entry, target.entry_type
     )
     if nodes != actual_nodes or ast_data.get('entry_type') != actual_entry_type:
         raise SourceBundleError('AST 摘要与文件内容不一致')

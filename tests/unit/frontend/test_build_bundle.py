@@ -379,3 +379,93 @@ def test_source_bundle_rejects_modified_ast(tmp_path, monkeypatch):
             profile=profile,
             build_bundle=build_bundle,
         )
+
+
+def test_source_bundle_matches_entry_type_across_overloads(
+    tmp_path, monkeypatch
+):
+    paddle_root, run_directory, target, profile, build_bundle = _prepare(
+        tmp_path
+    )
+    target = replace(target, entry_type='void (float)')
+
+    class FakeFrontend:
+        clang_version = 'Ubuntu clang version 20.1.2'
+        environment = {}
+
+        def __init__(self, *, clang, cache_dir):
+            pass
+
+        def parse(self, command, *, filter_name, recipe):
+            arguments = (
+                *command.arguments[:-1],
+                '-Xclang',
+                '-ast-dump-filter',
+                '-Xclang',
+                filter_name,
+                command.arguments[-1],
+            )
+
+            def function(type_name):
+                return AstNode(
+                    kind='FunctionDecl',
+                    node_id=None,
+                    name='LoadKernel',
+                    type_name=type_name,
+                    value=None,
+                    opcode=None,
+                    cast_kind=None,
+                    value_category=None,
+                    referenced_name=None,
+                    referenced_kind=None,
+                    has_else=False,
+                    location=None,
+                    children=(),
+                )
+
+            return AstUnit(
+                root=AstNode(
+                    kind='TranslationUnitDecl',
+                    node_id=None,
+                    name=None,
+                    type_name=None,
+                    value=None,
+                    opcode=None,
+                    cast_kind=None,
+                    value_category=None,
+                    referenced_name=None,
+                    referenced_kind=None,
+                    has_else=False,
+                    location=None,
+                    children=(function('void (int)'), function('void (float)')),
+                ),
+                source=command.source,
+                command=arguments,
+                from_cache=False,
+            )
+
+    monkeypatch.setattr(
+        'paddle_phi_analyzer.frontend.source_bundle.ClangAstFrontend',
+        FakeFrontend,
+    )
+    bundle = prepare_source_bundle(
+        project_root=tmp_path,
+        run_directory=run_directory,
+        paddle_root=paddle_root,
+        target=target,
+        paddle_commit=COMMIT,
+        profile=profile,
+        build_bundle=build_bundle,
+    )
+
+    loaded = load_source_bundle(
+        project_root=tmp_path,
+        directory=run_directory / 'source',
+        paddle_root=paddle_root,
+        target=target,
+        paddle_commit=COMMIT,
+        profile=profile,
+        build_bundle=build_bundle,
+    )
+    assert bundle.entry_type == 'void (float)'
+    assert loaded.entry_type == 'void (float)'
