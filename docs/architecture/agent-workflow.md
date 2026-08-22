@@ -83,7 +83,8 @@ policy scope root 下，并带有来源 artifact/event、理由和正整数预�
 - `acceptance_claims`：可能闭合的证明义务。
 
 调用入口为 `capability-invoke --capability-id <id> --input <input.json>`。runtime 在执行前
-验证 descriptor 和输入 lineage，在执行后验证 artifact 的内容、来源和 scope。
+验证 descriptor 的 policy effects，在执行后验证结果状态、声明的 artifact kind、artifact
+内容 hash 和 lineage；不符合 capability 契约的 handler 结果会被结构化拒绝。
 
 ## 5. 失败和恢复
 

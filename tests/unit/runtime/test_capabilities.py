@@ -85,6 +85,84 @@ def test_registry_exposes_frontend_adapters_and_unknown_is_blocked():
     assert result.diagnostics[0]['code'] == 'session-context-required'
 
 
+def test_registry_enforces_session_effect_policy_before_handler(tmp_path):
+    source_lock, target, profile = _session_root(tmp_path)
+    store = SessionStore(tmp_path)
+    session = store.create(source_lock, target, profile)
+    registry = CapabilityRegistry(register_defaults=False)
+    called = []
+
+    def forbidden_handler(_: CapabilityContext) -> CapabilityResult:
+        called.append(True)
+        return CapabilityResult(capability_id='probe.compile', status='ok')
+
+    registry.register(
+        CapabilityDescriptor(
+            capability_id='probe.compile',
+            version='1',
+            description='fixture capability with forbidden compile effect',
+            effects=('compile',),
+        ),
+        forbidden_handler,
+    )
+    result = registry.invoke(
+        'probe.compile',
+        context=CapabilityContext(
+            project_root=tmp_path,
+            session=session,
+            artifacts=store.artifacts,
+            input_payload={},
+        ),
+    )
+    assert result.status == 'blocked'
+    assert result.diagnostics[0]['code'] == 'policy-effect-forbidden'
+    assert called == []
+
+
+def test_registry_rejects_undeclared_output_artifact_kind(tmp_path):
+    source_lock, target, profile = _session_root(tmp_path)
+    store = SessionStore(tmp_path)
+    session = store.create(source_lock, target, profile)
+    registry = CapabilityRegistry(register_defaults=False)
+
+    def handler(context: CapabilityContext) -> CapabilityResult:
+        ref = context.artifacts.put_json(
+            'unexpected',
+            'unexpected-v1',
+            {'value': True},
+            tool_id='probe.output',
+            tool_version='1',
+            environment_fingerprint=context.session.identity.environment_id,
+        )
+        return CapabilityResult(
+            capability_id='probe.output',
+            status='ok',
+            artifacts=(ref,),
+        )
+
+    registry.register(
+        CapabilityDescriptor(
+            capability_id='probe.output',
+            version='1',
+            description='fixture capability with an undeclared output',
+            produces=('declared',),
+        ),
+        handler,
+    )
+    result = registry.invoke(
+        'probe.output',
+        context=CapabilityContext(
+            project_root=tmp_path,
+            session=session,
+            artifacts=store.artifacts,
+            input_payload={},
+        ),
+    )
+    assert result.status == 'recoverable'
+    assert result.retryable is False
+    assert result.diagnostics[0]['code'] == 'capability-contract-invalid'
+
+
 def test_inventory_capability_writes_artifact_and_session_graph(tmp_path):
     source_lock, target, profile = _session_root(tmp_path)
     store = SessionStore(tmp_path)

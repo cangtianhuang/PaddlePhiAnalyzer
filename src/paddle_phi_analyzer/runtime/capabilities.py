@@ -10,7 +10,12 @@ from .capability_api import (
     CapabilityHandler,
     CapabilityInputError,
 )
-from .contracts import CapabilityResult, required_string, validate_id
+from .contracts import (
+    ArtifactRef,
+    CapabilityResult,
+    required_string,
+    validate_id,
+)
 
 
 @dataclass(frozen=True)
@@ -50,6 +55,17 @@ class _RegisteredCapability:
 
 class CapabilityRegistry:
     """Registry implementation with explicit handlers and no fixed recipe."""
+
+    _RESULT_STATUSES = frozenset(
+        {
+            'ok',
+            'incomplete',
+            'blocked',
+            'recoverable',
+            'invalidated',
+            'integrity_error',
+        }
+    )
 
     def __init__(self, *, register_defaults: bool = True) -> None:
         self._capabilities: dict[str, _RegisteredCapability] = {}
@@ -130,6 +146,26 @@ class CapabilityRegistry:
             input_payload=dict(payload),
         )
         registered = self._capabilities[capability_id]
+        forbidden_effects = tuple(
+            sorted(
+                set(registered.descriptor.effects)
+                & set(context.session.policy.forbidden_effects)
+            )
+        )
+        if forbidden_effects:
+            return CapabilityResult(
+                capability_id=capability_id,
+                status='blocked',
+                diagnostics=(
+                    {
+                        'code': 'policy-effect-forbidden',
+                        'message': (
+                            'capability effects are forbidden by session policy: '
+                            + ', '.join(forbidden_effects)
+                        ),
+                    },
+                ),
+            )
         try:
             result = registered.handler(invocation)
         except CapabilityInputError as error:
@@ -188,6 +224,98 @@ class CapabilityRegistry:
                     {
                         'code': 'capability-id-mismatch',
                         'message': result.capability_id,
+                    },
+                ),
+            )
+        if result.status not in self._RESULT_STATUSES:
+            return CapabilityResult(
+                capability_id=capability_id,
+                status='recoverable',
+                retryable=False,
+                diagnostics=(
+                    {
+                        'code': 'capability-contract-invalid',
+                        'message': f'unsupported result status: {result.status}',
+                    },
+                ),
+            )
+        if (
+            result.status not in {'ok', 'incomplete'}
+            and result.status not in registered.descriptor.failure_modes
+        ):
+            return CapabilityResult(
+                capability_id=capability_id,
+                status='recoverable',
+                retryable=False,
+                diagnostics=(
+                    {
+                        'code': 'capability-contract-invalid',
+                        'message': (
+                            f'{result.status} is not declared by capability '
+                            f'{capability_id}'
+                        ),
+                    },
+                ),
+            )
+        if not isinstance(result.artifacts, tuple) or not all(
+            isinstance(artifact, ArtifactRef) for artifact in result.artifacts
+        ):
+            return CapabilityResult(
+                capability_id=capability_id,
+                status='recoverable',
+                retryable=False,
+                diagnostics=(
+                    {
+                        'code': 'capability-contract-invalid',
+                        'message': 'handler artifacts must be an ArtifactRef tuple',
+                    },
+                ),
+            )
+        unexpected_kinds = sorted(
+            {
+                artifact.kind
+                for artifact in result.artifacts
+                if artifact.kind not in registered.descriptor.produces
+            }
+        )
+        if unexpected_kinds:
+            return CapabilityResult(
+                capability_id=capability_id,
+                status='recoverable',
+                retryable=False,
+                diagnostics=(
+                    {
+                        'code': 'capability-contract-invalid',
+                        'message': (
+                            'handler produced undeclared artifact kinds: '
+                            + ', '.join(unexpected_kinds)
+                        ),
+                    },
+                ),
+            )
+        try:
+            for artifact in result.artifacts:
+                context.artifacts.verify(artifact)
+        except ArtifactIntegrityError as error:
+            return CapabilityResult(
+                capability_id=capability_id,
+                status='integrity_error',
+                diagnostics=(
+                    {
+                        'code': 'artifact-integrity-error',
+                        'message': str(error),
+                    },
+                ),
+            )
+        except ArtifactError as error:
+            return CapabilityResult(
+                capability_id=capability_id,
+                status='recoverable',
+                retryable=False,
+                diagnostics=(
+                    {
+                        'code': 'capability-contract-invalid',
+                        'message': str(error),
                     },
                 ),
             )
