@@ -114,7 +114,8 @@ acceptance 检查 objective 的 proof obligations，而不是检查执行顺序�
 3. capability registry：已迁移 inventory、kernel discovery、AST、semantic、
    `modeling.semantic-lower`、`modeling.dependency-graph` 和
    `analysis.boundary-contracts`、`analysis.symbolic-paths`、`analysis.generic-proof`、
-   `report.generic-analysis` 和 `analysis.acceptance` 已接入；继续迁移 acceptance 场景测试。
+   `report.generic-analysis` 和 `analysis.acceptance` 已接入，并由 registry 执行 capability
+   输入/输出、effects、artifact 完整性和 session 状态约束。
 4. Explorer 文档：更新 Skill、Plugin 和恢复/重试协议。
 5. acceptance 与场景测试：已接入 proof-objective gate 和 UNKNOWN finalize，并覆盖逆序调用、
    图分支、recoverable 失败后的替代能力、lineage 错配阻断和 CLI finalize。未知传播、篡改
