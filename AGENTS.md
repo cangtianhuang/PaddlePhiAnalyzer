@@ -7,8 +7,10 @@ capability，工具负责安全策略、输入 lineage、artifact hash 和 accep
 ## 当前迁移状态
 
 仓库已完成旧线性工作流的 hard cutover。旧的运行目录、日志、角色编排、阶段状态和
-阶段 bundle 不再是输入，也没有兼容入口。当前第二阶段已提供 immutable artifact store、
-session graph append、scope 扩展和完整性审计；分析 capability 会在后续阶段逐项迁移。
+阶段 bundle 不再是输入，也没有兼容入口。当前第三阶段已提供 immutable artifact store、
+session graph append、scope 扩展、完整性审计，以及 inventory、kernel discovery、AST 和
+semantic frontend capabilities；其余 modeling/analysis/reporting capability 会沿同一接口
+继续迁移。
 
 当前验收目标仍固定为：
 
@@ -34,8 +36,9 @@ plugins/paddle-phi-analyzer/scripts/phi-tool session-create \
 创建后使用 `session-status` 和 `session-snapshot` 查看固定身份、policy、artifact
 heads、claims、gaps、scope 和事件。使用 `session-audit` 检查图完整性，使用
 `scope-expand` 记录带来源、理由和预算的源码扩展。`capabilities` 查询已注册能力；当前
-返回空表是预期的迁移中状态。未注册能力返回结构化 `blocked` 并追加事件，不能通过命令
-别名绕过 registry。
+可用的 frontend 能力包括 `frontend.inventory`、`frontend.kernel-discover`、
+`frontend.ast-build` 和 `frontend.semantic`。未注册能力返回结构化 `blocked` 并追加
+事件，不能通过命令别名绕过 registry。
 
 ## 不可变安全边界
 

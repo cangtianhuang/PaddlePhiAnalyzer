@@ -82,7 +82,7 @@ policy scope root 下，并带有来源 artifact/event、理由和正整数预�
 - `failure_modes`：blocked、incomplete、recoverable、invalidated、integrity_error；
 - `acceptance_claims`：可能闭合的证明义务。
 
-调用入口为 `capability-invoke --capability-id <id> --input <json>`。runtime 在执行前
+调用入口为 `capability-invoke --capability-id <id> --input <input.json>`。runtime 在执行前
 验证 descriptor 和输入 lineage，在执行后验证 artifact 的内容、来源和 scope。
 
 ## 5. 失败和恢复
@@ -109,7 +109,8 @@ acceptance 检查 objective 的 proof obligations，而不是检查执行顺序�
 1. hard cutover：删除旧产物、角色编排、线性 runtime、旧契约和旧测试；建立新 schema。
 2. runtime graph：已实现全局 artifact store、session graph、scope policy、事件审计和完整性
    冻结。
-3. capability registry：迁移 inventory、AST、语义、依赖、契约、路径、proof 和 report。
+3. capability registry：已迁移 inventory、kernel discovery、AST 和 semantic；继续迁移
+   dependency、contract、symbolic-path、proof 和 report。
 4. Explorer 文档：更新 Skill、Plugin 和恢复/重试协议。
 5. acceptance 与场景测试：覆盖分支、替代工具、未知传播、篡改和可选 review。
 

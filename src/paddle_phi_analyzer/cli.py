@@ -284,10 +284,31 @@ def _capability_invoke(args: argparse.Namespace) -> int:
             diagnostics=tuple(diagnostics),
         )
     else:
-        result = CapabilityRegistry().invoke(args.capability_id, input_payload)
+        store = SessionStore(args.project_root)
+        session = store.load(args.session_id)
+        from .runtime.capability_api import CapabilityContext
+
+        result = CapabilityRegistry().invoke(
+            args.capability_id,
+            input_payload,
+            context=CapabilityContext(
+                project_root=args.project_root.resolve(),
+                session=session,
+                artifacts=store.artifacts,
+                input_payload=input_payload or {},
+            ),
+        )
+    input_artifacts = tuple(
+        dict.fromkeys(
+            input_id
+            for artifact in result.artifacts
+            for input_id in artifact.inputs
+        )
+    )
     record = SessionStore(args.project_root).append_result(
         args.session_id,
         result,
+        input_artifacts=input_artifacts,
         decision={'input': str(args.input) if args.input else None},
     )
     data = {**result.to_dict(), 'session': record.to_dict()}

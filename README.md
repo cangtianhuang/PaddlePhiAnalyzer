@@ -34,8 +34,9 @@ plugins/paddle-phi-analyzer/scripts/phi-tool session-audit \
   --session-id <session-id> --project-root .
 ```
 
-当前迁移阶段的 registry 为空；后续阶段会逐项注册 AST、scope、语义、依赖、契约、路径、
-证明和报告能力。通用静态命令仍可直接用于 fixture 和 artifact 开发：
+当前 registry 已注册 `frontend.inventory`、`frontend.kernel-discover`、
+`frontend.ast-build` 和 `frontend.semantic`。后续阶段会继续注册依赖、契约、路径、证明
+和报告能力。通用静态命令仍可直接用于 fixture 和 artifact 开发：
 
 ```bash
 plugins/paddle-phi-analyzer/scripts/phi-tool inventory --project-root . --path <path>

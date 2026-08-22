@@ -1,15 +1,16 @@
-"""Capability registry seam used by the Explorer runtime.
-
-The registry is intentionally empty during the hard-cutover phase. Analysis
-adapters are added in later migration phases instead of being smuggled through
-the deleted linear run stages.
-"""
+"""Dynamic capability registry used by Explorer sessions."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .contracts import CapabilityResult
+from .artifacts import ArtifactError, ArtifactIntegrityError
+from .capability_api import (
+    CapabilityContext,
+    CapabilityHandler,
+    CapabilityInputError,
+)
+from .contracts import CapabilityResult, required_string, validate_id
 
 
 @dataclass(frozen=True)
@@ -22,6 +23,11 @@ class CapabilityDescriptor:
     produces: tuple[str, ...] = ()
     effects: tuple[str, ...] = ()
     failure_modes: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        validate_id(self.capability_id, 'capability_id')
+        required_string(self.version, 'version')
+        required_string(self.description, 'description')
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -36,24 +42,52 @@ class CapabilityDescriptor:
         }
 
 
-class CapabilityRegistry:
-    """Registry implementation; adapters will be registered in phase 3."""
+@dataclass(frozen=True)
+class _RegisteredCapability:
+    descriptor: CapabilityDescriptor
+    handler: CapabilityHandler
 
-    def __init__(self) -> None:
-        self._descriptors: dict[str, CapabilityDescriptor] = {}
+
+class CapabilityRegistry:
+    """Registry implementation with explicit handlers and no fixed recipe."""
+
+    def __init__(self, *, register_defaults: bool = True) -> None:
+        self._capabilities: dict[str, _RegisteredCapability] = {}
+        if register_defaults:
+            self._register_defaults()
+
+    def _register_defaults(self) -> None:
+        from .adapters import register_frontend_capabilities
+
+        register_frontend_capabilities(self)
+
+    def register(
+        self,
+        descriptor: CapabilityDescriptor,
+        handler: CapabilityHandler,
+    ) -> None:
+        if descriptor.capability_id in self._capabilities:
+            raise ValueError(
+                f'capability already registered: {descriptor.capability_id}'
+            )
+        self._capabilities[descriptor.capability_id] = _RegisteredCapability(
+            descriptor, handler
+        )
 
     def descriptors(self) -> tuple[CapabilityDescriptor, ...]:
         return tuple(
-            self._descriptors[key] for key in sorted(self._descriptors)
+            self._capabilities[key].descriptor
+            for key in sorted(self._capabilities)
         )
 
     def invoke(
         self,
         capability_id: str,
         input_payload: dict[str, object] | None = None,
+        *,
+        context: CapabilityContext | None = None,
     ) -> CapabilityResult:
-        del input_payload
-        if capability_id not in self._descriptors:
+        if capability_id not in self._capabilities:
             return CapabilityResult(
                 capability_id=capability_id,
                 status='blocked',
@@ -66,4 +100,95 @@ class CapabilityRegistry:
                     },
                 ),
             )
-        raise NotImplementedError(capability_id)
+        if context is None:
+            return CapabilityResult(
+                capability_id=capability_id,
+                status='blocked',
+                diagnostics=(
+                    {
+                        'code': 'session-context-required',
+                        'message': 'capability invocation requires a session context',
+                    },
+                ),
+            )
+        payload = input_payload or {}
+        if not isinstance(payload, dict):
+            return CapabilityResult(
+                capability_id=capability_id,
+                status='blocked',
+                diagnostics=(
+                    {
+                        'code': 'input-invalid',
+                        'message': 'capability input must be a JSON object',
+                    },
+                ),
+            )
+        invocation = CapabilityContext(
+            project_root=context.project_root.resolve(),
+            session=context.session,
+            artifacts=context.artifacts,
+            input_payload=dict(payload),
+        )
+        registered = self._capabilities[capability_id]
+        try:
+            result = registered.handler(invocation)
+        except CapabilityInputError as error:
+            return CapabilityResult(
+                capability_id=capability_id,
+                status='blocked',
+                diagnostics=({'code': 'input-invalid', 'message': str(error)},),
+            )
+        except ArtifactIntegrityError as error:
+            return CapabilityResult(
+                capability_id=capability_id,
+                status='integrity_error',
+                diagnostics=(
+                    {'code': 'artifact-integrity-error', 'message': str(error)},
+                ),
+            )
+        except ArtifactError as error:
+            return CapabilityResult(
+                capability_id=capability_id,
+                status='blocked',
+                diagnostics=(
+                    {'code': 'artifact-input-invalid', 'message': str(error)},
+                ),
+            )
+        except (
+            Exception
+        ) as error:  # adapters must never crash the Explorer loop
+            return CapabilityResult(
+                capability_id=capability_id,
+                status='recoverable',
+                retryable=True,
+                diagnostics=(
+                    {
+                        'code': 'capability-failed',
+                        'message': f'{type(error).__name__}: {error}',
+                    },
+                ),
+            )
+        if not isinstance(result, CapabilityResult):
+            return CapabilityResult(
+                capability_id=capability_id,
+                status='recoverable',
+                retryable=False,
+                diagnostics=(
+                    {
+                        'code': 'capability-contract-invalid',
+                        'message': 'handler did not return CapabilityResult',
+                    },
+                ),
+            )
+        if result.capability_id != capability_id:
+            return CapabilityResult(
+                capability_id=capability_id,
+                status='integrity_error',
+                diagnostics=(
+                    {
+                        'code': 'capability-id-mismatch',
+                        'message': result.capability_id,
+                    },
+                ),
+            )
+        return result
