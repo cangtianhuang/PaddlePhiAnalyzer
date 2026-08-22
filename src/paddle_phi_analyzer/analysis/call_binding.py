@@ -269,6 +269,7 @@ def _type_match(
     source: object,
     target: object,
     *,
+    source_template_parameters: tuple[str, ...] = (),
     target_template_parameters: tuple[str, ...] = (),
 ) -> str:
     source_type = _normalize_type(source)
@@ -279,7 +280,10 @@ def _type_match(
         return 'exact'
     source_base = source_type.replace('const ', '').replace(' &', '').strip()
     target_base = target_type.replace('const ', '').replace(' &', '').strip()
-    if target_base in target_template_parameters:
+    if (
+        source_base in source_template_parameters
+        or target_base in target_template_parameters
+    ):
         return 'unknown'
     if source_base == target_base or (
         ('::' not in source_base or '::' not in target_base)
@@ -367,6 +371,8 @@ def locate_calls(
 def bind_call_parameters(
     call: dict[str, object],
     functions: list[dict[str, Any]],
+    *,
+    source_template_parameters: tuple[str, ...] = (),
 ) -> dict[str, object]:
     if call.get('status') != 'located':
         return call
@@ -402,6 +408,7 @@ def bind_call_parameters(
                 _type_match(
                     argument.get('source_type'),
                     parameter.get('type'),
+                    source_template_parameters=source_template_parameters,
                     target_template_parameters=tuple(
                         value
                         for value in function.get('template_parameters', [])
@@ -465,6 +472,7 @@ def bind_call_parameters(
                 _type_match(
                     argument.get('source_type'),
                     function['parameters'][index].get('type'),
+                    source_template_parameters=source_template_parameters,
                     target_template_parameters=tuple(
                         value
                         for value in function.get('template_parameters', [])
@@ -503,6 +511,8 @@ def bind_call_parameters(
 def bind_argument_type_sets(
     argument_type_sets: object,
     functions: list[dict[str, Any]],
+    *,
+    source_template_parameters: tuple[str, ...] = (),
 ) -> list[dict[str, object]]:
     """Bind persisted call argument types to candidate function models.
 
@@ -536,6 +546,10 @@ def bind_argument_type_sets(
                 for argument_index, value in enumerate(values)
             ],
         }
-        binding = bind_call_parameters(call, functions)
+        binding = bind_call_parameters(
+            call,
+            functions,
+            source_template_parameters=source_template_parameters,
+        )
         bindings.append({'call_index': index, **binding})
     return bindings

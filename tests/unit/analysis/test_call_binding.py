@@ -177,6 +177,25 @@ def test_allows_dependent_argument_and_qualified_type_names():
     ]
 
 
+def test_source_template_parameter_is_unknown_instead_of_incompatible():
+    bindings = bind_argument_type_sets(
+        [['const Context']],
+        [
+            {
+                'model_id': 'model-cast',
+                'signature': 'void (const GPUContext &)',
+                'parameters': [
+                    {'name': 'context', 'type': 'const GPUContext &'}
+                ],
+            }
+        ],
+        source_template_parameters=('Context',),
+    )
+
+    assert bindings[0]['status'] == 'bound'
+    assert bindings[0]['arguments'][0]['type_match'] == 'unknown'
+
+
 def test_argument_types_select_same_arity_overload():
     bindings = bind_argument_type_sets(
         [['float']],

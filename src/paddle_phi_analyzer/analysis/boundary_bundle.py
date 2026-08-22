@@ -322,6 +322,11 @@ def _model_scope(
         bindings = bind_argument_type_sets(
             argument_type_sets,
             [item for item in functions if isinstance(item, dict)],
+            source_template_parameters=tuple(
+                value
+                for value in candidate.get('source_template_parameters', [])
+                if isinstance(value, str) and value
+            ),
         )
         scope['argument_bindings'] = bindings
         for binding in bindings:
