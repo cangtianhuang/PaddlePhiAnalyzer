@@ -109,6 +109,7 @@ def build_parser() -> argparse.ArgumentParser:
         'session-finalize', help='按 acceptance gate 尝试终结 session'
     )
     finalize.add_argument('--session-id', required=True)
+    finalize.add_argument('--acceptance-artifact')
     _project(finalize)
 
     inventory = sub.add_parser('inventory', help='清单化任意项目文件或目录')
@@ -316,22 +317,46 @@ def _capability_invoke(args: argparse.Namespace) -> int:
 
 
 def _session_finalize(args: argparse.Namespace) -> int:
-    audit = SessionStore(args.project_root).audit(args.session_id)
+    store = SessionStore(args.project_root)
+    audit = store.audit(args.session_id)
     if audit['status'] != 'ok':
         return _print(_envelope('session-finalize', 'blocked', audit))
-    return _print(
-        _envelope(
-            'session-finalize',
-            'blocked',
-            {'session_id': args.session_id},
-            [
-                {
-                    'code': 'acceptance-not-implemented',
-                    'message': 'acceptance capabilities are introduced later',
-                }
-            ],
+    acceptance_artifact = args.acceptance_artifact
+    if acceptance_artifact is None:
+        record = store.load(args.session_id)
+        for artifact_id in reversed(record.artifact_heads):
+            try:
+                if store.artifacts.ref(artifact_id).kind == 'acceptance':
+                    acceptance_artifact = artifact_id
+                    break
+            except ValueError:
+                continue
+    if acceptance_artifact is None:
+        return _print(
+            _envelope(
+                'session-finalize',
+                'blocked',
+                {'session_id': args.session_id},
+                [
+                    {
+                        'code': 'acceptance-artifact-required',
+                        'message': 'provide an acceptance artifact before finalization',
+                    }
+                ],
+            )
         )
-    )
+    try:
+        record = store.finalize(args.session_id, acceptance_artifact)
+    except (SessionError, ValueError) as error:
+        return _print(
+            _envelope(
+                'session-finalize',
+                'blocked',
+                {'session_id': args.session_id},
+                [{'code': 'finalize-invalid', 'message': str(error)}],
+            )
+        )
+    return _print(_envelope('session-finalize', 'ok', record.to_dict()))
 
 
 def _inventory(args: argparse.Namespace) -> int:

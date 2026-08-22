@@ -477,6 +477,52 @@ class SessionStore:
                 )
             raise
 
+    def finalize(
+        self, session_id: str, acceptance_artifact: str
+    ) -> SessionRecord:
+        """Finalize from an explicit acceptance artifact, including UNKNOWN."""
+        record = self.load(session_id)
+        self._require_open(record)
+        audit = self.audit(session_id)
+        if audit['status'] != 'ok':
+            raise SessionError('session audit must pass before finalization')
+        ref = self.artifacts.ref(acceptance_artifact)
+        if ref.kind != 'acceptance':
+            raise SessionError('finalization requires an acceptance artifact')
+        payload = self.artifacts.load(acceptance_artifact)['payload']
+        if not isinstance(payload, dict) or payload.get('result') not in {
+            'SUPPORTED_STATIC',
+            'UNKNOWN',
+        }:
+            raise SessionError('acceptance artifact result is invalid')
+        events = self._events(session_id)
+        if not any(
+            acceptance_artifact in event.output_artifacts for event in events
+        ):
+            raise SessionError('acceptance artifact is not in this session')
+        status = (
+            'ok' if payload['result'] == 'SUPPORTED_STATIC' else 'incomplete'
+        )
+        event = _event(
+            session_id=session_id,
+            actor_id='explorer',
+            capability_id='session.finalize',
+            status=status,
+            input_artifacts=(acceptance_artifact,),
+            parent_events=record.event_ids[-1:],
+            decision={'result': payload['result']},
+        )
+        _append_line(self._events_path(session_id), event.to_dict())
+        updated = SessionRecord(
+            **{
+                **record.__dict__,
+                'status': 'FINALIZED',
+                'event_ids': (*record.event_ids, event.event_id),
+                'updated_at': event.timestamp,
+            }
+        )
+        return self._save(updated)
+
     def _scope_root(self, value: str) -> Path:
         root = self.project_root / value
         return root.resolve()

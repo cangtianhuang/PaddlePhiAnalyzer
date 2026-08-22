@@ -73,6 +73,7 @@ def test_registry_exposes_frontend_adapters_and_unknown_is_blocked():
         'analysis.symbolic-paths',
         'analysis.generic-proof',
         'report.generic-analysis',
+        'analysis.acceptance',
         'modeling.semantic-lower',
     } <= ids
     result = registry.invoke('frontend.inventory', {})
@@ -643,12 +644,91 @@ def test_generic_report_consumes_proof_lineage_without_temp_paths(tmp_path):
     assert payload['report']['result'] == 'supported_static'
     assert 'supported_static' in payload['markdown']
     assert '.report-inputs.' not in str(payload)
-    for result in (contracts, paths, proof, report):
+    acceptance = registry.invoke(
+        'analysis.acceptance',
+        {
+            'proof_artifact': proof.artifacts[0].artifact_id,
+            'report_artifact': report.artifacts[0].artifact_id,
+        },
+        context=CapabilityContext(
+            project_root=tmp_path,
+            session=session,
+            artifacts=store.artifacts,
+            input_payload={},
+        ),
+    )
+    assert acceptance.status == 'ok'
+    acceptance_payload = store.artifacts.load(
+        acceptance.artifacts[0].artifact_id
+    )['payload']
+    assert acceptance_payload['result'] == 'SUPPORTED_STATIC'
+    for result in (contracts, paths, proof, report, acceptance):
         store.append_result(
             session.session_id,
             result,
             input_artifacts=result.artifacts[0].inputs,
         )
+    assert store.audit(session.session_id)['status'] == 'ok'
+
+
+def test_acceptance_evaluates_proof_and_allows_unknown_result(tmp_path):
+    source_lock, target, profile = _session_root(tmp_path)
+    store = SessionStore(tmp_path)
+    session = store.create(source_lock, target, profile)
+    proof = store.artifacts.put_json(
+        'generic-proof',
+        'generic-proof-manifest-v1',
+        {
+            'format': 'generic-static-proof-v1',
+            'result': 'unknown',
+            'eligible': False,
+            'semantic': {
+                'kind': 'artifact',
+                'artifact_id': 'semantic-fixture',
+                'sha256': 'a' * 64,
+            },
+            'contracts': {
+                'kind': 'artifact',
+                'artifact_id': 'contracts-fixture',
+                'sha256': 'b' * 64,
+            },
+            'paths': {
+                'kind': 'artifact',
+                'artifact_id': 'paths-fixture',
+                'sha256': 'c' * 64,
+            },
+            'obligations': [{'id': 'semantic-complete', 'status': 'blocked'}],
+            'blockers': [
+                {
+                    'code': 'proof-semantic-incomplete',
+                    'message': 'semantic evidence is incomplete',
+                }
+            ],
+        },
+        tool_id='fixture.proof',
+        tool_version='1',
+        environment_fingerprint=session.identity.environment_id,
+    )
+    result = CapabilityRegistry().invoke(
+        'analysis.acceptance',
+        {'proof_artifact': proof.artifact_id},
+        context=CapabilityContext(
+            project_root=tmp_path,
+            session=session,
+            artifacts=store.artifacts,
+            input_payload={},
+        ),
+    )
+    assert result.status == 'incomplete'
+    payload = store.artifacts.load(result.artifacts[0].artifact_id)['payload']
+    assert payload['result'] == 'UNKNOWN'
+    assert payload['objective_ids'] == ['boundary-safety-v1']
+    assert payload['blockers'][0]['code'] == 'proof-semantic-incomplete'
+    store.append_result(
+        session.session_id,
+        result,
+        input_artifacts=result.artifacts[0].inputs,
+    )
     assert store.audit(session.session_id)['status'] == 'ok'
 
 

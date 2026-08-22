@@ -10,8 +10,8 @@ capability，工具负责安全策略、输入 lineage、artifact hash 和 accep
 阶段 bundle 不再是输入，也没有兼容入口。当前已提供 immutable artifact store、session
 graph append、scope 扩展、完整性审计，以及 inventory、kernel discovery、AST、semantic
 frontend、`modeling.semantic-lower`、`modeling.dependency-graph`、
-`analysis.boundary-contracts`、`analysis.symbolic-paths`、`analysis.generic-proof` 和
-`report.generic-analysis` capabilities；其余
+`analysis.boundary-contracts`、`analysis.symbolic-paths`、`analysis.generic-proof`、
+`report.generic-analysis` 和 `analysis.acceptance` capabilities；其余
 modeling/analysis/reporting capability 会沿同一接口继续迁移。
 
 当前验收目标仍固定为：
@@ -40,8 +40,8 @@ heads、claims、gaps、scope 和事件。使用 `session-audit` 检查图完整
 `scope-expand` 记录带来源、理由和预算的源码扩展。`capabilities` 查询已注册能力；当前
 可用的能力包括 `frontend.inventory`、`frontend.kernel-discover`、`frontend.ast-build`、
 `frontend.semantic`、`modeling.semantic-lower`、`modeling.dependency-graph`、
-`analysis.boundary-contracts`、`analysis.symbolic-paths`、`analysis.generic-proof` 和
-`report.generic-analysis`。依赖图能力
+`analysis.boundary-contracts`、`analysis.symbolic-paths`、`analysis.generic-proof`、
+`report.generic-analysis` 和 `analysis.acceptance`。依赖图能力
 消费显式的候选、函数模型和选择 artifact，输出带完整输入 lineage 的 immutable
 `dependency-graph` artifact；图中未解析的模型、递归环或待选择候选继续作为 gap。未注册
 能力返回结构化 `blocked` 并追加事件，不能通过命令别名绕过 registry。
@@ -61,6 +61,10 @@ heads、claims、gaps、scope 和事件。使用 `session-audit` 检查图完整
 `report.generic-analysis` 可在不修改任何输入 artifact 的情况下生成 JSON/Markdown report
 artifact。报告结果和所有 proof blocker 均可追溯到输入 lineage；`unknown` 报告仍可正式呈现，
 不能被报告层提升为通过。
+
+`analysis.acceptance` 从 proof artifact（可选 report artifact）生成 objective gate。只有
+proof 的 `supported_static` 且无 blocker 才产生 `SUPPORTED_STATIC`；缺口会产生正式
+`UNKNOWN`，随后可用 `session-finalize --acceptance-artifact` 终结而不伪造通过。
 
 ## 不可变安全边界
 

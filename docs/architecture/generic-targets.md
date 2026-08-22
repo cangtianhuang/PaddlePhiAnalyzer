@@ -217,6 +217,20 @@ Explorer session 使用 `report.generic-analysis` capability 生成 immutable re
 报告 payload 同时保存可读 Markdown、机器 JSON、结果和 blocker，并绑定三个输入 artifact；
 报告是证据呈现层，不覆盖上游 claim/gap，也不会将 `unknown` 提升为 `supported_static`。
 
+Explorer session 使用 `analysis.acceptance` capability 评估 proof objective：
+
+```json
+{
+  "proof_artifact": "<generic-proof-artifact-id>",
+  "report_artifact": "<generic-report-artifact-id>"
+}
+```
+
+输出 `acceptance` artifact 的结果为 `SUPPORTED_STATIC` 或 `UNKNOWN`。两者都保留 obligations、
+blockers 和 objective IDs；只有 `SUPPORTED_STATIC` 表示当前声明范围的义务全部闭合。
+终结 session 时显式传入 `session-finalize --acceptance-artifact <id>`，`UNKNOWN` 也可以正式
+终结，不会被转换成通过。
+
 指定 `--entry` 时，结果还包含 `generic-kernel-semantic-model-v1`，统一记录入口参数角色、
 依赖调用、条件表达式、内存操作和 CUDA launch 配置。无法解析的调用、opaque 节点和未
 归属节点保留在 `gaps`，未知值不会被猜测，也不会改变通用报告的 `unknown` 结果。对显式

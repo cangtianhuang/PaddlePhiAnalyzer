@@ -30,7 +30,8 @@ phi-tool session-status --session-id <id> --project-root .
 phi-tool session-snapshot --session-id <id> --project-root .
 phi-tool capabilities
 phi-tool capability-invoke --session-id <id> --capability-id <id> --input <json>
-phi-tool session-finalize --session-id <id> --project-root .
+phi-tool session-finalize --session-id <id> \
+  --acceptance-artifact <acceptance-artifact-id> --project-root .
 ```
 
 session 身份由 target/source lock/profile 的 hash 和 Paddle commit 固定。session 只分析
@@ -57,6 +58,7 @@ gap 必须带 code、severity、影响的 proof obligations 和 recovery capabil
 `dependency-graph`、`boundary-contracts`、`symbolic-paths`、`generic-proof` 和
 `generic-report` 是确定性事实/证明工具。当前 registry 已暴露
 `modeling.dependency-graph`、`analysis.boundary-contracts` 和
-`analysis.symbolic-paths`、`analysis.generic-proof` 和 `report.generic-analysis`；它们消费
-session 内 immutable artifact，输出新的依赖图、契约、路径、proof 或 report artifact。尚未
-迁移的命令仍可直接用于 fixture 和 artifact 开发，且不编译、链接或运行代码。
+`analysis.symbolic-paths`、`analysis.generic-proof`、`report.generic-analysis` 和
+`analysis.acceptance`；它们消费 session 内 immutable artifact，输出新的依赖图、契约、路径、
+proof、report 或 acceptance artifact。尚未迁移的命令仍可直接用于 fixture 和 artifact 开发，
+且不编译、链接或运行代码。

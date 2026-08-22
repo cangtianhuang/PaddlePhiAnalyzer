@@ -1159,6 +1159,148 @@ def _generic_report(context: CapabilityContext) -> CapabilityResult:
     )
 
 
+def _acceptance(context: CapabilityContext) -> CapabilityResult:
+    capability_id = 'analysis.acceptance'
+    proof_id = context.text('proof_artifact')
+    report_id = context.input_payload.get('report_artifact')
+    if report_id is not None and (
+        not isinstance(report_id, str) or not report_id
+    ):
+        raise CapabilityInputError('report_artifact must be a non-empty string')
+    proof_payload = _payload(context, proof_id)
+    proof_ref = context.artifacts.ref(proof_id)
+    result = proof_payload.get('result')
+    blockers = proof_payload.get('blockers')
+    obligations = proof_payload.get('obligations')
+    if result not in {'supported_static', 'unknown'}:
+        raise CapabilityInputError(
+            'generic proof result must be supported_static or unknown'
+        )
+    if (
+        result == 'supported_static'
+        and proof_payload.get('eligible') is not True
+    ):
+        raise ArtifactIntegrityError(
+            'generic proof result is supported_static but eligible is false'
+        )
+    if result == 'unknown' and proof_payload.get('eligible') is True:
+        raise ArtifactIntegrityError(
+            'generic proof result is unknown but eligible is true'
+        )
+    if not isinstance(blockers, list) or not all(
+        isinstance(item, dict) for item in blockers
+    ):
+        raise CapabilityInputError('generic proof blockers must be objects')
+    if not isinstance(obligations, list) or not all(
+        isinstance(item, dict) for item in obligations
+    ):
+        raise CapabilityInputError('generic proof obligations must be objects')
+    report_payload: dict[str, object] | None = None
+    inputs = [proof_id]
+    report_ref_payload: dict[str, object] | None = None
+    if isinstance(report_id, str):
+        report_payload = _payload(context, report_id)
+        report_inputs = report_payload.get('inputs')
+        proof_input = (
+            report_inputs.get('proof')
+            if isinstance(report_inputs, dict)
+            else None
+        )
+        if (
+            not isinstance(proof_input, dict)
+            or proof_input.get('artifact_id') != proof_id
+        ):
+            raise CapabilityInputError(
+                f'report artifact binding does not match {proof_id}'
+            )
+        report_record = report_payload.get('report')
+        if (
+            not isinstance(report_record, dict)
+            or report_record.get('result') != result
+        ):
+            raise ArtifactIntegrityError(
+                'report result does not match generic proof result'
+            )
+        report_ref = context.artifacts.ref(report_id)
+        report_ref_payload = {
+            'kind': 'artifact',
+            'artifact_id': report_id,
+            'sha256': report_ref.content_sha256,
+        }
+        inputs.append(report_id)
+    formal_result = (
+        'SUPPORTED_STATIC' if result == 'supported_static' else 'UNKNOWN'
+    )
+    if formal_result == 'SUPPORTED_STATIC' and blockers:
+        raise ArtifactIntegrityError(
+            'generic proof claims supported_static with blockers'
+        )
+    effective_blockers = list(blockers)
+    if formal_result == 'UNKNOWN' and not effective_blockers:
+        effective_blockers.append(
+            {
+                'code': 'proof-result-unknown',
+                'message': 'generic proof did not close all obligations',
+            }
+        )
+    payload = {
+        'schema_version': 1,
+        'objective_ids': list(context.session.policy.objective_ids),
+        'result': formal_result,
+        'proof': {
+            'kind': 'artifact',
+            'artifact_id': proof_id,
+            'sha256': proof_ref.content_sha256,
+        },
+        'report': report_ref_payload,
+        'obligations': obligations,
+        'blockers': effective_blockers,
+        'reason': (
+            'all declared proof obligations are closed'
+            if formal_result == 'SUPPORTED_STATIC'
+            else f'{len(effective_blockers)} proof obligations remain unresolved'
+        ),
+    }
+    ref = context.artifacts.put_json(
+        'acceptance',
+        'acceptance-gate-v1',
+        payload,
+        tool_id=capability_id,
+        tool_version=_TOOL_VERSION,
+        environment_fingerprint=context.session.identity.environment_id,
+        inputs=tuple(inputs),
+        parameters={
+            'proof_artifact': proof_id,
+            'report_artifact': report_id,
+            'objective_ids': list(context.session.policy.objective_ids),
+        },
+    )
+    gaps = tuple(
+        _gap(
+            capability_id=capability_id,
+            code=str(item.get('code') or 'acceptance-blocker'),
+            statement=str(
+                item.get('message') or 'acceptance obligation is unresolved'
+            ),
+            evidence=(ref.artifact_id, proof_id),
+        )
+        for item in effective_blockers
+    )
+    return CapabilityResult(
+        capability_id=capability_id,
+        status='incomplete' if gaps else 'ok',
+        artifacts=(ref,),
+        claims=(
+            _claim(
+                capability_id=capability_id,
+                statement=f'acceptance result is {formal_result}',
+                evidence=(ref.artifact_id, proof_id),
+            ),
+        ),
+        gaps=gaps,
+    )
+
+
 def register_frontend_capabilities(registry: Any) -> None:
     registry.register(
         CapabilityDescriptor(
@@ -1269,4 +1411,20 @@ def register_frontend_capabilities(registry: Any) -> None:
             failure_modes=('blocked', 'incomplete', 'recoverable'),
         ),
         _generic_report,
+    )
+    registry.register(
+        CapabilityDescriptor(
+            capability_id='analysis.acceptance',
+            version='1',
+            description='Evaluate objective proof obligations without ordering assumptions',
+            consumes=('generic-proof', 'generic-report'),
+            produces=('acceptance',),
+            failure_modes=(
+                'blocked',
+                'incomplete',
+                'recoverable',
+                'integrity_error',
+            ),
+        ),
+        _acceptance,
     )

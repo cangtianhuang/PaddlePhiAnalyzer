@@ -244,3 +244,36 @@ def test_audit_freezes_session_when_claim_is_tampered(tmp_path):
     audit = store.audit(record.session_id)
     assert audit['status'] == 'integrity_error'
     assert store.load(record.session_id).status == 'FROZEN'
+
+
+def test_session_finalize_accepts_unknown_acceptance_result(tmp_path):
+    source_lock, target, profile = _config(tmp_path)
+    store = SessionStore(tmp_path)
+    record = store.create(source_lock, target, profile)
+    acceptance = store.artifacts.put_json(
+        'acceptance',
+        'acceptance-gate-v1',
+        {
+            'result': 'UNKNOWN',
+            'objective_ids': ['boundary-safety-v1'],
+            'blockers': [{'code': 'missing', 'message': 'evidence missing'}],
+        },
+        tool_id='fixture.acceptance',
+        tool_version='1',
+        environment_fingerprint=record.identity.environment_id,
+    )
+    result = CapabilityResult(
+        capability_id='analysis.acceptance',
+        status='incomplete',
+        artifacts=(acceptance,),
+        claims=(
+            Claim('acceptance-claim', 'acceptance', 'observed', 'unknown'),
+        ),
+        gaps=(
+            Gap('acceptance-gap', 'missing', 'blocking', 'evidence missing'),
+        ),
+    )
+    store.append_result(record.session_id, result)
+    finalized = store.finalize(record.session_id, acceptance.artifact_id)
+    assert finalized.status == 'FINALIZED'
+    assert store.audit(record.session_id)['status'] == 'ok'
