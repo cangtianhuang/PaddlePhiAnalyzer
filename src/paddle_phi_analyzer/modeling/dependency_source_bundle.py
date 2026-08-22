@@ -27,6 +27,7 @@ from ..frontend.source_lookup import (
     companion_paths,
     extract_symbols,
     relevant_include_paths,
+    symbol_owner_matches,
 )
 from ..frontend.workspace import AnalysisTarget
 from .dependency_bundle import DependencyBundle
@@ -227,6 +228,14 @@ def _record_payload(
         for start_line, end_line, role in extract_symbols(
             text, function, type_name=type_name
         ):
+            if not symbol_owner_matches(
+                text,
+                start_line=start_line,
+                end_line=end_line,
+                function=function,
+                type_name=type_name,
+            ):
+                continue
             excerpt = (
                 '\n'.join(text.splitlines()[start_line - 1 : end_line]) + '\n'
             )

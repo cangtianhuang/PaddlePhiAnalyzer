@@ -172,12 +172,13 @@ def _enclosing_class_names(text: str, position: int) -> set[str]:
     names = set()
     for match in re.finditer(
         r'\b(?:class|struct)\s+'
-        r'([A-Za-z_]\w*(?:::[A-Za-z_]\w*)*)[^;{}]*\{',
+        r'([A-Za-z_]\w*(?:\s+[A-Za-z_]\w*)*'
+        r'(?:::[A-Za-z_]\w*)*)[^;{}]*\{',
         text,
     ):
         end = _matching_brace(text, match.end() - 1)
         if end is not None and match.start() <= position <= end:
-            names.add(match.group(1))
+            names.add(match.group(1).split()[-1])
     return names
 
 
