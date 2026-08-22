@@ -27,6 +27,7 @@ from ..frontend.source_lookup import (
     companion_paths,
     extract_symbols,
     relevant_include_paths,
+    symbol_owner_matches,
 )
 from ..frontend.workspace import AnalysisTarget
 from .model_call_bundle import ModelCallBundle, model_call_candidate
@@ -205,6 +206,10 @@ def _source_matches(
     if not isinstance(function, str) or not function:
         raise ModelCallSourceBundleError('模型调用候选缺少函数名')
     matches: list[dict[str, object]] = []
+    receiver_types = candidate.get('receiver_types')
+    type_name = None
+    if isinstance(receiver_types, list) and len(receiver_types) == 1:
+        type_name = str(receiver_types[0])
     for relative in search_paths:
         absolute = (paddle_root / relative).resolve()
         try:
@@ -213,6 +218,14 @@ def _source_matches(
         except (ValueError, FileNotFoundError, OSError, UnicodeError):
             continue
         for start_line, end_line, role in extract_symbols(text, function):
+            if not symbol_owner_matches(
+                text,
+                start_line=start_line,
+                end_line=end_line,
+                function=function,
+                type_name=type_name,
+            ):
+                continue
             excerpt = (
                 '\n'.join(text.splitlines()[start_line - 1 : end_line]) + '\n'
             )

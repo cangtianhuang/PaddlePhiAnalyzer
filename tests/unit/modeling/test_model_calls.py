@@ -41,6 +41,7 @@ from paddle_phi_analyzer.modeling.model_call_source_bundle import (
 from paddle_phi_analyzer.modeling.model_call_source_bundle import (
     ModelCallSourceBundleError,
     _record_payload,
+    _source_matches,
     load_model_call_source_bundle,
     prepare_model_call_source_bundle,
 )
@@ -493,3 +494,31 @@ def test_standard_vector_data_uses_public_contract(tmp_path):
     assert record['expansion']['mode'] == 'public_contract'
     assert record['gaps'] == []
     assert list(output.iterdir()) == []
+
+
+def test_member_source_lookup_filters_out_of_line_owner(tmp_path):
+    run, target, _ = _fixture(tmp_path)
+    paddle_root = tmp_path / '.workspace/paddle'
+    source = paddle_root / 'paddle/phi/backends/gpu/gpu_context.cc'
+    source.parent.mkdir(parents=True)
+    source.write_text(
+        'const Place& GPUContext::GetPlace() const { return place_; }\n'
+        'const Place& GPUPinnedContext::GetPlace() const { return place_; }\n',
+        encoding='utf-8',
+    )
+    output = tmp_path / 'output'
+    output.mkdir()
+
+    matches = _source_matches(
+        paddle_root=paddle_root,
+        candidate={
+            'function': 'GetPlace',
+            'receiver_types': ['const phi::GPUContext'],
+        },
+        search_paths=(Path('paddle/phi/backends/gpu/gpu_context.cc'),),
+        output_directory=output,
+    )
+
+    assert [(item['start_line'], item['end_line']) for item in matches] == [
+        (1, 1)
+    ]

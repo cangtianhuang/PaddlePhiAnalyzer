@@ -137,6 +137,50 @@ def extract_symbols(
     return records
 
 
+def symbol_owner_matches(
+    text: str,
+    *,
+    start_line: int,
+    end_line: int,
+    function: str,
+    type_name: str | None,
+) -> bool:
+    """Check an out-of-line member definition against its receiver type."""
+    if not type_name:
+        return True
+    expected = re.sub(r'\b(?:const|volatile)\b|[&*]', '', type_name)
+    expected = expected.strip().rsplit('::', 1)[-1]
+    if not expected:
+        return True
+    lines = text.splitlines()
+    excerpt = '\n'.join(lines[start_line - 1 : end_line])
+    short_name = function.rsplit('::', 1)[-1]
+    qualified = re.findall(
+        rf'((?:[A-Za-z_]\w*::)+){re.escape(short_name)}\s*\(',
+        excerpt,
+    )
+    if not qualified:
+        position = sum(len(line) + 1 for line in lines[: start_line - 1])
+        enclosing = _enclosing_class_names(text, position)
+        return not enclosing or expected in enclosing
+    return any(
+        value.rstrip(':').rsplit('::', 1)[-1] == expected for value in qualified
+    )
+
+
+def _enclosing_class_names(text: str, position: int) -> set[str]:
+    names = set()
+    for match in re.finditer(
+        r'\b(?:class|struct)\s+'
+        r'([A-Za-z_]\w*(?:::[A-Za-z_]\w*)*)[^;{}]*\{',
+        text,
+    ):
+        end = _matching_brace(text, match.end() - 1)
+        if end is not None and match.start() <= position <= end:
+            names.add(match.group(1))
+    return names
+
+
 def _contains_type_definition(text: str, type_name: str) -> bool:
     return (
         re.search(
