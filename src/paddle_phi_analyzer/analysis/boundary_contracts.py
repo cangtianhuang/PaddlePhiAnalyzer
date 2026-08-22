@@ -187,6 +187,79 @@ def _constant_bool(expression: object) -> bool | None:
     return None
 
 
+def _structured_expression(expression: object) -> bool:
+    if not isinstance(expression, dict):
+        return False
+    kind = expression.get('kind')
+    if kind in {'integer', 'variable'}:
+        return True
+    if kind in {'cast', 'unary'}:
+        return _structured_expression(expression.get('value'))
+    if kind == 'binary':
+        return _structured_expression(
+            expression.get('left')
+        ) and _structured_expression(expression.get('right'))
+    return False
+
+
+_SAFE_CAST_KINDS = {
+    'NoOp',
+    'LValueToRValue',
+    'ArrayToPointerDecay',
+    'FunctionToPointerDecay',
+    'BuiltinFnToFnPtr',
+    'IntegralToBoolean',
+    'NullToPointer',
+    'DerivedToBase',
+    'UncheckedDerivedToBase',
+}
+_INTEGER_WIDTHS = {
+    'bool': 1,
+    'char': 8,
+    'signed char': 8,
+    'unsigned char': 8,
+    'short': 16,
+    'unsigned short': 16,
+    'int': 32,
+    'unsigned int': 32,
+    'long': 64,
+    'unsigned long': 64,
+    'long long': 64,
+    'unsigned long long': 64,
+    'int32_t': 32,
+    'uint32_t': 32,
+    'int64_t': 64,
+    'uint64_t': 64,
+    'size_t': 64,
+}
+
+
+def _integer_width(value: object) -> int | None:
+    if not isinstance(value, str):
+        return None
+    normalized = ' '.join(value.replace('const ', '').split())
+    return _INTEGER_WIDTHS.get(normalized)
+
+
+def _cast_status(cast: dict[str, object]) -> str:
+    kind = cast.get('cast_kind')
+    source_type = cast.get('source_type')
+    target_type = cast.get('target_type')
+    if isinstance(source_type, str) and isinstance(target_type, str):
+        source_normalized = ' '.join(source_type.replace('const ', '').split())
+        target_normalized = ' '.join(target_type.replace('const ', '').split())
+        if source_normalized == target_normalized:
+            return 'observed'
+    if kind in _SAFE_CAST_KINDS:
+        return 'observed'
+    if kind == 'IntegralCast':
+        source_width = _integer_width(cast.get('source_type'))
+        target_width = _integer_width(cast.get('target_type'))
+        if source_width is not None and target_width is not None:
+            return 'observed' if target_width >= source_width else 'unknown'
+    return 'unknown'
+
+
 def _extract_contracts(
     semantic: dict[str, Any], *, semantic_path: Path
 ) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
@@ -325,14 +398,17 @@ def _extract_contracts(
             if not isinstance(value, dict):
                 add_gap(f'{field}-invalid', f'{field} 条目无效。', value)
                 continue
+            condition_expression = value.get('expression')
+            condition_supported = (
+                field == 'conditions'
+                and _structured_expression(condition_expression)
+            )
             constant_value = (
-                _constant_bool(value.get('expression'))
+                _constant_bool(condition_expression)
                 if field == 'conditions'
                 else None
             )
-            condition_status = (
-                'observed' if constant_value is not None else 'unknown'
-            )
+            condition_status = 'observed' if condition_supported else 'unknown'
             if field == 'conditions' and condition_status == 'observed':
                 value = {**value, 'constant_value': constant_value}
             contracts.append(
@@ -376,7 +452,38 @@ def _extract_contracts(
 
     facts = semantic.get('facts')
     cast_count = facts.get('cast_count', 0) if isinstance(facts, dict) else 0
-    if isinstance(cast_count, int) and cast_count:
+    casts = facts.get('casts') if isinstance(facts, dict) else None
+    if isinstance(casts, list) and casts:
+        for cast in casts:
+            if not isinstance(cast, dict):
+                add_gap(
+                    'cast-contract-unknown',
+                    '类型转换记录无效。',
+                    cast,
+                )
+                continue
+            status = _cast_status(cast)
+            contracts.append(
+                _contract(
+                    kind='cast',
+                    subject=str(cast.get('cast_kind') or 'type-conversion'),
+                    status=status,
+                    observation=cast,
+                    location=cast.get('location'),
+                    reason=(
+                        None
+                        if status == 'observed'
+                        else '类型转换尚未绑定范围和目标类型契约。'
+                    ),
+                )
+            )
+            if status != 'observed':
+                add_gap(
+                    'cast-contract-unknown',
+                    '类型转换尚未绑定范围和目标类型契约。',
+                    cast,
+                )
+    elif isinstance(cast_count, int) and cast_count:
         contracts.append(
             _contract(
                 kind='cast',

@@ -69,7 +69,9 @@ def _relative_location(
     column = getattr(location, 'column', None)
     if not isinstance(file_value, str) or not file_value:
         return None
-    if not isinstance(line, int) or not isinstance(column, int):
+    if not isinstance(line, int) or (
+        column is not None and not isinstance(column, int)
+    ):
         return None
     try:
         path = Path(file_value).resolve().relative_to(project_root.resolve())
@@ -132,6 +134,20 @@ def _function_fact(node: AstNode, *, project_root: Path) -> dict[str, object]:
     }
 
 
+def _cast_fact(node: AstNode, *, project_root: Path) -> dict[str, object]:
+    source_type = node.children[0].type_name if node.children else None
+    return {
+        'kind': node.kind,
+        'cast_kind': node.cast_kind,
+        'explicit': node.kind != 'ImplicitCastExpr',
+        'source_type': source_type,
+        'target_type': node.type_name,
+        'location': _relative_location(
+            node.location, project_root=project_root
+        ),
+    }
+
+
 def analyze_ast_unit(
     unit: AstUnit,
     *,
@@ -170,6 +186,11 @@ def analyze_ast_unit(
         for item in calls
         if isinstance(item.get('target'), str)
         and item['target'].rsplit('::', 1)[-1] in _MEMORY_NAMES
+    ]
+    casts = [
+        _cast_fact(node, project_root=root)
+        for node in nodes
+        if node.kind in _CAST_KINDS
     ]
     diagnostics: list[dict[str, object]] = []
     if unit.diagnostics.strip():
@@ -216,6 +237,7 @@ def analyze_ast_unit(
             'calls': calls,
             'branch_count': sum(kinds[kind] for kind in _BRANCH_KINDS),
             'cast_count': sum(kinds[kind] for kind in _CAST_KINDS),
+            'casts': casts,
             'cuda_launch_count': kinds['CUDAKernelCallExpr'],
             'tensor_query_count': len(tensor_calls),
             'tensor_queries': tensor_calls,
