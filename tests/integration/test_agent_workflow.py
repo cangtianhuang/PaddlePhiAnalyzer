@@ -72,6 +72,7 @@ def test_prepare_creates_unified_tasks_and_manifest(tmp_path, capsys):
     assert '主 Agent 必须先创建 Executor' in manifest['child_agent_start']
     assert 'next_allowed_tools' in (run_dir / 'executor/prompt.txt').read_text()
     prompt = (run_dir / 'executor/prompt.txt').read_text()
+    assert 'run-list --project-root .' in prompt
     assert '--source-lock configs/paddle-source.lock.json' in prompt
     assert '每次工具调用都必须在日志中记录完整命令' in prompt
     assert capsys.readouterr().out

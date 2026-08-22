@@ -72,10 +72,12 @@ def _prompt(
         '.workspace，并在运行资料中记录环境指纹。'
     )
     kernel_start = (
-        '首次命令必须精确使用：`plugins/paddle-phi-analyzer/scripts/phi-tool '
+        '首个命令必须精确使用：`plugins/paddle-phi-analyzer/scripts/phi-tool '
+        'run-list --project-root .`。先检查是否存在相同目标和 commit 的可恢复运行；'
+        '只有没有兼容运行时，才执行精确的 `plugins/paddle-phi-analyzer/scripts/phi-tool '
         'run-create --project-root . --source-lock configs/paddle-source.lock.json '
         '--target configs/analysis-target.json`。不要省略 `--source-lock`，不要先试错；'
-        '任何非零退出码都必须立即停止，不得重试。\n'
+        '任何非零退出码都必须立即停止，不得重试或创建替代运行。\n'
         if mode == 'kernel'
         else ''
     )
