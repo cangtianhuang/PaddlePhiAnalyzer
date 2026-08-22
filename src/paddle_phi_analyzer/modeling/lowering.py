@@ -336,10 +336,10 @@ class _Lowerer:
                 cast_kind=node.cast_kind or '<missing>',
                 meta=self.meta(node),
             )
-        if node.kind == 'MemberExpr':
+        if node.kind in {'MemberExpr', 'CXXDependentScopeMemberExpr'}:
             self.mark(node)
             base = self.expression(node.children[0]) if node.children else None
-            name = node.name or '<member>'
+            name = node.name or '<dependent-member>'
             return Call(
                 function=f'member:{name}',
                 arguments=(base,) if base is not None else (),
@@ -348,14 +348,21 @@ class _Lowerer:
             )
         if node.kind == 'CXXMemberCallExpr' and node.children:
             member = node.children[0]
-            if member.kind == 'MemberExpr' and member.children:
+            if member.kind in {
+                'MemberExpr',
+                'CXXDependentScopeMemberExpr',
+            }:
                 self.mark(node)
                 self.mark(member)
-                tensor = self.expression(member.children[0])
+                tensor = (
+                    self.expression(member.children[0])
+                    if member.children
+                    else None
+                )
                 arguments = tuple(
                     self.expression(child) for child in node.children[1:]
                 )
-                if member.name == 'numel':
+                if member.name == 'numel' and tensor is not None:
                     return TensorQuery(
                         TensorQueryKind.NUMEL,
                         tensor,
@@ -363,7 +370,7 @@ class _Lowerer:
                         _ir_type(node.type_name),
                         self.meta(node),
                     )
-                if member.name == 'dim':
+                if member.name == 'dim' and tensor is not None:
                     index = arguments[0] if arguments else None
                     return TensorQuery(
                         TensorQueryKind.DIM,
@@ -373,10 +380,12 @@ class _Lowerer:
                         self.meta(node),
                     )
                 return Call(
-                    function=member.name or '<member>',
-                    arguments=(tensor, *arguments),
+                    function=member.name or '<dependent-member>',
+                    arguments=((tensor,) if tensor is not None else ())
+                    + arguments,
                     value_type=_ir_type(node.type_name),
                     meta=self.meta(node),
+                    resolved=member.kind == 'MemberExpr',
                 )
         if node.kind in {'CallExpr', 'CXXOperatorCallExpr'} and node.children:
             function, resolved = self.called_target(node.children[0])
