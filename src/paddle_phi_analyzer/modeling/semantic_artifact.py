@@ -48,6 +48,7 @@ class SemanticArtifactBundle:
     source_sha256: str
     command_sha256: str
     entry: str | None
+    entry_type: str | None
     gap_count: int
     readiness: str
     from_cache: bool
@@ -64,6 +65,7 @@ class SemanticArtifactBundle:
             'source_sha256': self.source_sha256,
             'command_sha256': self.command_sha256,
             'entry': self.entry,
+            'entry_type': self.entry_type,
             'gap_count': self.gap_count,
             'readiness': self.readiness,
         }
@@ -112,14 +114,23 @@ def _project_path(root: Path, value: object, label: str) -> Path:
 
 
 def _semantic_payload(
-    *, project_root: Path, ast_path: Path, entry: str | None
+    *,
+    project_root: Path,
+    ast_path: Path,
+    entry: str | None,
+    entry_type: str | None,
 ) -> tuple[dict[str, object], dict[str, str]]:
     unit = load_ast_artifact(ast_path)
     source = _project_path(project_root, unit.source, 'AST source')
     ast_sha256 = _sha256(ast_path)
     source_sha256 = _sha256(source)
     command_sha256 = hashlib.sha256(_canonical(list(unit.command))).hexdigest()
-    result = analyze_semantic_ast(unit, project_root=project_root, entry=entry)
+    result = analyze_semantic_ast(
+        unit,
+        project_root=project_root,
+        entry=entry,
+        entry_type=entry_type,
+    )
     result['ast'] = {
         'path': ast_path.relative_to(project_root).as_posix(),
         'sha256': ast_sha256,
@@ -148,6 +159,7 @@ def _load_bundle(
     ast: Path,
     entry: str | None,
     from_cache: bool,
+    entry_type: str | None = None,
 ) -> SemanticArtifactBundle:
     manifest_path = directory / _MANIFEST
     semantic_path = directory / _RECORD
@@ -155,11 +167,16 @@ def _load_bundle(
     record = _read(semantic_path, '语义 artifact 记录')
     if manifest.get('schema_version') != SEMANTIC_ARTIFACT_SCHEMA_VERSION:
         raise SemanticArtifactError('语义 artifact manifest 版本无效')
+    if manifest.get('entry_type') != entry_type:
+        raise SemanticArtifactError('语义 artifact 入口类型不一致')
     if _sha256(semantic_path) != (manifest.get('semantic') or {}).get('sha256'):
         raise SemanticArtifactError('语义 artifact 记录哈希不一致')
     ast_path = _project_path(project_root, ast, 'AST artifact')
     expected, refs = _semantic_payload(
-        project_root=project_root, ast_path=ast_path, entry=entry
+        project_root=project_root,
+        ast_path=ast_path,
+        entry=entry,
+        entry_type=entry_type,
     )
     if record != expected:
         raise SemanticArtifactError('语义 artifact 与 AST 输入不一致')
@@ -203,6 +220,7 @@ def _load_bundle(
         source_sha256=refs['source_sha256'],
         command_sha256=refs['command_sha256'],
         entry=entry,
+        entry_type=entry_type,
         gap_count=len(gaps),
         readiness=str(record['readiness']),
         from_cache=from_cache,
@@ -210,12 +228,19 @@ def _load_bundle(
 
 
 def prepare_semantic_artifact(
-    *, project_root: Path, ast: Path, entry: str | None
+    *,
+    project_root: Path,
+    ast: Path,
+    entry: str | None,
+    entry_type: str | None = None,
 ) -> SemanticArtifactBundle:
     root = project_root.resolve()
     ast_path = _project_path(root, ast, 'AST artifact')
     payload, refs = _semantic_payload(
-        project_root=root, ast_path=ast_path, entry=entry
+        project_root=root,
+        ast_path=ast_path,
+        entry=entry,
+        entry_type=entry_type,
     )
     artifact_id = (
         'semantic-'
@@ -231,6 +256,7 @@ def prepare_semantic_artifact(
             ast=ast_path,
             entry=entry,
             from_cache=True,
+            entry_type=entry_type,
         )
     temporary = Path(
         tempfile.mkdtemp(prefix='.semantic-artifact.', dir=root_directory)
@@ -257,6 +283,7 @@ def prepare_semantic_artifact(
                 'readiness': payload['readiness'],
             },
             'entry': entry,
+            'entry_type': entry_type,
         }
         (temporary / _MANIFEST).write_text(
             json.dumps(manifest, ensure_ascii=False, indent=2) + '\n',
@@ -272,4 +299,5 @@ def prepare_semantic_artifact(
         ast=ast_path,
         entry=entry,
         from_cache=False,
+        entry_type=entry_type,
     )

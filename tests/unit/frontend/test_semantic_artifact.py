@@ -79,10 +79,16 @@ def test_semantic_artifact_is_persistent_and_cached(tmp_path):
     ast.write_text(json.dumps(_ast(source)), encoding='utf-8')
 
     first = prepare_semantic_artifact(
-        project_root=tmp_path, ast=ast, entry='Kernel'
+        project_root=tmp_path,
+        ast=ast,
+        entry='Kernel',
+        entry_type='void ()',
     )
     second = prepare_semantic_artifact(
-        project_root=tmp_path, ast=ast, entry='Kernel'
+        project_root=tmp_path,
+        ast=ast,
+        entry='Kernel',
+        entry_type='void ()',
     )
     record = json.loads(first.semantic.read_text())
 
@@ -90,6 +96,9 @@ def test_semantic_artifact_is_persistent_and_cached(tmp_path):
     assert first.from_cache is False
     assert second.from_cache is True
     assert first.to_dict(tmp_path) == second.to_dict(tmp_path)
+    assert first.entry_type == 'void ()'
+    assert record['lowering']['entry_resolution']['expected_type'] == 'void ()'
+    assert json.loads(first.manifest.read_text())['entry_type'] == 'void ()'
     assert record['analysis_format'] == 'clang-semantic-facts-v1'
     assert record['ast']['sha256'] == first.ast_sha256
     assert record['readiness'] in {'complete', 'with_gaps'}
@@ -101,7 +110,10 @@ def test_semantic_artifact_rejects_changed_ast(tmp_path):
     ast = tmp_path / 'ast.json'
     ast.write_text(json.dumps(_ast(source)), encoding='utf-8')
     bundle = prepare_semantic_artifact(
-        project_root=tmp_path, ast=ast, entry='Kernel'
+        project_root=tmp_path,
+        ast=ast,
+        entry='Kernel',
+        entry_type='void ()',
     )
     ast.write_text(
         json.dumps({**_ast(source), 'changed': True}), encoding='utf-8'
@@ -118,4 +130,5 @@ def test_semantic_artifact_rejects_changed_ast(tmp_path):
             ast=ast,
             entry='Kernel',
             from_cache=True,
+            entry_type='void ()',
         )

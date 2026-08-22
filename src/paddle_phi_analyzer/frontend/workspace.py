@@ -47,6 +47,7 @@ class AnalysisTarget:
     dtype: str
     source: Path
     entry: str
+    entry_type: str | None = None
 
 
 @dataclass(frozen=True)
@@ -60,6 +61,7 @@ class VerifiedAnalysisTarget:
     dtype: str
     source: Path
     entry: str
+    entry_type: str | None
     inventory_id: str
 
     def to_dict(self) -> dict[str, object]:
@@ -78,6 +80,7 @@ class VerifiedAnalysisTarget:
                 'dtype': self.dtype,
                 'source': str(self.source),
                 'entry': self.entry,
+                'entry_type': self.entry_type,
                 'inventory_id': self.inventory_id,
             },
         }
@@ -134,6 +137,11 @@ def load_source_lock(path: Path) -> PaddleSourceLock:
 
 def load_analysis_target(path: Path) -> AnalysisTarget:
     value = _load_object(path)
+    entry_type = value.get('entry_type')
+    if entry_type is not None and (
+        not isinstance(entry_type, str) or not entry_type
+    ):
+        raise WorkspaceConfigError('配置字段必须是非空字符串：entry_type')
     return AnalysisTarget(
         target_id=_required_text(value, 'target_id'),
         paddle_commit=_commit(value, 'paddle_commit'),
@@ -143,6 +151,7 @@ def load_analysis_target(path: Path) -> AnalysisTarget:
         dtype=_required_text(value, 'dtype'),
         source=_relative_path(value, 'source'),
         entry=_required_text(value, 'entry'),
+        entry_type=entry_type,
     )
 
 
@@ -243,5 +252,6 @@ def verify_analysis_target(
         dtype=target.dtype,
         source=target.source,
         entry=target.entry,
+        entry_type=target.entry_type,
         inventory_id=inventory_id,
     )

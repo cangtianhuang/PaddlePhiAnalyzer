@@ -208,7 +208,10 @@ def prepare_source_bundle(
             filter_name=target.entry,
             recipe=recipe,
         )
-        entry = unit.require_function(target.entry)
+        entry = unit.resolve_function(
+            target.entry,
+            expected_type=target.entry_type,
+        )
 
         ast_path = temporary / _AST
         recipe_path = temporary / _RECIPE

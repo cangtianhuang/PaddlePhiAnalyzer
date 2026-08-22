@@ -7,5 +7,6 @@
   "layout": "ALL_LAYOUT",
   "dtype": "float",
   "source": "paddle/phi/kernels/gpu/load_kernel.cu",
-  "entry": "phi::LoadKernel"
+  "entry": "phi::LoadKernel",
+  "entry_type": "void (const phi::GPUContext &, const std::string &, int64_t, const std::vector<int64_t> &, bool, DenseTensor *)"
 }

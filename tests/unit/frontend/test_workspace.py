@@ -95,6 +95,7 @@ def _prepare_workspace(tmp_path: Path) -> tuple[Path, Path, Path, str]:
                 'dtype': 'float',
                 'source': 'paddle/phi/kernels/gpu/load_kernel.cu',
                 'entry': 'phi::LoadKernel',
+                'entry_type': 'void ()',
             }
         ),
         encoding='utf-8',
@@ -112,6 +113,7 @@ def test_verify_analysis_target_accepts_locked_single_kernel(tmp_path):
     assert result.commit == commit
     assert result.kernel_name == 'load'
     assert result.entry == 'phi::LoadKernel'
+    assert result.entry_type == 'void ()'
     assert result.inventory_id.startswith('load/GPU/ALL_LAYOUT/float/')
 
 
