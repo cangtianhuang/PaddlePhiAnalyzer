@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -19,10 +20,11 @@ from ..frontend.kernel_discovery import discover_kernels
 from ..frontend.profile import load_locked_header_profile
 from ..frontend.semantic_analysis import analyze_ast_unit
 from ..frontend.target import TargetDescriptor, descriptor_from_path
+from ..modeling.dependency_graph import _graph_payload
 from ..modeling.semantic_analysis import analyze_semantic_ast
 from .artifacts import ArtifactIntegrityError
 from .capabilities import CapabilityDescriptor
-from .capability_api import CapabilityContext
+from .capability_api import CapabilityContext, CapabilityInputError
 from .contracts import CapabilityResult, Claim, Gap, content_id
 
 _TOOL_VERSION = __version__
@@ -491,6 +493,134 @@ def _semantic_lower(context: CapabilityContext) -> CapabilityResult:
     )
 
 
+def _dependency_graph(context: CapabilityContext) -> CapabilityResult:
+    capability_id = 'modeling.dependency-graph'
+    candidate_id = context.text('candidate_artifact')
+    model_ids = context.input_payload.get('model_artifacts', [])
+    selection_ids = context.input_payload.get('selection_artifacts', [])
+    if not isinstance(model_ids, list) or not all(
+        isinstance(item, str) and item for item in model_ids
+    ):
+        raise CapabilityInputError('model_artifacts must be a string array')
+    if not isinstance(selection_ids, list) or not all(
+        isinstance(item, str) and item for item in selection_ids
+    ):
+        raise CapabilityInputError('selection_artifacts must be a string array')
+    candidate_payload = _payload(context, candidate_id)
+    if not isinstance(candidate_payload.get('candidates'), list):
+        raise CapabilityInputError(
+            'candidate artifact must contain a candidates array'
+        )
+    model_payloads = [_payload(context, item) for item in model_ids]
+    selection_payloads = [_payload(context, item) for item in selection_ids]
+    input_ids = (candidate_id, *model_ids, *selection_ids)
+    with tempfile.TemporaryDirectory(
+        prefix='.dependency-inputs.',
+        dir=context.project_root / '.workspace',
+    ) as temporary:
+        temporary_root = Path(temporary)
+
+        def materialize(index: int, value: dict[str, object]) -> Path:
+            path = temporary_root / f'{index}.json'
+            path.write_text(
+                json.dumps(value, ensure_ascii=False, sort_keys=True),
+                encoding='utf-8',
+            )
+            return path
+
+        candidate_path = materialize(0, candidate_payload)
+        model_paths = tuple(
+            materialize(index + 1, value)
+            for index, value in enumerate(model_payloads)
+        )
+        selection_paths = tuple(
+            materialize(index + 1 + len(model_payloads), value)
+            for index, value in enumerate(selection_payloads)
+        )
+        graph = _graph_payload(
+            root_path=candidate_path,
+            model_paths=model_paths,
+            selection_paths=selection_paths,
+            project_root=context.project_root,
+        )
+    artifact_refs = {
+        artifact_id: {
+            'kind': 'artifact',
+            'artifact_id': artifact_id,
+            'sha256': context.artifacts.ref(artifact_id).content_sha256,
+        }
+        for artifact_id in input_ids
+    }
+    graph['input_refs'] = list(artifact_refs.values())
+    model_path_to_artifact = {
+        path.resolve()
+        .relative_to(context.project_root.resolve())
+        .as_posix(): artifact_id
+        for path, artifact_id in zip(model_paths, model_ids, strict=True)
+    }
+    for node in graph.get('nodes', []):
+        if not isinstance(node, dict):
+            continue
+        model_refs = node.get('model_refs')
+        if not isinstance(model_refs, list):
+            continue
+        rewritten: list[dict[str, object]] = []
+        for model_ref in model_refs:
+            if not isinstance(model_ref, dict):
+                continue
+            artifact_id = model_path_to_artifact.get(str(model_ref.get('path')))
+            if artifact_id is None:
+                rewritten.append(model_ref)
+                continue
+            rewritten_ref = {
+                key: value
+                for key, value in model_ref.items()
+                if key not in {'path', 'sha256'}
+            }
+            rewritten_ref.update(artifact_refs[artifact_id])
+            rewritten.append(rewritten_ref)
+        node['model_refs'] = rewritten
+    ref = context.artifacts.put_json(
+        'dependency-graph',
+        'dependency-graph-manifest-v1',
+        graph,
+        tool_id=capability_id,
+        tool_version=_TOOL_VERSION,
+        environment_fingerprint=context.session.identity.environment_id,
+        inputs=input_ids,
+        parameters={
+            'candidate_artifact': candidate_id,
+            'model_artifacts': model_ids,
+            'selection_artifacts': selection_ids,
+        },
+    )
+    gaps = tuple(
+        _gap(
+            capability_id=capability_id,
+            code=str(item.get('code') or 'dependency-gap'),
+            statement=str(
+                item.get('message') or 'dependency graph is incomplete'
+            ),
+            evidence=(ref.artifact_id, *input_ids),
+        )
+        for item in graph.get('gaps', [])
+        if isinstance(item, dict)
+    )
+    return CapabilityResult(
+        capability_id=capability_id,
+        status='incomplete' if gaps else 'ok',
+        artifacts=(ref,),
+        claims=(
+            _claim(
+                capability_id=capability_id,
+                statement='dependency graph was materialized from explicit artifacts',
+                evidence=(ref.artifact_id, *input_ids),
+            ),
+        ),
+        gaps=gaps,
+    )
+
+
 def register_frontend_capabilities(registry: Any) -> None:
     registry.register(
         CapabilityDescriptor(
@@ -545,4 +675,15 @@ def register_frontend_capabilities(registry: Any) -> None:
             failure_modes=('blocked', 'incomplete', 'recoverable'),
         ),
         _semantic_lower,
+    )
+    registry.register(
+        CapabilityDescriptor(
+            capability_id='modeling.dependency-graph',
+            version='1',
+            description='Materialize dependency closure from explicit model artifacts',
+            consumes=('dependency-candidates', 'function-model', 'selection'),
+            produces=('dependency-graph',),
+            failure_modes=('blocked', 'incomplete', 'recoverable'),
+        ),
+        _dependency_graph,
     )

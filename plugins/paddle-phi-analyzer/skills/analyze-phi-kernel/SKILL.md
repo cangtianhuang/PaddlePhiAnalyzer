@@ -31,11 +31,17 @@ plugins/paddle-phi-analyzer/scripts/phi-tool session-create \
 plugins/paddle-phi-analyzer/scripts/phi-tool capabilities
 ```
 
-根据当前 artifact heads、claims 和 gaps 选择 capability。当前可用 frontend 能力包括
-`frontend.inventory`、`frontend.kernel-discover`、`frontend.ast-build` 和
-`frontend.semantic` 和 `modeling.semantic-lower`。每次调用都记录 capability、输入 JSON、
+根据当前 artifact heads、claims 和 gaps 选择 capability。当前可用能力包括
+`frontend.inventory`、`frontend.kernel-discover`、`frontend.ast-build`、
+`frontend.semantic`、`modeling.semantic-lower` 和 `modeling.dependency-graph`。依赖图能力
+需要 Explorer 显式提供候选、函数模型和选择 artifact；每次调用都记录 capability、输入 JSON、
 输出 JSON、actor、理由、预算、artifact refs 和 gap。不要把 capability 的
 推荐顺序当作强制流程；工具 precondition、scope、effects 和 lineage 是真正约束。
+
+`modeling.dependency-graph` 只从 immutable artifact lineage 组装依赖闭包，不读取工作区中
+临时或旧的 bundle。其输出是 `dependency-graph` artifact；模型缺失、递归依赖、外部边界
+和待选择候选都会使结果保持 `incomplete` 并留下 gap，Explorer 可以据此扩展 scope、补充
+模型或选择替代能力。
 
 未注册 capability 的 `capability-invoke` 返回 `blocked`；不要用旧命令或直接 Python
 调用绕过 registry。

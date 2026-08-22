@@ -9,10 +9,11 @@
    建立 session/artifact/claim/gap/event/policy 契约。
 2. **Runtime graph**：实现全局 immutable artifact store、scope policy、事件 lineage、
    session snapshot 和完整性冻结。
-3. **Capability adapters**：逐步迁移 inventory、AST、semantic、dependency、boundary、
+3. **Capability adapters**：已迁移 inventory、AST、semantic、dependency；继续迁移 boundary、
    symbolic-path、proof 和 report。每项 capability 独立声明输入、输出和失败模式。
-4. **Semantic coverage**：`modeling.semantic-lower` 已接入入口解析和 IR/kernel model；继续
-   补全重载/模板绑定、跨函数参数和类型范围；未知事实一律保留为 gap。
+4. **Semantic coverage**：`modeling.semantic-lower` 已接入入口解析和 IR/kernel model，
+   `modeling.dependency-graph` 已接入显式候选/模型/选择 lineage；继续补全重载/模板绑定、
+   跨函数参数和类型范围；未知事实一律保留为 gap。
 5. **Path and proof**：扩展整数范围、溢出、循环摘要、内存和 launch 契约，建立 objective
    acceptance gate。
 6. **Explorer evaluation**：测试动态顺序、替代工具、重试、scope 扩展、证据冲突、篡改、

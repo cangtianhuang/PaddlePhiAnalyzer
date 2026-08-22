@@ -90,6 +90,20 @@ plugins/paddle-phi-analyzer/scripts/phi-tool dependency-graph \
 缺少模型都会留下 gap。结果写入 `.workspace/dependency-graphs/<graph-id>/`，输入文件哈希和
 图内容哈希共同绑定，输入变化或 artifact 篡改会拒绝恢复。
 
+在 Explorer session 中，应优先通过 `modeling.dependency-graph` capability 组装依赖闭包：
+`candidate_artifact` 必须引用候选 artifact，`model_artifacts` 和
+`selection_artifacts` 分别引用函数模型和选择结果。capability 输出全局 immutable
+`dependency-graph` artifact，并把所有输入 artifact 纳入 `inputs` lineage；缺失模型、
+递归环或待选择候选保持为 `incomplete` gap。该路径不会读取或复用旧的 dependency bundle：
+
+```json
+{
+  "candidate_artifact": "<dependency-candidates-artifact-id>",
+  "model_artifacts": ["<function-model-artifact-id>"],
+  "selection_artifacts": ["<selection-artifact-id>"]
+}
+```
+
 将 AST lowering 持久化为语义 artifact：
 
 ```bash
