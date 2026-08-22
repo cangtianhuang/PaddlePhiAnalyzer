@@ -287,6 +287,74 @@ def _z3_expression(
         return None
 
 
+def _integer_range(expression: object) -> tuple[int, int] | None:
+    """Recover finite ranges emitted by the semantic frontend."""
+    if not isinstance(expression, dict):
+        return None
+    value = expression.get('range')
+    if (
+        isinstance(value, dict)
+        and isinstance(value.get('min'), int)
+        and isinstance(value.get('max'), int)
+    ):
+        return value['min'], value['max']
+    kind = expression.get('kind')
+    if kind == 'cast':
+        return _integer_range(expression.get('value'))
+    if kind == 'unary' and expression.get('operator') == '-':
+        nested = _integer_range(expression.get('value'))
+        if nested is not None:
+            return -nested[1], -nested[0]
+    if kind == 'binary':
+        left = _integer_range(expression.get('left'))
+        right = _integer_range(expression.get('right'))
+        operator = expression.get('operator')
+        if left is None or right is None:
+            return None
+        if operator == '+':
+            return left[0] + right[0], left[1] + right[1]
+        if operator == '-':
+            return left[0] - right[1], left[1] - right[0]
+        if operator == '*':
+            values = [
+                left[0] * right[0],
+                left[0] * right[1],
+                left[1] * right[0],
+                left[1] * right[1],
+            ]
+            return min(values), max(values)
+        if operator in {'/', '%'} and not right[0] <= 0 <= right[1]:
+            values = [
+                left[0] // right[0],
+                left[0] // right[1],
+                left[1] // right[0],
+                left[1] // right[1],
+            ]
+            return min(values), max(values)
+    return None
+
+
+def _range_proves_arithmetic(expression: object) -> bool:
+    if not isinstance(expression, dict):
+        return False
+    bounds = _integer_range(expression)
+    if bounds is None:
+        return False
+    type_name = expression.get('type')
+    if not isinstance(type_name, str):
+        return True
+    normalized = type_name.replace(' ', '')
+    if normalized in {'int32', 'signedint'}:
+        return bounds[0] >= -(1 << 31) and bounds[1] < (1 << 31)
+    if normalized in {'uint32', 'unsignedint', 'unsigned'}:
+        return bounds[0] >= 0 and bounds[1] < (1 << 32)
+    if normalized in {'int64', 'long', 'longint', 'longlong'}:
+        return bounds[0] >= -(1 << 63) and bounds[1] < (1 << 63)
+    if normalized in {'uint64', 'size_t', 'unsignedlong', 'unsignedlonglong'}:
+        return bounds[0] >= 0 and bounds[1] < (1 << 64)
+    return True
+
+
 def _expression_blockers(
     expression: object, condition_id: str
 ) -> list[dict[str, object]]:
@@ -295,7 +363,9 @@ def _expression_blockers(
         return blockers
     if expression.get('kind') == 'binary':
         operator = expression.get('operator')
-        if operator in {'+', '-', '*'}:
+        if operator in {'+', '-', '*'} and not _range_proves_arithmetic(
+            expression
+        ):
             blockers.append(
                 {
                     'code': 'integer-overflow-unproven',
@@ -304,13 +374,15 @@ def _expression_blockers(
                 }
             )
         if operator in {'/', '%'}:
-            blockers.append(
-                {
-                    'code': 'division-safety-unproven',
-                    'message': '除法或取模的除数非零及溢出条件尚未证明。',
-                    'condition_id': condition_id,
-                }
-            )
+            divisor = _integer_range(expression.get('right'))
+            if divisor is None or divisor[0] <= 0 <= divisor[1]:
+                blockers.append(
+                    {
+                        'code': 'division-safety-unproven',
+                        'message': '除法或取模的除数非零及溢出条件尚未证明。',
+                        'condition_id': condition_id,
+                    }
+                )
         blockers.extend(
             _expression_blockers(expression.get('left'), condition_id)
         )

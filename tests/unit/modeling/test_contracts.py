@@ -39,3 +39,15 @@ def test_contract_index_loads_only_project_local_records(tmp_path):
     assert binding.status == 'observed'
     assert binding.evidence_ids
     assert index.sources[0]['source'] == 'model.json'
+
+
+def test_contract_index_requires_transitive_nested_models():
+    parent = _model('parent')
+    parent['functions'][0]['new_dependency_candidates'] = [
+        {'function': 'child'}
+    ]
+    child = _model('child', gaps=[{'code': 'unmodeled'}])
+    index = build_contract_index([(None, parent), (None, child)])
+
+    assert index.bind('parent').status == 'unknown'
+    assert index.bind('child').status == 'unknown'

@@ -341,6 +341,14 @@ def _model_scope(
     return scope, steps, gaps
 
 
+def _argument_binding_complete(scope: dict[str, object]) -> bool:
+    bindings = scope.get('argument_bindings')
+    return bool(bindings) and all(
+        isinstance(item, dict) and item.get('status') == 'bound'
+        for item in bindings
+    )
+
+
 def _compose_record(
     *,
     project_root: Path,
@@ -477,19 +485,22 @@ def _compose_record(
             'function': candidate.get('function'),
             'locations': candidate.get('sites', []),
             'related_entry_parameters': candidate.get('parameter_names', []),
-            'argument_binding': 'parameter_names_only',
+            'argument_binding': (
+                'bound' if _argument_binding_complete(scope) else 'unknown'
+            ),
         }
         edges.append({'edge_id': _stable_id('edge-', edge), **edge})
-        gaps.append(
-            _gap(
-                scope_id=candidate_id,
-                code='call-argument-binding-incomplete',
-                message=(
-                    '入口调用只确认了涉及哪些入口参数，尚未逐个对应到被调函数参数。'
-                ),
-                evidence_id=model_input.evidence_id,
+        if not _argument_binding_complete(scope):
+            gaps.append(
+                _gap(
+                    scope_id=candidate_id,
+                    code='call-argument-binding-incomplete',
+                    message=(
+                        '入口调用只确认了涉及哪些入口参数，尚未逐个对应到被调函数参数。'
+                    ),
+                    evidence_id=model_input.evidence_id,
+                )
             )
-        )
 
     dependency_scope_ids = {item['scope_id'] for item in scopes}
     for candidate_id in sorted(followed_model_calls):
@@ -516,17 +527,20 @@ def _compose_record(
             'function': candidate.get('function'),
             'locations': candidate.get('locations', []),
             'related_entry_parameters': [],
-            'argument_binding': 'unavailable',
+            'argument_binding': (
+                'bound' if _argument_binding_complete(scope) else 'unknown'
+            ),
         }
         edges.append({'edge_id': _stable_id('edge-', edge), **edge})
-        gaps.append(
-            _gap(
-                scope_id=candidate_id,
-                code='call-argument-binding-incomplete',
-                message='父函数调用尚未逐个对应到该函数参数。',
-                evidence_id=model_input.evidence_id,
+        if not _argument_binding_complete(scope):
+            gaps.append(
+                _gap(
+                    scope_id=candidate_id,
+                    code='call-argument-binding-incomplete',
+                    message='父函数调用尚未逐个对应到该函数参数。',
+                    evidence_id=model_input.evidence_id,
+                )
             )
-        )
 
     scopes.sort(
         key=lambda item: (item['scope_id'] != 'entry', str(item['scope_id']))

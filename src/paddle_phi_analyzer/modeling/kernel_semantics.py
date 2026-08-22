@@ -83,6 +83,93 @@ def _type_name(value: object) -> str:
     return 'unknown'
 
 
+def _integer_bounds(value: object) -> dict[str, int] | None:
+    if not isinstance(value, MachineIntegerType):
+        return None
+    if value.signed:
+        return {
+            'min': -(1 << (value.bits - 1)),
+            'max': (1 << (value.bits - 1)) - 1,
+        }
+    return {'min': 0, 'max': (1 << value.bits) - 1}
+
+
+def _expression_bounds(expression: object) -> dict[str, int] | None:
+    if isinstance(expression, IntegerLiteral):
+        return {'min': expression.value, 'max': expression.value}
+    if isinstance(expression, Variable):
+        return _integer_bounds(expression.value_type)
+    if isinstance(expression, Cast):
+        source = _expression_bounds(expression.value)
+        target = _integer_bounds(expression.target_type)
+        if source is None or target is None:
+            return None
+        if source['min'] < target['min'] or source['max'] > target['max']:
+            return None
+        return source
+    if isinstance(expression, Unary):
+        value = _expression_bounds(expression.value)
+        if value is None:
+            return None
+        if expression.operator == '-':
+            result = {'min': -value['max'], 'max': -value['min']}
+        else:
+            result = value
+        target = _integer_bounds(expression.value_type)
+        if (
+            target is None
+            or result['min'] < target['min']
+            or result['max'] > target['max']
+        ):
+            return None
+        return result
+    if isinstance(expression, Binary):
+        left = _expression_bounds(expression.left)
+        right = _expression_bounds(expression.right)
+        if left is None or right is None:
+            return None
+        operator = expression.operator
+        if operator == '+':
+            result = {
+                'min': left['min'] + right['min'],
+                'max': left['max'] + right['max'],
+            }
+        elif operator == '-':
+            result = {
+                'min': left['min'] - right['max'],
+                'max': left['max'] - right['min'],
+            }
+        elif operator == '*':
+            values = [
+                left['min'] * right['min'],
+                left['min'] * right['max'],
+                left['max'] * right['min'],
+                left['max'] * right['max'],
+            ]
+            result = {'min': min(values), 'max': max(values)}
+        elif operator in {'/', '%'}:
+            if right['min'] <= 0 <= right['max']:
+                return None
+            values = [
+                left['min'] // right['min'],
+                left['min'] // right['max'],
+                left['max'] // right['min'],
+                left['max'] // right['max'],
+            ]
+            result = {'min': min(values), 'max': max(values)}
+        else:
+            return None
+        target = _integer_bounds(expression.value_type)
+        if (
+            target is None
+            or result['min'] < target['min']
+            or result['max'] > target['max']
+        ):
+            return None
+        return result
+    return None
+
+
 def _location(meta: object, *, project_root: Path) -> dict[str, object] | None:
     source = getattr(meta, 'source', None)
     file_value = getattr(source, 'file', None)
@@ -117,12 +204,14 @@ def _expr_summary(
     if depth > 32:
         return {'kind': 'unknown', 'reason': 'expression-depth-limit'}
     if isinstance(expression, IntegerLiteral):
-        return {
+        result = {
             'kind': 'integer',
             'value': expression.value,
             'type': _type_name(expression.value_type),
             'location': _location(expression.meta, project_root=project_root),
         }
+        result['range'] = {'min': expression.value, 'max': expression.value}
+        return result
     if isinstance(expression, StringLiteral):
         return {
             'kind': 'string',
@@ -137,12 +226,16 @@ def _expr_summary(
             'location': _location(expression.meta, project_root=project_root),
         }
     if isinstance(expression, Variable):
-        return {
+        result = {
             'kind': 'variable',
             'name': expression.name,
             'type': _type_name(expression.value_type),
             'location': _location(expression.meta, project_root=project_root),
         }
+        bounds = _expression_bounds(expression)
+        if bounds is not None:
+            result['range'] = bounds
+        return result
     if isinstance(expression, TensorQuery):
         result: dict[str, object] = {
             'kind': 'tensor-query',
@@ -163,7 +256,7 @@ def _expr_summary(
             )
         return result
     if isinstance(expression, Binary):
-        return {
+        result = {
             'kind': 'binary',
             'operator': expression.operator,
             'left': _expr_summary(
@@ -179,8 +272,12 @@ def _expr_summary(
             'type': _type_name(expression.value_type),
             'location': _location(expression.meta, project_root=project_root),
         }
+        bounds = _expression_bounds(expression)
+        if bounds is not None:
+            result['range'] = bounds
+        return result
     if isinstance(expression, Unary):
-        return {
+        result = {
             'kind': 'unary',
             'operator': expression.operator,
             'value': _expr_summary(
@@ -191,8 +288,12 @@ def _expr_summary(
             'type': _type_name(expression.value_type),
             'location': _location(expression.meta, project_root=project_root),
         }
+        bounds = _expression_bounds(expression)
+        if bounds is not None:
+            result['range'] = bounds
+        return result
     if isinstance(expression, Cast):
-        return {
+        result = {
             'kind': 'cast',
             'cast_kind': expression.cast_kind,
             'explicit': expression.explicit,
@@ -204,6 +305,10 @@ def _expr_summary(
             'type': _type_name(expression.target_type),
             'location': _location(expression.meta, project_root=project_root),
         }
+        bounds = _expression_bounds(expression)
+        if bounds is not None:
+            result['range'] = bounds
+        return result
     if isinstance(expression, Call):
         return {
             'kind': 'call',
@@ -334,6 +439,7 @@ def _model_call(
         contract = {
             'status': 'observed',
             'evidence_ids': (),
+            'effects': (),
             'reason': '条件运算符由本地 IR 直接建模。',
         }
     elif short_name in _MEMORY_NAMES:
@@ -353,6 +459,7 @@ def _model_call(
         contract = {
             'status': binding.status if binding is not None else 'unknown',
             'evidence_ids': binding.evidence_ids if binding is not None else (),
+            'effects': binding.effects if binding is not None else (),
             'reason': binding.reason
             if binding is not None
             else '没有提供匹配的函数契约证据。',
@@ -363,6 +470,7 @@ def _model_call(
         'resolved': expression.resolved,
         'contract_status': contract['status'],
         'contract_evidence_ids': list(contract['evidence_ids']),
+        'contract_effects': [dict(item) for item in contract['effects']],
         'contract_reason': contract['reason'],
         'category': category,
         'argument_count': len(expression.arguments),
@@ -435,6 +543,11 @@ def build_kernel_semantic_model(
                 'contract_evidence_ids': list(
                     call.get('contract_evidence_ids', [])
                 ),
+                'contract_effects': [
+                    dict(item)
+                    for item in call.get('contract_effects', [])
+                    if isinstance(item, dict)
+                ],
                 'contract_reason': call.get('contract_reason'),
                 'categories': set(),
                 'call_count': 0,
@@ -455,6 +568,11 @@ def build_kernel_semantic_model(
             for value in call.get('contract_evidence_ids', [])
             if value not in evidence_ids
         )
+        effects = record['contract_effects']
+        assert isinstance(effects, list)
+        for effect in call.get('contract_effects', []):
+            if isinstance(effect, dict) and effect not in effects:
+                effects.append(dict(effect))
         if record['contract_status'] != 'observed':
             record['contract_reason'] = call.get('contract_reason')
         categories = record['categories']
@@ -565,31 +683,33 @@ def build_kernel_semantic_model(
                 for node in _all_expr_nodes(expression.tensor)
             )
         )
-        parameter_usage.append(
-            {
-                'name': name,
-                'type': _type_name(parameter.value_type),
-                'role': _parameter_role(parameter.value_type),
-                'use_count': use_count,
-                'tensor_query_count': query_count,
-                'shape': {
-                    'status': 'observed' if query_count else 'unknown',
-                    'query_count': query_count,
-                },
-                'dtype': {
-                    'status': 'unknown',
-                    'reason': 'normalized AST 没有运行时 Tensor dtype 绑定。',
-                },
-                'bytes': {
-                    'status': 'unknown',
-                    'reason': '字节数需要 dtype、shape 和调用约定共同证明。',
-                },
-                'offset': {
-                    'status': 'unknown',
-                    'reason': '偏移需要指针/stride 语义和所有路径共同证明。',
-                },
-            }
-        )
+        parameter_record: dict[str, object] = {
+            'name': name,
+            'type': _type_name(parameter.value_type),
+            'role': _parameter_role(parameter.value_type),
+            'use_count': use_count,
+            'tensor_query_count': query_count,
+            'shape': {
+                'status': 'observed' if query_count else 'unknown',
+                'query_count': query_count,
+            },
+            'dtype': {
+                'status': 'unknown',
+                'reason': 'normalized AST 没有运行时 Tensor dtype 绑定。',
+            },
+            'bytes': {
+                'status': 'unknown',
+                'reason': '字节数需要 dtype、shape 和调用约定共同证明。',
+            },
+            'offset': {
+                'status': 'unknown',
+                'reason': '偏移需要指针/stride 语义和所有路径共同证明。',
+            },
+        }
+        bounds = _integer_bounds(parameter.value_type)
+        if bounds is not None:
+            parameter_record['range'] = bounds
+        parameter_usage.append(parameter_record)
     shape_queries = [
         _expr_summary(expression, project_root=root)
         for expression in expression_nodes
