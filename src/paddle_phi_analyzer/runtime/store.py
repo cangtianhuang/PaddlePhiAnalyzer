@@ -81,6 +81,7 @@ from ..modeling.model_call_source_bundle import (
     completed_model_call_source_ids,
     load_model_call_source_bundle,
 )
+from ..modeling.semantic_artifact import prepare_semantic_artifact
 from ..reporting.report_bundle import load_report_bundle
 from .artifacts import canonical_json, sha256_file, write_json
 from .contracts import (
@@ -1319,6 +1320,12 @@ class RunStore(StageOperations):
         if not isinstance(data, dict):
             raise RunStateError('IR_READY 缺少统一边界证据')
         context = self._boundary_bundle_context(record, evidence_by_id)
+        _, _, source_target, _, source_bundle = self._source_context(record)
+        semantic_artifact = prepare_semantic_artifact(
+            project_root=self.project_root,
+            ast=source_bundle.directory / 'ast.json',
+            entry=source_target.entry,
+        )
         bundle = load_boundary_bundle(
             project_root=self.project_root,
             directory=self._run_directory(record.run_id) / 'boundary-model',
@@ -1333,6 +1340,7 @@ class RunStore(StageOperations):
             model_call_bundle=context[6],
             model_call_selection=context[7],
             model_call_models=context[8],
+            semantic_artifact=semantic_artifact,
         )
         if data != bundle.to_dict(self.project_root):
             raise RunStateError('统一边界资料与状态证据不一致')
@@ -1359,6 +1367,12 @@ class RunStore(StageOperations):
         evidence_by_id: dict[str, dict[str, Any]] | None = None,
     ) -> tuple[AnalysisTarget, Any]:
         context = self._boundary_bundle_context(record, evidence_by_id)
+        _, _, source_target, _, source_bundle = self._source_context(record)
+        semantic_artifact = prepare_semantic_artifact(
+            project_root=self.project_root,
+            ast=source_bundle.directory / 'ast.json',
+            entry=source_target.entry,
+        )
         boundary_evidence_id = self._latest_evidence_id(
             record, tool='run-boundary-compose'
         )
@@ -1376,6 +1390,7 @@ class RunStore(StageOperations):
             model_call_bundle=context[6],
             model_call_selection=context[7],
             model_call_models=context[8],
+            semantic_artifact=semantic_artifact,
         )
         _, _, target, paddle_root, source_bundle = self._source_context(record)
         bundle = load_boundary_condition_bundle(

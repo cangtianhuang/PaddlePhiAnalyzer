@@ -29,6 +29,7 @@ from ..modeling.dependency_selection import DependencySelectionBundle
 from ..modeling.input_bundle import InputBundle
 from ..modeling.model_call_bundle import ModelCallBundle
 from ..modeling.model_call_selection import ModelCallSelectionBundle
+from ..modeling.semantic_artifact import SemanticArtifactBundle
 
 BOUNDARY_BUNDLE_SCHEMA_VERSION = 1
 _RECORD = Path('boundary-model.json')
@@ -320,6 +321,7 @@ def _model_scope(
 
 def _compose_record(
     *,
+    project_root: Path,
     run_directory: Path,
     target: AnalysisTarget,
     paddle_commit: str,
@@ -331,6 +333,7 @@ def _compose_record(
     model_call_bundle: ModelCallBundle,
     model_call_selection: ModelCallSelectionBundle,
     model_call_models: tuple[BoundaryModelInput, ...],
+    semantic_artifact: SemanticArtifactBundle | None = None,
 ) -> dict[str, object]:
     input_model = _read_json(
         input_bundle.directory / 'input-model.json', '输入描述'
@@ -510,7 +513,7 @@ def _compose_record(
     steps.sort(key=lambda item: str(item['step_id']))
     gaps = list({item['gap_id']: item for item in gaps}.values())
     gaps.sort(key=lambda item: item['gap_id'])
-    return {
+    result = {
         'schema_version': BOUNDARY_BUNDLE_SCHEMA_VERSION,
         'run_id': run_directory.name,
         'target_id': target.target_id,
@@ -524,6 +527,9 @@ def _compose_record(
         'gaps': gaps,
         'classification': None,
     }
+    if semantic_artifact is not None:
+        result['semantic_artifact'] = semantic_artifact.to_dict(project_root)
+    return result
 
 
 @dataclass(frozen=True)
@@ -537,9 +543,10 @@ class BoundaryBundle:
     edge_count: int
     step_count: int
     gap_count: int
+    semantic_artifact: SemanticArtifactBundle | None = None
 
     def to_dict(self, project_root: Path) -> dict[str, object]:
-        return {
+        result = {
             'directory': self.directory.relative_to(project_root).as_posix(),
             'manifest': self.manifest.relative_to(project_root).as_posix(),
             'manifest_sha256': self.manifest_sha256,
@@ -550,6 +557,11 @@ class BoundaryBundle:
             'step_count': self.step_count,
             'gap_count': self.gap_count,
         }
+        if self.semantic_artifact is not None:
+            result['semantic_artifact'] = self.semantic_artifact.to_dict(
+                project_root
+            )
+        return result
 
 
 def prepare_boundary_bundle(
@@ -566,6 +578,7 @@ def prepare_boundary_bundle(
     model_call_bundle: ModelCallBundle,
     model_call_selection: ModelCallSelectionBundle,
     model_call_models: tuple[BoundaryModelInput, ...],
+    semantic_artifact: SemanticArtifactBundle | None = None,
 ) -> BoundaryBundle:
     directory = run_directory / 'boundary-model'
     if directory.exists():
@@ -583,8 +596,10 @@ def prepare_boundary_bundle(
             model_call_bundle=model_call_bundle,
             model_call_selection=model_call_selection,
             model_call_models=model_call_models,
+            semantic_artifact=semantic_artifact,
         )
     record = _compose_record(
+        project_root=project_root,
         run_directory=run_directory,
         target=target,
         paddle_commit=paddle_commit,
@@ -596,6 +611,7 @@ def prepare_boundary_bundle(
         model_call_bundle=model_call_bundle,
         model_call_selection=model_call_selection,
         model_call_models=model_call_models,
+        semantic_artifact=semantic_artifact,
     )
     temporary = Path(
         tempfile.mkdtemp(prefix='.boundary-model.', dir=run_directory)
@@ -656,6 +672,7 @@ def prepare_boundary_bundle(
         model_call_bundle=model_call_bundle,
         model_call_selection=model_call_selection,
         model_call_models=model_call_models,
+        semantic_artifact=semantic_artifact,
     )
 
 
@@ -674,6 +691,7 @@ def load_boundary_bundle(
     model_call_bundle: ModelCallBundle,
     model_call_selection: ModelCallSelectionBundle,
     model_call_models: tuple[BoundaryModelInput, ...],
+    semantic_artifact: SemanticArtifactBundle | None = None,
 ) -> BoundaryBundle:
     manifest_path = directory / _MANIFEST
     record_path = directory / _RECORD
@@ -711,6 +729,7 @@ def load_boundary_bundle(
     if _sha256(record_path) != summary.get('sha256'):
         raise BoundaryBundleError('统一边界记录发生变化')
     recomposed = _compose_record(
+        project_root=project_root,
         run_directory=run_directory,
         target=target,
         paddle_commit=paddle_commit,
@@ -722,9 +741,18 @@ def load_boundary_bundle(
         model_call_bundle=model_call_bundle,
         model_call_selection=model_call_selection,
         model_call_models=model_call_models,
+        semantic_artifact=semantic_artifact,
     )
     if record != recomposed:
         raise BoundaryBundleError('统一边界记录与上游资料不一致')
+    semantic_record = record.get('semantic_artifact')
+    if semantic_artifact is None and semantic_record is not None:
+        raise BoundaryBundleError('统一边界记录需要语义 artifact 输入')
+    if (
+        semantic_artifact is not None
+        and semantic_record != semantic_artifact.to_dict(project_root)
+    ):
+        raise BoundaryBundleError('统一边界记录的语义 artifact 不一致')
     counts = {
         'scope_count': len(_required_list(record, 'scopes', '统一边界记录')),
         'edge_count': len(_required_list(record, 'edges', '统一边界记录')),
@@ -750,5 +778,6 @@ def load_boundary_bundle(
         manifest_sha256=_sha256(manifest_path),
         record_sha256=_sha256(record_path),
         readiness=readiness,
+        semantic_artifact=semantic_artifact,
         **counts,
     )

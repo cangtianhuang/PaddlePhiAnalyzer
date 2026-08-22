@@ -44,6 +44,7 @@ from ..modeling.model_call_source_bundle import (
     load_model_call_source_bundle,
     prepare_model_call_source_bundle,
 )
+from ..modeling.semantic_artifact import prepare_semantic_artifact
 from ..reporting.report_bundle import prepare_report_bundle
 from .contracts import (
     RunStateError,
@@ -853,6 +854,12 @@ class StageOperations:
                     f'当前状态不能建立统一边界资料：{record.state.value}'
                 )
             context = self._boundary_bundle_context(record)
+            _, _, source_target, _, source_bundle = self._source_context(record)
+            semantic_artifact = prepare_semantic_artifact(
+                project_root=self.project_root,
+                ast=source_bundle.directory / 'ast.json',
+                entry=source_target.entry,
+            )
             bundle = prepare_boundary_bundle(
                 project_root=self.project_root,
                 run_directory=self._run_directory(run_id),
@@ -866,6 +873,7 @@ class StageOperations:
                 model_call_bundle=context[6],
                 model_call_selection=context[7],
                 model_call_models=context[8],
+                semantic_artifact=semantic_artifact,
             )
             next_state = RunState.IR_READY
             result = ToolResult(
@@ -895,6 +903,12 @@ class StageOperations:
                     f'当前状态不能建立边界条件资料：{record.state.value}'
                 )
             context = self._boundary_bundle_context(record)
+            _, _, source_target, _, source_bundle = self._source_context(record)
+            semantic_artifact = prepare_semantic_artifact(
+                project_root=self.project_root,
+                ast=source_bundle.directory / 'ast.json',
+                entry=source_target.entry,
+            )
             boundary_evidence_id = self._latest_evidence_id(
                 record, tool='run-boundary-compose'
             )
@@ -912,6 +926,7 @@ class StageOperations:
                 model_call_bundle=context[6],
                 model_call_selection=context[7],
                 model_call_models=context[8],
+                semantic_artifact=semantic_artifact,
             )
             _, _, target, paddle_root, source_bundle = self._source_context(
                 record
