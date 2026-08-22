@@ -30,6 +30,7 @@ from ..modeling.input_bundle import InputBundle
 from ..modeling.model_call_bundle import ModelCallBundle
 from ..modeling.model_call_selection import ModelCallSelectionBundle
 from ..modeling.semantic_artifact import SemanticArtifactBundle
+from .call_binding import bind_argument_type_sets
 
 BOUNDARY_BUNDLE_SCHEMA_VERSION = 1
 _RECORD = Path('boundary-model.json')
@@ -316,6 +317,27 @@ def _model_scope(
         ],
         'new_call_count': len(new_calls),
     }
+    argument_type_sets = candidate.get('argument_type_sets')
+    if argument_type_sets is not None:
+        bindings = bind_argument_type_sets(
+            argument_type_sets,
+            [item for item in functions if isinstance(item, dict)],
+        )
+        scope['argument_bindings'] = bindings
+        for binding in bindings:
+            if binding.get('status') != 'bound':
+                gaps.append(
+                    _gap(
+                        scope_id=candidate_id,
+                        code='call-argument-binding-incomplete',
+                        message=str(
+                            binding.get(
+                                'reason', '调用实参与函数模型参数未完整对应。'
+                            )
+                        ),
+                        evidence_id=model_input.evidence_id,
+                    )
+                )
     return scope, steps, gaps
 
 

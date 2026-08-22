@@ -15,6 +15,7 @@
 from pathlib import Path
 
 from paddle_phi_analyzer.analysis.call_binding import (
+    bind_argument_type_sets,
     bind_call_parameters,
     locate_calls,
 )
@@ -89,6 +90,28 @@ def test_locates_normal_call_and_binds_arguments(tmp_path):
         'size',
     ]
     assert [item['parameter_name'] for item in bound['arguments']] == [
+        'input',
+        'bytes',
+    ]
+
+
+def test_binds_persisted_argument_type_sets():
+    bindings = bind_argument_type_sets(
+        [['Stream', 'size_t'], ['Stream', 'size_t']],
+        [
+            {
+                'model_id': 'model-1',
+                'signature': 'void (Stream, size_t)',
+                'parameters': [
+                    {'name': 'input', 'type': 'Stream'},
+                    {'name': 'bytes', 'type': 'size_t'},
+                ],
+            }
+        ],
+    )
+
+    assert [item['status'] for item in bindings] == ['bound', 'bound']
+    assert [item['parameter_name'] for item in bindings[0]['arguments']] == [
         'input',
         'bytes',
     ]

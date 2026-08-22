@@ -144,6 +144,7 @@ def _make_candidates(
                 'sites': [],
                 'parameter_names': [],
                 'argument_counts': [],
+                'argument_type_sets': [],
                 'resolution': [],
             },
         )
@@ -172,6 +173,19 @@ def _make_candidates(
             )
             if argument_count not in argument_counts:
                 argument_counts.append(argument_count)
+            arguments = children if kind == 'CXXConstructExpr' else children[1:]
+            argument_types = [
+                value.get('type_name') if isinstance(value, dict) else None
+                for value in arguments
+            ]
+            argument_types = [
+                value if isinstance(value, str) and value else '<unknown>'
+                for value in argument_types
+            ]
+            type_sets = candidate['argument_type_sets']
+            assert isinstance(type_sets, list)
+            if argument_types not in type_sets:
+                type_sets.append(argument_types)
     candidates = sorted(
         grouped.values(), key=lambda item: str(item['candidate_id'])
     )

@@ -374,3 +374,44 @@ def bind_call_parameters(
             for function in arity_matches
         ],
     }
+
+
+def bind_argument_type_sets(
+    argument_type_sets: object,
+    functions: list[dict[str, Any]],
+) -> list[dict[str, object]]:
+    """Bind persisted call argument types to candidate function models.
+
+    Dependency artifacts intentionally persist types rather than replaying an
+    AST. This keeps binding deterministic while retaining enough information
+    to prove arity and parameter correspondence.
+    """
+    if not isinstance(argument_type_sets, list):
+        return []
+    bindings: list[dict[str, object]] = []
+    for index, values in enumerate(argument_type_sets):
+        if not isinstance(values, list) or not all(
+            isinstance(value, str) and value for value in values
+        ):
+            bindings.append(
+                {
+                    'call_index': index,
+                    'status': 'unavailable',
+                    'reason': '调用记录缺少完整实参类型。',
+                }
+            )
+            continue
+        call = {
+            'status': 'located',
+            'arguments': [
+                {
+                    'index': argument_index,
+                    'expression': f'<argument-{argument_index}>',
+                    'source_type': value,
+                }
+                for argument_index, value in enumerate(values)
+            ],
+        }
+        binding = bind_call_parameters(call, functions)
+        bindings.append({'call_index': index, **binding})
+    return bindings
