@@ -223,6 +223,7 @@ def test_lowering_preserves_named_but_unresolved_template_call(tmp_path):
     assert statement.value.function == 'DependentBoundaryCall'
     assert statement.value.resolved is False
     assert 'UnresolvedLookupExpr' in result.lowered_ast_kinds
+    assert result.opaque_ast_kinds == ()
 
 
 def test_lowering_records_plain_reason_for_intentional_type_skip(tmp_path):

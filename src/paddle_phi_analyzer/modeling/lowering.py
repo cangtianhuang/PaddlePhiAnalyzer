@@ -292,6 +292,13 @@ class _Lowerer:
                 value_type=_ir_type(node.type_name),
                 meta=self.meta(node),
             )
+        if node.kind in {'DependentScopeDeclRefExpr', 'UnresolvedLookupExpr'}:
+            self.mark(node)
+            return Variable(
+                name=node.referenced_name or node.name or '<dependent>',
+                value_type=_ir_type(node.type_name),
+                meta=self.meta(node),
+            )
         if (
             node.kind in {'BinaryOperator', 'CompoundAssignOperator'}
             and len(node.children) == 2
@@ -314,6 +321,7 @@ class _Lowerer:
             )
         if node.kind in {
             'CStyleCastExpr',
+            'CXXConstCastExpr',
             'CXXFunctionalCastExpr',
             'CXXReinterpretCastExpr',
             'CXXStaticCastExpr',
@@ -387,6 +395,7 @@ class _Lowerer:
         if node.kind in {
             'CXXConstructExpr',
             'CXXTemporaryObjectExpr',
+            'CXXUnresolvedConstructExpr',
         }:
             self.mark(node)
             return Call(
@@ -396,6 +405,7 @@ class _Lowerer:
                 ),
                 value_type=_ir_type(node.type_name),
                 meta=self.meta(node),
+                resolved=node.kind != 'CXXUnresolvedConstructExpr',
             )
         if node.kind in {
             'CXXNewExpr',
