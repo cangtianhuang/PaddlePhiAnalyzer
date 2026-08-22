@@ -21,8 +21,9 @@
    重载/模板绑定、跨函数参数和类型范围；未知事实一律保留为 gap。
 5. **Path and proof**：扩展整数范围、溢出、循环摘要、内存和 launch 契约，建立 objective
    acceptance gate。
-6. **Explorer evaluation**：测试动态顺序、替代工具、重试、scope 扩展、证据冲突、篡改、
-   未知传播和可选 review。
+6. **Explorer evaluation**：已测试动态顺序、图分支、替代工具、recoverable 重试路径、
+   lineage 错配阻断、scope 扩展、篡改冻结、UNKNOWN 传播和 CLI finalize；证据冲突与可选
+   review 继续作为独立 capability 议题，不恢复固定角色或流程。
 
 ## 不变量
 

@@ -1,8 +1,12 @@
 import json
 from pathlib import Path
 
-from paddle_phi_analyzer.runtime.capabilities import CapabilityRegistry
+from paddle_phi_analyzer.runtime.capabilities import (
+    CapabilityDescriptor,
+    CapabilityRegistry,
+)
 from paddle_phi_analyzer.runtime.capability_api import CapabilityContext
+from paddle_phi_analyzer.runtime.contracts import CapabilityResult
 from paddle_phi_analyzer.runtime.session import SessionStore
 
 COMMIT = 'a' * 40
@@ -758,6 +762,231 @@ def test_acceptance_evaluates_proof_and_allows_unknown_result(tmp_path):
         result,
         input_artifacts=result.artifacts[0].inputs,
     )
+    assert store.audit(session.session_id)['status'] == 'ok'
+
+
+def test_explorer_can_choose_capabilities_in_reverse_order_and_branch(tmp_path):
+    source_lock, target, profile = _session_root(tmp_path)
+    store = SessionStore(tmp_path)
+    session = store.create(source_lock, target, profile)
+    registry = CapabilityRegistry(register_defaults=False)
+
+    def register_probe(capability_id: str) -> None:
+        def handler(context: CapabilityContext) -> CapabilityResult:
+            name = context.text('name')
+            ref = context.artifacts.put_json(
+                'probe',
+                'probe-v1',
+                {'name': name},
+                tool_id=capability_id,
+                tool_version='1',
+                environment_fingerprint=context.session.identity.environment_id,
+                parameters={'name': name},
+            )
+            return CapabilityResult(
+                capability_id=capability_id,
+                status='ok',
+                artifacts=(ref,),
+            )
+
+        registry.register(
+            CapabilityDescriptor(
+                capability_id=capability_id,
+                version='1',
+                description='independent fixture evidence probe',
+                produces=('probe',),
+            ),
+            handler,
+        )
+
+    register_probe('probe.left')
+    register_probe('probe.right')
+    root_event = session.event_ids[0]
+    right = registry.invoke(
+        'probe.right',
+        {'name': 'right'},
+        context=CapabilityContext(
+            project_root=tmp_path,
+            session=session,
+            artifacts=store.artifacts,
+            input_payload={},
+        ),
+    )
+    assert right.status == 'ok'
+    updated = store.append_result(
+        session.session_id,
+        right,
+        parent_events=(root_event,),
+        decision={'reason': 'explorer selected available right-hand probe'},
+    )
+    left = registry.invoke(
+        'probe.left',
+        {'name': 'left'},
+        context=CapabilityContext(
+            project_root=tmp_path,
+            session=updated,
+            artifacts=store.artifacts,
+            input_payload={},
+        ),
+    )
+    assert left.status == 'ok'
+    updated = store.append_result(
+        session.session_id,
+        left,
+        parent_events=(root_event,),
+        decision={'reason': 'explorer selected an independent alternative'},
+    )
+    assert len(updated.event_ids) == 3
+    assert set(updated.artifact_heads) == {
+        right.artifacts[0].artifact_id,
+        left.artifacts[0].artifact_id,
+    }
+    assert store.audit(session.session_id)['status'] == 'ok'
+
+
+def test_explorer_can_record_recoverable_failure_then_switch_capability(
+    tmp_path,
+):
+    source_lock, target, profile = _session_root(tmp_path)
+    store = SessionStore(tmp_path)
+    session = store.create(source_lock, target, profile)
+    registry = CapabilityRegistry(register_defaults=False)
+
+    def failing_handler(_: CapabilityContext) -> CapabilityResult:
+        raise RuntimeError('fixture backend unavailable')
+
+    registry.register(
+        CapabilityDescriptor(
+            capability_id='probe.primary',
+            version='1',
+            description='fixture capability that can be retried or replaced',
+            failure_modes=('recoverable',),
+        ),
+        failing_handler,
+    )
+
+    def fallback_handler(context: CapabilityContext) -> CapabilityResult:
+        ref = context.artifacts.put_json(
+            'probe',
+            'probe-v1',
+            {'name': 'fallback'},
+            tool_id='probe.fallback',
+            tool_version='1',
+            environment_fingerprint=context.session.identity.environment_id,
+        )
+        return CapabilityResult(
+            capability_id='probe.fallback',
+            status='ok',
+            artifacts=(ref,),
+        )
+
+    registry.register(
+        CapabilityDescriptor(
+            capability_id='probe.fallback',
+            version='1',
+            description='fallback capability for fixture evidence',
+            produces=('probe',),
+        ),
+        fallback_handler,
+    )
+    failed = registry.invoke(
+        'probe.primary',
+        context=CapabilityContext(
+            project_root=tmp_path,
+            session=session,
+            artifacts=store.artifacts,
+            input_payload={},
+        ),
+    )
+    assert failed.status == 'recoverable'
+    assert failed.retryable is True
+    failed_record = store.append_result(
+        session.session_id,
+        failed,
+        decision={'reason': 'primary tool failed; select fallback'},
+    )
+    fallback = registry.invoke(
+        'probe.fallback',
+        context=CapabilityContext(
+            project_root=tmp_path,
+            session=failed_record,
+            artifacts=store.artifacts,
+            input_payload={},
+        ),
+    )
+    assert fallback.status == 'ok'
+    final = store.append_result(
+        session.session_id,
+        fallback,
+        parent_events=(failed_record.event_ids[-1],),
+        decision={'reason': 'fallback completed evidence production'},
+    )
+    assert final.status == 'OPEN'
+    assert final.artifact_heads == (fallback.artifacts[0].artifact_id,)
+    assert store.audit(session.session_id)['status'] == 'ok'
+
+
+def test_lineage_mismatch_blocks_without_freezing_session(tmp_path):
+    source_lock, target, profile = _session_root(tmp_path)
+    store = SessionStore(tmp_path)
+    session = store.create(source_lock, target, profile)
+    semantic_a = store.artifacts.put_json(
+        'semantic-model',
+        'generic-kernel-semantic-model-v1',
+        {'analysis_format': 'generic-kernel-semantic-model-v1'},
+        tool_id='fixture.semantic-a',
+        tool_version='1',
+        environment_fingerprint=session.identity.environment_id,
+    )
+    semantic_b = store.artifacts.put_json(
+        'semantic-model',
+        'generic-kernel-semantic-model-v1',
+        {'analysis_format': 'generic-kernel-semantic-model-v1', 'variant': 'b'},
+        tool_id='fixture.semantic-b',
+        tool_version='1',
+        environment_fingerprint=session.identity.environment_id,
+    )
+    contracts = store.artifacts.put_json(
+        'boundary-contracts',
+        'boundary-contracts-manifest-v1',
+        {
+            'semantic': {
+                'kind': 'artifact',
+                'artifact_id': semantic_b.artifact_id,
+                'sha256': semantic_b.content_sha256,
+            },
+            'contracts': [],
+            'gaps': [],
+        },
+        tool_id='fixture.contracts',
+        tool_version='1',
+        environment_fingerprint=session.identity.environment_id,
+        inputs=(semantic_b.artifact_id,),
+    )
+    result = CapabilityRegistry().invoke(
+        'analysis.symbolic-paths',
+        {
+            'semantic_artifact': semantic_a.artifact_id,
+            'contracts_artifact': contracts.artifact_id,
+        },
+        context=CapabilityContext(
+            project_root=tmp_path,
+            session=session,
+            artifacts=store.artifacts,
+            input_payload={},
+        ),
+    )
+    assert result.status == 'blocked'
+    assert result.diagnostics[0]['code'] == 'input-invalid'
+    updated = store.append_result(
+        session.session_id,
+        result,
+        input_artifacts=(semantic_a.artifact_id, contracts.artifact_id),
+        decision={
+            'reason': 'discard mismatched lineage and choose another path'
+        },
+    )
+    assert updated.status == 'OPEN'
     assert store.audit(session.session_id)['status'] == 'ok'
 
 

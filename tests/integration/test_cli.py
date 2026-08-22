@@ -19,6 +19,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+from paddle_phi_analyzer.runtime.contracts import CapabilityResult
+from paddle_phi_analyzer.runtime.session import SessionStore
+
 PROJECT_ROOT = Path(__file__).parents[2]
 
 
@@ -358,3 +361,107 @@ def test_unknown_command_returns_nonzero():
 
     assert result.returncode != 0
     assert 'invalid choice' in result.stderr
+
+
+def test_session_finalize_cli_accepts_unknown_acceptance_artifact(tmp_path):
+    commit = 'a' * 40
+    configs = tmp_path / 'configs'
+    configs.mkdir()
+    source_lock = configs / 'source.json'
+    source_lock.write_text(
+        json.dumps(
+            {
+                'schema_version': 1,
+                'repository': 'https://example.invalid/Paddle.git',
+                'branch': 'develop',
+                'commit': commit,
+                'workspace': '.workspace/paddle',
+                'shallow': True,
+            }
+        ),
+        encoding='utf-8',
+    )
+    target = configs / 'target.json'
+    target.write_text(
+        json.dumps(
+            {
+                'schema_version': 1,
+                'target_id': 'fixture-target',
+                'paddle_commit': commit,
+                'kernel_name': 'fixture',
+                'backend': 'GPU',
+                'layout': 'ALL_LAYOUT',
+                'dtype': 'float',
+                'source': 'paddle/kernel.cu',
+                'entry': 'Kernel',
+            }
+        ),
+        encoding='utf-8',
+    )
+    profile = configs / 'profile.json'
+    profile.write_text(
+        json.dumps(
+            {
+                'schema_version': 1,
+                'profile_id': 'fixture-profile',
+                'paddle_commit': commit,
+                'manifest': 'environment.json',
+                'fingerprint': 'b' * 64,
+            }
+        ),
+        encoding='utf-8',
+    )
+    source = tmp_path / 'paddle' / 'kernel.cu'
+    source.parent.mkdir()
+    source.write_text('void Kernel() {}\n', encoding='utf-8')
+
+    created = run_cli(
+        'session-create',
+        '--project-root',
+        str(tmp_path),
+        '--source-lock',
+        str(source_lock),
+        '--target',
+        str(target),
+        '--profile-lock',
+        str(profile),
+    )
+    assert created.returncode == 0, created.stderr
+    session_id = json.loads(created.stdout)['data']['session_id']
+    store = SessionStore(tmp_path)
+    record = store.load(session_id)
+    acceptance = store.artifacts.put_json(
+        'acceptance',
+        'acceptance-gate-v1',
+        {
+            'result': 'UNKNOWN',
+            'objective_ids': ['boundary-safety-v1'],
+            'blockers': [{'code': 'missing', 'message': 'evidence missing'}],
+        },
+        tool_id='fixture.acceptance',
+        tool_version='1',
+        environment_fingerprint=record.identity.environment_id,
+    )
+    store.append_result(
+        session_id,
+        CapabilityResult(
+            capability_id='analysis.acceptance',
+            status='incomplete',
+            artifacts=(acceptance,),
+        ),
+    )
+
+    finalized = run_cli(
+        'session-finalize',
+        '--project-root',
+        str(tmp_path),
+        '--session-id',
+        session_id,
+        '--acceptance-artifact',
+        acceptance.artifact_id,
+    )
+    assert finalized.returncode == 0, finalized.stderr
+    payload = json.loads(finalized.stdout)
+    assert payload['status'] == 'ok'
+    assert payload['data']['status'] == 'FINALIZED'
+    assert payload['data']['session_id'] == session_id

@@ -114,7 +114,9 @@ acceptance 检查 objective 的 proof obligations，而不是检查执行顺序�
    `analysis.boundary-contracts`、`analysis.symbolic-paths`、`analysis.generic-proof`、
    `report.generic-analysis` 和 `analysis.acceptance` 已接入；继续迁移 acceptance 场景测试。
 4. Explorer 文档：更新 Skill、Plugin 和恢复/重试协议。
-5. acceptance 与场景测试：已接入 proof-objective gate 和 UNKNOWN finalize；继续覆盖分支、
-   替代工具、未知传播、篡改和可选 review。
+5. acceptance 与场景测试：已接入 proof-objective gate 和 UNKNOWN finalize，并覆盖逆序调用、
+   图分支、recoverable 失败后的替代能力、lineage 错配阻断和 CLI finalize。未知传播、篡改
+   冻结和 scope 扩展已有 runtime 测试；证据冲突与可选 review 仍可作为追加 capability，
+   不属于固定工作流。
 
 每阶段单独提交；门禁通过且工作区干净后才能开始下一阶段。
