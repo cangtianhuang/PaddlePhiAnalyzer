@@ -24,6 +24,7 @@ import pytest
 from paddle_phi_analyzer.frontend.clang_ast import (
     AstParseError,
     ClangAstFrontend,
+    FunctionResolutionError,
     clang_subprocess_environment,
 )
 from paddle_phi_analyzer.frontend.compile_db import NormalizedCommand
@@ -236,6 +237,22 @@ def test_ast_frontend_keeps_multiple_filtered_overloads(tmp_path):
 
     assert len(unit.find_functions('Overload')) == 2
     assert unit.root.kind == 'TranslationUnitDecl'
+
+
+def test_ast_frontend_requires_signature_to_resolve_overload(tmp_path):
+    source = tmp_path / 'overloads.cu'
+    source.write_text(
+        'void Overload(int) {}\nvoid Overload(float) {}\n',
+        encoding='utf-8',
+    )
+    frontend = ClangAstFrontend(clang=CLANG, cache_dir=tmp_path / 'cache')
+    unit = frontend.parse(syntax_command(source), filter_name='Overload')
+
+    with pytest.raises(FunctionResolutionError, match='无法唯一解析'):
+        unit.resolve_function('Overload')
+
+    selected = unit.resolve_function('Overload', expected_type='void (int)')
+    assert selected.type_name == 'void (int)'
 
 
 def test_ast_parse_error_keeps_command_and_diagnostics(tmp_path):

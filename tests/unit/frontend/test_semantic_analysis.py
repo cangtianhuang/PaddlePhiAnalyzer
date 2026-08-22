@@ -117,4 +117,36 @@ def test_semantic_frontend_reports_missing_entry_as_gap(tmp_path):
     )
 
     assert result['coverage']['complete'] is False
-    assert result['gaps'][0]['code'] == 'semantic-lowering-failed'
+    assert result['gaps'][0]['code'] == 'semantic-entry-not-found'
+
+
+def test_semantic_frontend_preserves_overload_ambiguity_until_typed(
+    tmp_path,
+):
+    source = tmp_path / 'fixture.cu'
+    source.write_text(
+        'void Kernel(int value) { if (value) return; }\n'
+        'void Kernel(float value) { if (value) return; }\n',
+        encoding='utf-8',
+    )
+    frontend = ClangAstFrontend(clang=CLANG, cache_dir=tmp_path / 'cache')
+    unit = frontend.parse(_command(source), filter_name='Kernel')
+
+    ambiguous = analyze_semantic_ast(
+        unit,
+        project_root=tmp_path,
+        entry='Kernel',
+    )
+    assert ambiguous['gaps'][0]['code'] == 'semantic-entry-ambiguous'
+    assert ambiguous['lowering']['entry_resolution']['status'] == 'ambiguous'
+
+    selected = analyze_semantic_ast(
+        unit,
+        project_root=tmp_path,
+        entry='Kernel',
+        entry_type='void (int)',
+    )
+    assert selected['lowering']['entry_resolution']['status'] == 'selected'
+    assert selected['lowering']['entry_resolution']['selected_type'] == (
+        'void (int)'
+    )

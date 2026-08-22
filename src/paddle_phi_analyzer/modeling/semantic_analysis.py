@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ..frontend.clang_ast import AstUnit
+from ..frontend.clang_ast import AstUnit, FunctionResolutionError
 from ..frontend.semantic_analysis import analyze_ast_unit
 from .kernel_semantics import build_kernel_semantic_model
 from .lowering import lower_ast_function
@@ -28,7 +28,11 @@ def _relative_source(
 
 
 def _lowering_facts(
-    unit: AstUnit, entry: str, project_root: Path
+    unit: AstUnit,
+    entry: str,
+    project_root: Path,
+    *,
+    expected_type: str | None = None,
 ) -> tuple[dict[str, object], list[dict[str, object]]]:
     gaps: list[dict[str, object]] = []
     matches = unit.find_functions(entry)
@@ -37,22 +41,52 @@ def _lowering_facts(
         for node in matches
         if any(child.kind == 'CompoundStmt' for child in node.children)
     )
-    if matches and len(definitions) != 1:
+    try:
+        selected = unit.resolve_function(entry, expected_type=expected_type)
+        lowering = lower_ast_function(unit, selected)
+    except FunctionResolutionError as error:
+        candidate_types = sorted(
+            {node.type_name or '<unknown type>' for node in error.candidates}
+        )
         gaps.append(
             {
-                'code': 'semantic-entry-not-unique',
-                'message': '入口函数存在多个或不存在可唯一选择的定义。',
+                'code': (
+                    'semantic-entry-ambiguous'
+                    if matches
+                    else 'semantic-entry-not-found'
+                ),
+                'message': str(error),
                 'entry': entry,
+                'expected_type': expected_type,
                 'definition_count': len(definitions),
                 'candidate_count': len(matches),
+                'candidate_types': candidate_types,
             }
         )
-    try:
-        lowering = lower_ast_function(unit, unit.require_function(entry))
+        return (
+            {
+                'entry': entry,
+                'entry_resolution': {
+                    'status': 'ambiguous' if matches else 'not_found',
+                    'expected_type': expected_type,
+                    'candidate_types': candidate_types,
+                },
+                'status': 'error',
+                'ast_kind_counts': {},
+                'lowered_ast_kind_counts': {},
+                'opaque_ast_kind_counts': {},
+                'unaccounted_ast_kind_counts': {},
+            },
+            gaps,
+        )
     except (KeyError, ValueError, TypeError) as error:
         return (
             {
                 'entry': entry,
+                'entry_resolution': {
+                    'status': 'unresolved',
+                    'expected_type': expected_type,
+                },
                 'status': 'error',
                 'ast_kind_counts': {},
                 'lowered_ast_kind_counts': {},
@@ -120,6 +154,11 @@ def _lowering_facts(
     return (
         {
             'entry': entry,
+            'entry_resolution': {
+                'status': 'selected',
+                'expected_type': expected_type,
+                'selected_type': selected.type_name,
+            },
             'status': 'partial' if gaps else 'complete',
             'function_location': _relative_source(
                 lowering.function.meta.source, project_root=project_root
@@ -137,13 +176,28 @@ def _lowering_facts(
 
 
 def analyze_semantic_ast(
-    unit: AstUnit, *, project_root: Path, entry: str | None = None
+    unit: AstUnit,
+    *,
+    project_root: Path,
+    entry: str | None = None,
+    entry_type: str | None = None,
 ) -> dict[str, object]:
+    lowering_facts = None
+    if entry is not None:
+
+        def lowering_facts(current, name, root):
+            return _lowering_facts(
+                current,
+                name,
+                root,
+                expected_type=entry_type,
+            )
+
     result = analyze_ast_unit(
         unit,
         project_root=project_root,
         entry=entry,
-        lowering_facts=_lowering_facts,
+        lowering_facts=lowering_facts,
     )
     lowering = result.get('lowering')
     if isinstance(lowering, dict):

@@ -154,6 +154,32 @@ class AstUnit:
             )
         return ()
 
+    def resolve_function(
+        self,
+        name: str,
+        *,
+        expected_type: str | None = None,
+    ) -> AstNode:
+        """Resolve one function definition without silently choosing overloads."""
+        matches = self.find_functions(name)
+        definitions = tuple(
+            node
+            for node in matches
+            if any(child.kind == 'CompoundStmt' for child in node.children)
+        )
+        candidates = definitions or matches
+        if expected_type is not None:
+            candidates = tuple(
+                node for node in candidates if node.type_name == expected_type
+            )
+        if len(candidates) == 1:
+            return candidates[0]
+        raise FunctionResolutionError(
+            name,
+            candidates or definitions or matches,
+            expected_type=expected_type,
+        )
+
     def require_function(self, name: str) -> AstNode:
         matches = self.find_functions(name)
         if matches:
@@ -216,6 +242,37 @@ class AstParseError(RuntimeError):
         super().__init__(
             f'Clang AST 解析失败，退出码 {returncode}：'
             f'{" ".join(command)}\n{stderr}'
+        )
+
+
+class FunctionResolutionError(ValueError):
+    """Raised when an entry name does not identify one function definition."""
+
+    def __init__(
+        self,
+        name: str,
+        candidates: tuple[AstNode, ...],
+        *,
+        expected_type: str | None = None,
+    ) -> None:
+        self.name = name
+        self.candidates = candidates
+        self.expected_type = expected_type
+        detail = ', '.join(
+            sorted(
+                {
+                    candidate.type_name or '<unknown type>'
+                    for candidate in candidates
+                }
+            )
+        )
+        qualifier = (
+            f' matching type {expected_type!r}'
+            if expected_type is not None
+            else ''
+        )
+        super().__init__(
+            f'函数入口 {name!r}{qualifier} 无法唯一解析；候选类型：{detail}'
         )
 
 
