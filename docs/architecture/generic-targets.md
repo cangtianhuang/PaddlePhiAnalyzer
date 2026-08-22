@@ -204,6 +204,19 @@ plugins/paddle-phi-analyzer/scripts/phi-tool generic-report \
 `report.md`。report ID 绑定所有输入 artifact 和 Markdown 内容，相同输入会命中缓存并
 再次校验；输入或产物变化会拒绝恢复，不会静默使用旧结论。
 
+Explorer session 使用 `report.generic-analysis` capability 生成 immutable report artifact：
+
+```json
+{
+  "contracts_artifact": "<boundary-contracts-artifact-id>",
+  "paths_artifact": "<symbolic-paths-artifact-id>",
+  "proof_artifact": "<generic-proof-artifact-id>"
+}
+```
+
+报告 payload 同时保存可读 Markdown、机器 JSON、结果和 blocker，并绑定三个输入 artifact；
+报告是证据呈现层，不覆盖上游 claim/gap，也不会将 `unknown` 提升为 `supported_static`。
+
 指定 `--entry` 时，结果还包含 `generic-kernel-semantic-model-v1`，统一记录入口参数角色、
 依赖调用、条件表达式、内存操作和 CUDA launch 配置。无法解析的调用、opaque 节点和未
 归属节点保留在 `gaps`，未知值不会被猜测，也不会改变通用报告的 `unknown` 结果。对显式

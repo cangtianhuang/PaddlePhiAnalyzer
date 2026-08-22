@@ -34,7 +34,8 @@ plugins/paddle-phi-analyzer/scripts/phi-tool capabilities
 根据当前 artifact heads、claims 和 gaps 选择 capability。当前可用能力包括
 `frontend.inventory`、`frontend.kernel-discover`、`frontend.ast-build`、
 `frontend.semantic`、`modeling.semantic-lower`、`modeling.dependency-graph`、
-`analysis.boundary-contracts`、`analysis.symbolic-paths` 和 `analysis.generic-proof`。依赖图能力
+`analysis.boundary-contracts`、`analysis.symbolic-paths`、`analysis.generic-proof` 和
+`report.generic-analysis`。依赖图能力
 需要 Explorer 显式提供候选、函数模型和选择 artifact；每次调用都记录 capability、输入 JSON、
 输出 JSON、actor、理由、预算、artifact refs 和 gap。不要把 capability 的
 推荐顺序当作强制流程；工具 precondition、scope、effects 和 lineage 是真正约束。
@@ -55,6 +56,10 @@ plugins/paddle-phi-analyzer/scripts/phi-tool capabilities
 `analysis.generic-proof` 绑定 semantic、boundary 和 symbolic-path artifact，逐项检查
 semantic completeness、observed contracts 和 path coverage。它可以返回 `supported_static`
 或 `unknown`；后者必须包含可恢复的 blocker/gap，不得被 Explorer 改写为通过。
+
+`report.generic-analysis` 消费 contract/path/proof artifact，生成包含 JSON、Markdown、结果、
+obligations 和 blocker 的 immutable report artifact。报告只是证据呈现，不改变上游结论或
+删除 gap。
 
 未注册 capability 的 `capability-invoke` 返回 `blocked`；不要用旧命令或直接 Python
 调用绕过 registry。
