@@ -1,1 +1,1 @@
-"""Run lifecycle, evidence ledger, and runtime persistence."""
+"""Explorer session contracts, artifact lineage, and capability execution."""

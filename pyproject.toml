@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "paddle-phi-analyzer"
-version = "0.1.19"
+version = "0.2.0"
 description = "Paddle PHI static analyzer"
 requires-python = ">=3.10"
 dependencies = [
@@ -13,7 +13,6 @@ dependencies = [
 
 [project.scripts]
 paddle-phi-analyzer = "paddle_phi_analyzer.cli:main"
-paddle-phi-agent = "paddle_phi_analyzer.agent_workflow:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

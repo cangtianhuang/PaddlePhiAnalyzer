@@ -15,10 +15,6 @@
 from pathlib import Path
 
 from paddle_phi_analyzer.frontend import source_lookup
-from paddle_phi_analyzer.modeling import (
-    dependency_source_bundle,
-    model_call_source_bundle,
-)
 
 
 def _write(root: Path, relative: str, text: str) -> None:
@@ -87,30 +83,3 @@ def test_companion_paths_adds_impl_source(tmp_path):
     paths = source_lookup.companion_paths(paddle, (header,), 'GPU')
 
     assert implementation in paths
-
-
-def test_both_source_bundles_bind_shared_lookup_interfaces():
-    assert (
-        dependency_source_bundle.relevant_include_paths
-        is source_lookup.relevant_include_paths
-    )
-    assert (
-        dependency_source_bundle.companion_paths
-        is source_lookup.companion_paths
-    )
-    assert (
-        dependency_source_bundle.extract_symbols
-        is source_lookup.extract_symbols
-    )
-    assert (
-        model_call_source_bundle.relevant_include_paths
-        is source_lookup.relevant_include_paths
-    )
-    assert (
-        model_call_source_bundle.companion_paths
-        is source_lookup.companion_paths
-    )
-    assert (
-        model_call_source_bundle.extract_symbols
-        is source_lookup.extract_symbols
-    )

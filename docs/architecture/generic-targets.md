@@ -37,8 +37,8 @@ plugins/paddle-phi-analyzer/scripts/phi-tool kernel-discover \
 
 命令只扫描 `PD_REGISTER_KERNEL` 和 `PD_REGISTER_GENERAL_KERNEL` 的直接注册，输出
 稳定 `target_id`、后端、布局、dtype、实现入口、源码位置和宏诊断。宏定义、注释、
-字符串、参数不完整或预算耗尽都会保留为诊断；不会展开宏，也不会创建正式 `run-*`
-运行。输出中的 `targets` 可以作为 `analyze --target <json>` 的显式目标输入。
+字符串、参数不完整或预算耗尽都会保留为诊断；不会展开宏，也不会自动创建 Explorer
+session。输出中的 `targets` 可以作为 `analyze --target <json>` 的显式目标输入。
 
 当前内置前端通过以下命令查询；第三方扩展可以调用
 `frontend.language_analysis.register_frontend` 注册不重叠的语言集合：

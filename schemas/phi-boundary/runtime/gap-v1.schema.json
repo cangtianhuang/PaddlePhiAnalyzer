@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://paddlephi.example/schemas/runtime/gap-v1.schema.json",
+  "title": "Analysis gap",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["gap_id", "code", "severity", "statement", "required_for", "evidence", "recovery_capabilities"],
+  "properties": {
+    "gap_id": {"type": "string"},
+    "code": {"type": "string", "minLength": 1},
+    "severity": {"enum": ["info", "warning", "blocking", "critical"]},
+    "statement": {"type": "string", "minLength": 1},
+    "required_for": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+    "evidence": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+    "recovery_capabilities": {"type": "array", "items": {"type": "string"}, "uniqueItems": true}
+  }
+}

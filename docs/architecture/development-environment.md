@@ -1,37 +1,37 @@
-# 开发环境与统一 Agent 入口设计
+# 开发环境
 
-## 背景
-
-项目原先把一台 Ubuntu 机器上的 APT、Clang、CUDA 头文件和 profile 压缩成
-一个固定锁。这样适合发布正式结果，但不适合开发者在不同机器安装和调试：
-某个系统包被 hold 就会导致整个工具无法启动。
-
-## 决策
-
-项目使用唯一的 workspace 环境：所有用户态工具、Python 依赖、Clang、`protoc`
-和 CUDA headers 都位于 `.workspace/`，由
-`configs/workspace-environment.json` 锁定并记录版本。报告和开发运行使用同一
-环境，不再区分 `verified` 与 `development`。
+工具统一使用 workspace 中的 Python、Clang、protoc 和 CUDA headers。进入仓库后执行：
 
 ```bash
+source /root/.venv-lihaoyang08/bin/activate
 scripts/bootstrap-analysis-environment.sh --check
-paddle-phi-agent check
 ```
 
-## Python 包入口
-
-安装项目后提供两个命令：
+必要时使用：
 
 ```bash
-paddle-phi-analyzer ...  # 单个工具命令
-paddle-phi-agent check|prepare|finalize ...  # Executor/Reviewer 编排
+scripts/bootstrap-analysis-environment.sh --install
 ```
 
-根目录 `paddle-phi-agent.sh` 继续保留，作为源码树中的便捷包装器；实际编排
-逻辑只有 `paddle_phi_analyzer.agent_workflow` 一份实现。
+环境锁定在 `configs/workspace-environment.json`，header profile 锁定在
+`configs/header-profile.lock.json`。Paddle clone 位于 `.workspace/paddle/`，只读使用；
+不编译、链接或运行 Paddle，不运行 NVCC/GPU，不修改 CUDA driver。
 
-## 非目标
+Plugin 包装器：
 
-安装脚本不会修改系统包或 CUDA driver，也不会放开 Paddle commit 约束。宿主仍需
-提供 Linux kernel、glibc 和（若实际运行 GPU 才需要的）NVIDIA driver；分析器本身
-不编译或运行 GPU Kernel。
+```bash
+plugins/paddle-phi-analyzer/scripts/phi-tool --help
+```
+
+包装器只选择 workspace Python 并调用仓库 CLI。session 固定 target、commit、profile 和
+环境 fingerprint；artifact 内容和 manifest 变化会被 lineage 校验拒绝。`.workspace`
+中的 `paddle`、`toolchain`、`venv` 和环境元数据是环境，不属于可清理的分析结果。
+
+修改代码后执行：
+
+```bash
+python -m pytest -q tests
+python -m ruff check src/paddle_phi_analyzer tests
+python -m ruff format --check src/paddle_phi_analyzer tests
+python -m compileall -q src/paddle_phi_analyzer tests
+```

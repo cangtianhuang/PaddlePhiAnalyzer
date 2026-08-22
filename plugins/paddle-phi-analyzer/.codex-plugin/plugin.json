@@ -1,7 +1,7 @@
 {
   "name": "paddle-phi-analyzer",
-  "version": "0.1.19",
-  "description": "Evidence-backed tools for generic Paddle files and pinned PHI Kernels",
+  "version": "0.2.0",
+  "description": "Explorer capabilities and evidence-backed analysis for pinned Paddle PHI targets",
   "author": {
     "name": "PaddlePhiAnalyzer contributors"
   },
@@ -9,10 +9,10 @@
   "interface": {
     "displayName": "Paddle PHI Analyzer",
     "shortDescription": "Analyze Paddle files and PHI Kernels with evidence.",
-    "longDescription": "Provides an external Agent with generic inventory, language frontends, registration discovery, guarded single-Kernel workflow, stable JSON tools, immutable evidence, and explicit unknown semantics.",
+    "longDescription": "Provides an Explorer with session policy, dynamic capabilities, immutable artifacts, claims, gaps, provenance and explicit unknown semantics for pinned Paddle PHI targets.",
     "developerName": "PaddlePhiAnalyzer contributors",
     "category": "Developer Tools",
     "capabilities": [],
-    "defaultPrompt": "通用检查使用 inventory/analyze/kernel-discover；正式 Kernel 结论只使用允许的 run-* 工具和证据。"
+    "defaultPrompt": "创建 Explorer session，查询 capabilities，根据 artifact heads 和 gaps 动态选择能力；正式结论只能来自校验过的 claims、proof obligations 和 evidence。"
   }
 }

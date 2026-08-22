@@ -60,27 +60,13 @@ def test_help_lists_current_commands_in_chinese():
     assert 'rules' in result.stdout
     assert 'parse' not in result.stdout
     assert '\n    target-check ' not in result.stdout
-    assert 'run-create' in result.stdout
-    assert '为外部 Agent 创建单 Kernel 分析运行' in result.stdout
-    assert 'run-list' in result.stdout
-    assert '列出可恢复的单 Kernel 分析运行' in result.stdout
-    assert 'run-status' in result.stdout
-    assert 'run-target-check' in result.stdout
-    assert 'run-source-read' in result.stdout
-    assert 'run-input-describe' in result.stdout
-    assert 'run-dependency-list' in result.stdout
-    assert 'run-dependency-select' in result.stdout
-    assert 'run-dependency-source-read' in result.stdout
-    assert 'run-report-build' in result.stdout
-    assert 'run-dependency-model' in result.stdout
-    assert 'run-model-call-list' in result.stdout
-    assert 'run-model-call-select' in result.stdout
-    assert 'run-model-call-source-read' in result.stdout
-    assert 'run-model-call-model' in result.stdout
-    assert 'run-boundary-compose' in result.stdout
-    assert 'run-boundary-condition-build' in result.stdout
-    assert 'run-path-check' in result.stdout
-    assert 'run-classify' in result.stdout
+    assert 'session-create' in result.stdout
+    assert 'session-status' in result.stdout
+    assert 'session-snapshot' in result.stdout
+    assert 'capability-invoke' in result.stdout
+    assert 'run-create' not in result.stdout
+    assert 'Executor' not in result.stdout
+    assert 'Reviewer' not in result.stdout
 
 
 def test_inventory_command_accepts_file_and_returns_structured_manifest(

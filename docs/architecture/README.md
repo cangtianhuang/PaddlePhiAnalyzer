@@ -1,24 +1,24 @@
 # 架构索引
 
-PaddlePhiAnalyzer 按能力域组织源码、契约和测试：
+PaddlePhiAnalyzer 的外部 seam 是 Explorer session，而不是固定的阶段状态机。模块按
+能力域组织：
 
-| 能力域 | Python 包 | JSON schema | 主要职责 |
-|---|---|---|---|
-| 运行时 | `runtime` | `runtime` | 状态图、运行目录、证据、事件和完整性 |
-| 前端 | `frontend` | `frontend` | 目标描述、文件清单、注册发现、可注册语言前端、Paddle 工作区、profile、编译资料和 Clang AST |
-| 建模 | `modeling` | `modeling` | 输入、IR lowering、通用 Kernel 语义、依赖选择和函数模型 |
-| 分析 | `analysis` | `analysis` | 边界条件、路径求解和分类 |
-| 报告 | `reporting` | `reporting` | 机器报告、Markdown 报告和引用校验 |
+| 能力域 | Python 包 | 责任 |
+|---|---|---|
+| Runtime | `runtime` | session policy、artifact lineage、claim/gap/event 和 capability registry |
+| Frontend | `frontend` | target、inventory、注册发现、profile、AST 和语言事实 |
+| Modeling | `modeling` | IR、语义和依赖模型 |
+| Analysis | `analysis` | 边界契约、符号路径和 proof obligations |
+| Reporting | `reporting` | 同源机器报告和 Markdown 报告 |
 
-`paddle_phi_analyzer.cli` 和 `paddle_phi_analyzer.agent_workflow` 是外部适配层，
-不承载分析规则。运行时通过 `RunStore` 编排各能力域，状态和允许工具由
-`runtime.state` 统一定义，证据写入由 `runtime.ledger` 负责。
+Runtime 只校验 capability 的输入、输出、scope、版本、effects 和 lineage，不规定调用
+顺序。不同实现可以使用不同 recipe，只要最终满足 session 固定的 acceptance objective。
 
 ## 文档
 
-- [核心分析规则](core-analysis.md)
-- [Agent 工作流](agent-workflow.md)
+- [Explorer 工作流](agent-workflow.md)
+- [核心分析](core-analysis.md)
+- [通用 Kernel 路线图](generic-kernel-roadmap.md)
 - [开发环境](development-environment.md)
 - [术语表](glossary.md)
-- [通用目标与文件清单](generic-targets.md)
-- [通用 Kernel 路线图](generic-kernel-roadmap.md)
+- [通用目标](generic-targets.md)

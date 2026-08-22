@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://paddlephi.example/schemas/runtime/capability-result-v1.schema.json",
+  "title": "Capability result",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "capability_id", "status", "artifacts", "claims", "gaps", "diagnostics", "retryable"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "capability_id": {"type": "string"},
+    "status": {"enum": ["ok", "incomplete", "blocked", "recoverable", "invalidated", "integrity_error"]},
+    "artifacts": {"type": "array", "items": {"$ref": "artifact-v1.schema.json"}},
+    "claims": {"type": "array", "items": {"$ref": "claim-v1.schema.json"}},
+    "gaps": {"type": "array", "items": {"$ref": "gap-v1.schema.json"}},
+    "diagnostics": {"type": "array", "items": {"type": "object"}},
+    "retryable": {"type": "boolean"}
+  }
+}

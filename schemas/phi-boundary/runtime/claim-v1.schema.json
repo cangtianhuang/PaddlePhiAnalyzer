@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://paddlephi.example/schemas/runtime/claim-v1.schema.json",
+  "title": "Analysis claim",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["claim_id", "claim_type", "disposition", "statement", "evidence", "locations", "authority"],
+  "properties": {
+    "claim_id": {"type": "string"},
+    "claim_type": {"type": "string", "minLength": 1},
+    "disposition": {"type": "string", "minLength": 1},
+    "statement": {"type": "string", "minLength": 1},
+    "evidence": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+    "locations": {"type": "array", "items": {"type": "object"}},
+    "authority": {"enum": ["observed", "derived", "proved", "agent_assertion"]}
+  }
+}

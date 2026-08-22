@@ -1,4 +1,4 @@
 interface:
-  display_name: "Analyze PHI Kernel"
-  short_description: "使用证据分析一个固定版本的 PHI Kernel"
-  default_prompt: "按照仓库流程和确定性工具输出，分析或恢复当前配置的 Paddle PHI Kernel。"
+  display_name: "Explore PHI Kernel"
+  short_description: "使用动态 capability 和证据图分析固定版本的 PHI Kernel"
+  default_prompt: "创建固定 target/commit/profile 的 Explorer session，查询 capability registry，按证据和 gap 动态探索，并保留所有未知项。"

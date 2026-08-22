@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://paddlephi.example/schemas/runtime/policy-v1.schema.json",
+  "title": "Explorer policy",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["objective_ids", "scope_roots", "allow_scope_expansion", "read_only", "forbidden_effects", "max_scope_files", "max_artifacts"],
+  "properties": {
+    "objective_ids": {"type": "array", "items": {"type": "string"}, "minItems": 1, "uniqueItems": true},
+    "scope_roots": {"type": "array", "items": {"type": "string"}, "minItems": 1, "uniqueItems": true},
+    "allow_scope_expansion": {"type": "boolean"},
+    "read_only": {"const": true},
+    "forbidden_effects": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+    "max_scope_files": {"type": "integer", "minimum": 1},
+    "max_artifacts": {"type": "integer", "minimum": 1}
+  }
+}

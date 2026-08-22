@@ -15,11 +15,13 @@ PROJECT_ROOT = Path(__file__).parents[2]
 def test_schema_registry_finds_all_versioned_contracts():
     paths = all_schema_paths(PROJECT_ROOT)
 
-    assert len(paths) == 40
+    assert len(paths) == 27
     assert {path.parent.name for path in paths} == set(SCHEMA_GROUPS)
     assert (
-        schema_path(PROJECT_ROOT, 'runtime', 'tool-result-v1.schema.json')
-        in paths
+        schema_path(PROJECT_ROOT, 'runtime', 'session-v1.schema.json') in paths
+    )
+    assert (
+        schema_path(PROJECT_ROOT, 'runtime', 'artifact-v1.schema.json') in paths
     )
 
 
