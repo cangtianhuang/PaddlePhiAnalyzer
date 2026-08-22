@@ -34,6 +34,28 @@ _WRAPPERS = {
     'MaterializeTemporaryExpr',
     'ParenExpr',
 }
+_INTEGER_TYPES = {
+    'char',
+    'signed char',
+    'unsigned char',
+    'short',
+    'unsigned short',
+    'int',
+    'unsigned int',
+    'long',
+    'unsigned long',
+    'long long',
+    'unsigned long long',
+    'int8_t',
+    'uint8_t',
+    'int16_t',
+    'uint16_t',
+    'int32_t',
+    'uint32_t',
+    'int64_t',
+    'uint64_t',
+}
+_FLOAT_TYPES = {'float', 'double', 'long double'}
 
 
 class CallBindingError(ValueError):
@@ -226,6 +248,32 @@ def _quality(call: dict[str, object]) -> tuple[int, int]:
     return concrete, int(call.get('resolved_callee') is True)
 
 
+def _normalize_type(value: object) -> str | None:
+    if not isinstance(value, str) or not value or value == '<unknown>':
+        return None
+    return ' '.join(value.replace('&', ' & ').split())
+
+
+def _type_match(source: object, target: object) -> str:
+    source_type = _normalize_type(source)
+    target_type = _normalize_type(target)
+    if source_type is None or target_type is None:
+        return 'unknown'
+    if source_type == target_type:
+        return 'exact'
+    source_base = source_type.replace('const ', '').replace(' &', '').strip()
+    target_base = target_type.replace('const ', '').replace(' &', '').strip()
+    if source_base == target_base:
+        return 'implicit'
+    if source_base in _INTEGER_TYPES and target_base in _INTEGER_TYPES:
+        return 'implicit'
+    if source_base in _FLOAT_TYPES and target_base in _FLOAT_TYPES:
+        return 'implicit'
+    if source_base in _INTEGER_TYPES and target_base in _FLOAT_TYPES:
+        return 'implicit'
+    return 'none'
+
+
 def locate_calls(
     root: dict[str, Any],
     *,
@@ -317,6 +365,28 @@ def bind_call_parameters(
             'callee_models': [],
             'reason': '已恢复实参，但被调函数模型没有同参数数量的定义。',
         }
+    typed_matches = []
+    for function in arity_matches:
+        parameters = function.get('parameters')
+        if not isinstance(parameters, list):
+            continue
+        arguments_match = True
+        for argument, parameter in zip(arguments, parameters, strict=True):
+            if not isinstance(argument, dict) or not isinstance(
+                parameter, dict
+            ):
+                arguments_match = False
+                break
+            if (
+                _type_match(argument.get('source_type'), parameter.get('type'))
+                == 'none'
+            ):
+                arguments_match = False
+                break
+        if arguments_match:
+            typed_matches.append(function)
+    if typed_matches:
+        arity_matches = typed_matches
     parameter_layouts = {
         tuple(
             (
@@ -354,11 +424,24 @@ def bind_call_parameters(
     bound_arguments = []
     for index, argument in enumerate(arguments):
         assert isinstance(argument, dict)
+        match_kinds = sorted(
+            {
+                _type_match(
+                    argument.get('source_type'),
+                    function['parameters'][index].get('type'),
+                )
+                for function in arity_matches
+                if isinstance(function['parameters'][index], dict)
+            }
+        )
         bound_arguments.append(
             {
                 **argument,
                 'parameter_name': names[index],
                 'parameter_types': type_options[index],
+                'type_match': (
+                    match_kinds[0] if len(match_kinds) == 1 else 'ambiguous'
+                ),
                 'status': 'bound',
             }
         )

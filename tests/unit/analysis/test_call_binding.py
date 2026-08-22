@@ -115,6 +115,33 @@ def test_binds_persisted_argument_type_sets():
         'input',
         'bytes',
     ]
+    assert [item['type_match'] for item in bindings[0]['arguments']] == [
+        'exact',
+        'exact',
+    ]
+
+
+def test_argument_types_select_same_arity_overload():
+    bindings = bind_argument_type_sets(
+        [['float']],
+        [
+            {
+                'model_id': 'model-int',
+                'signature': 'void (int)',
+                'parameters': [{'name': 'value', 'type': 'int'}],
+            },
+            {
+                'model_id': 'model-float',
+                'signature': 'void (float)',
+                'parameters': [{'name': 'value', 'type': 'float'}],
+            },
+        ],
+    )
+
+    assert bindings[0]['status'] == 'bound'
+    assert bindings[0]['callee_models'] == [
+        {'model_id': 'model-float', 'signature': 'void (float)'}
+    ]
 
 
 def test_member_call_keeps_receiver_separate(tmp_path):
