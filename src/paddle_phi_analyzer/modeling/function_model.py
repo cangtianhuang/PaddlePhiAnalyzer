@@ -572,6 +572,54 @@ def _bind_argument_type_sets(
             continue
         best_score = max(item[0] for item in candidates)
         best = [item for item in candidates if item[0] == best_score]
+        if len(best) > 1 and source_template_parameters:
+            # A dependent call is represented by a template placeholder.  If
+            # both a generic model and a concrete instantiation have the same
+            # score, keep the generic model: it is the only model whose
+            # parameter contract is valid for every possible instantiation.
+            specificity = []
+            for item in best:
+                model = item[1]
+                target_parameters = model.get('parameters')
+                target_templates = {
+                    value
+                    for value in model.get('template_parameters', [])
+                    if isinstance(value, str) and value
+                }
+                if not isinstance(target_parameters, list):
+                    specificity.append((0, item))
+                    continue
+                count = 0
+                for source, parameter in zip(
+                    values, target_parameters, strict=False
+                ):
+                    if not isinstance(parameter, dict):
+                        continue
+                    source_base = (
+                        (_normalize_type(source) or '')
+                        .replace('const ', '')
+                        .replace(' &', '')
+                        .strip()
+                    )
+                    target_base = (
+                        (_normalize_type(parameter.get('type')) or '')
+                        .replace('const ', '')
+                        .replace(' &', '')
+                        .strip()
+                    )
+                    if (
+                        source_base in source_template_parameters
+                        and target_base in target_templates
+                    ):
+                        count += 1
+                specificity.append((count, item))
+            best_specificity = max(item[0] for item in specificity)
+            if best_specificity:
+                best = [
+                    item
+                    for score, item in specificity
+                    if score == best_specificity
+                ]
         models_data = [
             {
                 'model_id': item[1].get('model_id'),

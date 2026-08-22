@@ -299,6 +299,39 @@ def _type_match(
     return 'none'
 
 
+def _template_specificity(
+    arguments: list[dict[str, object]],
+    function: dict[str, Any],
+    source_template_parameters: tuple[str, ...],
+) -> int:
+    parameters = function.get('parameters')
+    if not isinstance(parameters, list):
+        return 0
+    target_templates = {
+        value
+        for value in function.get('template_parameters', [])
+        if isinstance(value, str) and value
+    }
+    count = 0
+    for argument, parameter in zip(arguments, parameters, strict=True):
+        if not isinstance(parameter, dict):
+            continue
+        source_type = _normalize_type(argument.get('source_type')) or ''
+        target_type = _normalize_type(parameter.get('type')) or ''
+        source_base = (
+            source_type.replace('const ', '').replace(' &', '').strip()
+        )
+        target_base = (
+            target_type.replace('const ', '').replace(' &', '').strip()
+        )
+        if (
+            source_base in source_template_parameters
+            and target_base in target_templates
+        ):
+            count += 1
+    return count
+
+
 def locate_calls(
     root: dict[str, Any],
     *,
@@ -430,6 +463,23 @@ def bind_call_parameters(
             'callee_models': [],
             'reason': '调用实参与函数模型参数类型不兼容。',
         }
+    if len(arity_matches) > 1 and source_template_parameters:
+        specificity = [
+            (
+                _template_specificity(
+                    arguments, function, source_template_parameters
+                ),
+                function,
+            )
+            for function in arity_matches
+        ]
+        best_specificity = max(item[0] for item in specificity)
+        if best_specificity:
+            arity_matches = [
+                function
+                for score, function in specificity
+                if score == best_specificity
+            ]
     parameter_layouts = {
         tuple(
             (

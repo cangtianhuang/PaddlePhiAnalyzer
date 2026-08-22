@@ -196,6 +196,33 @@ def test_source_template_parameter_is_unknown_instead_of_incompatible():
     assert bindings[0]['arguments'][0]['type_match'] == 'unknown'
 
 
+def test_dependent_argument_prefers_generic_template_model():
+    bindings = bind_argument_type_sets(
+        [['const Context']],
+        [
+            {
+                'model_id': 'model-concrete',
+                'signature': 'void (const CPUContext &)',
+                'parameters': [
+                    {'name': 'context', 'type': 'const CPUContext &'}
+                ],
+            },
+            {
+                'model_id': 'model-generic',
+                'signature': 'void (const Context &)',
+                'template_parameters': ['Context'],
+                'parameters': [{'name': 'context', 'type': 'const Context &'}],
+            },
+        ],
+        source_template_parameters=('Context',),
+    )
+
+    assert bindings[0]['status'] == 'bound'
+    assert bindings[0]['callee_models'] == [
+        {'model_id': 'model-generic', 'signature': 'void (const Context &)'}
+    ]
+
+
 def test_argument_types_select_same_arity_overload():
     bindings = bind_argument_type_sets(
         [['float']],
