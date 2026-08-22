@@ -96,6 +96,19 @@ class CapabilityRegistry:
             for key in sorted(self._capabilities)
         )
 
+    @staticmethod
+    def _input_artifact_ids(payload: dict[str, object]) -> tuple[str, ...]:
+        values: list[str] = []
+        for field, value in payload.items():
+            if field.endswith('_artifact'):
+                if isinstance(value, str) and value:
+                    values.append(value)
+            elif field.endswith('_artifacts') and isinstance(value, list):
+                values.extend(
+                    item for item in value if isinstance(item, str) and item
+                )
+        return tuple(dict.fromkeys(values))
+
     def invoke(
         self,
         capability_id: str,
@@ -162,6 +175,51 @@ class CapabilityRegistry:
                         'message': (
                             'capability effects are forbidden by session policy: '
                             + ', '.join(forbidden_effects)
+                        ),
+                    },
+                ),
+            )
+        input_refs = []
+        for artifact_id in self._input_artifact_ids(payload):
+            try:
+                input_refs.append(context.artifacts.ref(artifact_id))
+            except ArtifactIntegrityError as error:
+                return CapabilityResult(
+                    capability_id=capability_id,
+                    status='integrity_error',
+                    diagnostics=(
+                        {
+                            'code': 'artifact-integrity-error',
+                            'message': str(error),
+                        },
+                    ),
+                )
+            except ArtifactError as error:
+                return CapabilityResult(
+                    capability_id=capability_id,
+                    status='blocked',
+                    diagnostics=(
+                        {'code': 'input-invalid', 'message': str(error)},
+                    ),
+                )
+        unexpected_inputs = sorted(
+            {
+                ref.kind
+                for ref in input_refs
+                if registered.descriptor.consumes
+                and ref.kind not in registered.descriptor.consumes
+            }
+        )
+        if unexpected_inputs:
+            return CapabilityResult(
+                capability_id=capability_id,
+                status='blocked',
+                diagnostics=(
+                    {
+                        'code': 'input-artifact-kind-invalid',
+                        'message': (
+                            'handler received undeclared artifact kinds: '
+                            + ', '.join(unexpected_inputs)
                         ),
                     },
                 ),

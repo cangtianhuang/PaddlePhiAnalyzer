@@ -163,6 +163,49 @@ def test_registry_rejects_undeclared_output_artifact_kind(tmp_path):
     assert result.diagnostics[0]['code'] == 'capability-contract-invalid'
 
 
+def test_registry_rejects_undeclared_input_artifact_kind(tmp_path):
+    source_lock, target, profile = _session_root(tmp_path)
+    store = SessionStore(tmp_path)
+    session = store.create(source_lock, target, profile)
+    input_ref = store.artifacts.put_json(
+        'unexpected',
+        'unexpected-v1',
+        {'value': True},
+        tool_id='probe.input',
+        tool_version='1',
+        environment_fingerprint=session.identity.environment_id,
+    )
+    registry = CapabilityRegistry(register_defaults=False)
+    called = []
+
+    def handler(_: CapabilityContext) -> CapabilityResult:
+        called.append(True)
+        return CapabilityResult(capability_id='probe.input-check', status='ok')
+
+    registry.register(
+        CapabilityDescriptor(
+            capability_id='probe.input-check',
+            version='1',
+            description='fixture capability with a narrow input contract',
+            consumes=('declared',),
+        ),
+        handler,
+    )
+    result = registry.invoke(
+        'probe.input-check',
+        {'input_artifact': input_ref.artifact_id},
+        context=CapabilityContext(
+            project_root=tmp_path,
+            session=session,
+            artifacts=store.artifacts,
+            input_payload={},
+        ),
+    )
+    assert result.status == 'blocked'
+    assert result.diagnostics[0]['code'] == 'input-artifact-kind-invalid'
+    assert called == []
+
+
 def test_inventory_capability_writes_artifact_and_session_graph(tmp_path):
     source_lock, target, profile = _session_root(tmp_path)
     store = SessionStore(tmp_path)

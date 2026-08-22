@@ -1442,7 +1442,7 @@ def register_frontend_capabilities(registry: Any) -> None:
             capability_id='analysis.acceptance',
             version='1',
             description='Evaluate objective proof obligations without ordering assumptions',
-            consumes=('generic-proof',),
+            consumes=('generic-proof', 'generic-report'),
             produces=('acceptance',),
             failure_modes=(
                 'blocked',

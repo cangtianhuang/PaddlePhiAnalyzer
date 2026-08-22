@@ -67,8 +67,9 @@ proof 的 `supported_static` 且无 blocker 才产生 `SUPPORTED_STATIC`；缺�
 `UNKNOWN`，随后可用 `session-finalize --acceptance-artifact` 终结而不伪造通过。
 acceptance 还会校验 semantic、contracts、paths 三个 binding 的引用标记、真实 content
 hash 和 proof 输入 lineage；摘要或 lineage 不一致属于 integrity error。
-Capability descriptor 的 `effects` 在 handler 执行前接受 session policy 检查，`produces`
-和声明的失败状态在 handler 返回后校验；不符合契约的 adapter 结果会以结构化
+Capability descriptor 的 `effects` 在 handler 执行前接受 session policy 检查，明确传入的
+`*_artifact` 输入会校验 `consumes` kind，`produces` 和声明的失败状态在 handler 返回后
+校验；不符合契约的 adapter 结果会以结构化
 `capability-contract-invalid` 返回，不会打穿 Explorer loop。
 Explorer 场景测试已验证 capability 可以逆序调用并保留图分支；recoverable 工具失败可以
 记录后切换 fallback；输入 lineage 错配只产生 `blocked`，不会误冻结 session。报告不是

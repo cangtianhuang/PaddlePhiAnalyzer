@@ -11,7 +11,7 @@
    session snapshot 和完整性冻结。
 3. **Capability adapters**：已迁移 inventory、AST、semantic、dependency、boundary、
    symbolic-path、proof 和 report。每项 capability 独立声明输入、输出、effects 和失败模式，
-   registry 会执行 policy effects、输出 kind、artifact hash 和结果状态契约。
+   registry 会执行 policy effects、输入/输出 kind、artifact hash 和结果状态契约。
 4. **Semantic coverage**：`modeling.semantic-lower` 已接入入口解析和 IR/kernel model，
    `modeling.dependency-graph` 已接入显式候选/模型/选择 lineage，
    `analysis.boundary-contracts` 已接入输入、调用、条件、内存和 launch 事实，
