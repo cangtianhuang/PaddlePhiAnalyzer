@@ -3,9 +3,14 @@ from pathlib import Path
 
 import pytest
 
+from paddle_phi_analyzer.runtime.artifacts import (
+    ArtifactIntegrityError,
+    ArtifactStore,
+)
 from paddle_phi_analyzer.runtime.capabilities import CapabilityRegistry
 from paddle_phi_analyzer.runtime.contracts import (
     ArtifactRef,
+    CapabilityResult,
     Claim,
     ContractError,
     Gap,
@@ -115,3 +120,127 @@ def test_empty_registry_reports_recoverable_block_without_throwing():
     assert result.status == 'blocked'
     assert result.retryable is False
     assert result.diagnostics[0]['code'] == 'capability-not-registered'
+
+
+def test_artifact_store_is_content_addressed_and_immutable(tmp_path):
+    store = ArtifactStore(tmp_path)
+    ref = store.put_json(
+        'ast',
+        'ast-v1',
+        {'nodes': [1, 2]},
+        tool_id='fixture',
+        tool_version='1',
+        environment_fingerprint='env',
+        parameters={'entry': 'Kernel', 'flags': ['-x', 'cuda']},
+    )
+    assert store.ref(ref.artifact_id) == ref
+    assert store.load(ref.artifact_id)['payload'] == {'nodes': [1, 2]}
+    payload = (
+        tmp_path
+        / '.workspace'
+        / 'artifacts'
+        / 'ast'
+        / ref.artifact_id
+        / 'payload.json'
+    )
+    payload.write_text('{"nodes": [9]}\n', encoding='utf-8')
+    with pytest.raises(ArtifactIntegrityError, match='hash mismatch'):
+        store.load(ref.artifact_id)
+
+
+def test_session_append_updates_graph_and_audit(tmp_path):
+    source_lock, target, profile = _config(tmp_path)
+    source = tmp_path / 'paddle' / 'kernel.cu'
+    source.parent.mkdir()
+    source.write_text('__global__ void Kernel() {}\n', encoding='utf-8')
+    record = SessionStore(tmp_path).create(source_lock, target, profile)
+    artifacts = ArtifactStore(tmp_path)
+    ref = artifacts.put_json(
+        'ast',
+        'ast-v1',
+        {'source': 'paddle/kernel.cu'},
+        tool_id='fixture',
+        tool_version='1',
+        environment_fingerprint='env',
+    )
+    result = CapabilityResult(
+        capability_id='ast.build',
+        status='incomplete',
+        artifacts=(ref,),
+        claims=(
+            Claim(
+                'claim-entry',
+                'entry',
+                'observed',
+                'entry found',
+                evidence=(ref.artifact_id,),
+            ),
+        ),
+        gaps=(Gap('gap-parser', 'parser', 'blocking', 'parser incomplete'),),
+    )
+    store = SessionStore(tmp_path)
+    updated = store.append_result(record.session_id, result)
+    assert updated.artifact_heads == (ref.artifact_id,)
+    assert updated.claim_ids == ('claim-entry',)
+    assert updated.gap_ids == ('gap-parser',)
+    audit = store.audit(record.session_id)
+    assert audit['status'] == 'ok'
+    assert store.snapshot(record.session_id)['audit']['status'] == 'ok'
+
+
+def test_scope_expansion_requires_source_and_stays_inside_root(tmp_path):
+    source_lock, target, profile = _config(tmp_path)
+    source = tmp_path / 'paddle' / 'kernel.cu'
+    shared = tmp_path / 'paddle' / 'shared.cuh'
+    source.parent.mkdir()
+    source.write_text('kernel\n', encoding='utf-8')
+    shared.write_text('shared\n', encoding='utf-8')
+    store = SessionStore(tmp_path)
+    record = store.create(source_lock, target, profile)
+    with pytest.raises(ContractError, match='artifact or event source'):
+        store.expand_scope(
+            record.session_id, shared, reason='need shared helper'
+        )
+    expanded = store.expand_scope(
+        record.session_id,
+        shared,
+        reason='need shared helper',
+        source_event=record.event_ids[0],
+    )
+    assert 'paddle/shared.cuh' in expanded.scope_paths
+    outside = tmp_path / 'other.cuh'
+    outside.write_text('outside\n', encoding='utf-8')
+    with pytest.raises(ContractError, match='outside policy'):
+        store.expand_scope(
+            record.session_id,
+            outside,
+            reason='invalid boundary',
+            source_event=record.event_ids[0],
+        )
+
+
+def test_audit_freezes_session_when_claim_is_tampered(tmp_path):
+    source_lock, target, profile = _config(tmp_path)
+    source = tmp_path / 'paddle' / 'kernel.cu'
+    source.parent.mkdir()
+    source.write_text('kernel\n', encoding='utf-8')
+    store = SessionStore(tmp_path)
+    record = store.create(source_lock, target, profile)
+    result = CapabilityResult(
+        capability_id='probe',
+        status='ok',
+        claims=(Claim('claim-1', 'entry', 'observed', 'valid'),),
+    )
+    store.append_result(record.session_id, result)
+    claim_path = (
+        tmp_path
+        / '.workspace'
+        / 'sessions'
+        / record.session_id
+        / 'claims'
+        / 'claim-1.json'
+    )
+    claim_path.write_text('{"claim_id":"claim-1"}\n', encoding='utf-8')
+    audit = store.audit(record.session_id)
+    assert audit['status'] == 'integrity_error'
+    assert store.load(record.session_id).status == 'FROZEN'

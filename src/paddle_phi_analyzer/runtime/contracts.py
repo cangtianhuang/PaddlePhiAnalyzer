@@ -143,6 +143,28 @@ class SessionPolicy:
     max_artifacts: int = 4096
 
     def __post_init__(self) -> None:
+        if (
+            not self.objective_ids
+            or len(self.objective_ids) != len(set(self.objective_ids))
+            or not all(
+                isinstance(item, str) and item for item in self.objective_ids
+            )
+        ):
+            raise ContractError(
+                'policy objective_ids must be unique and non-empty'
+            )
+        if (
+            not self.scope_roots
+            or len(self.scope_roots) != len(set(self.scope_roots))
+            or not all(
+                isinstance(item, str) and item for item in self.scope_roots
+            )
+        ):
+            raise ContractError(
+                'policy scope_roots must be unique and non-empty'
+            )
+        if not self.read_only:
+            raise ContractError('policy must remain read-only')
         if self.max_scope_files <= 0 or self.max_artifacts <= 0:
             raise ContractError('policy limits must be positive')
 
@@ -179,6 +201,22 @@ class Claim:
             'authority': self.authority,
         }
 
+    @classmethod
+    def from_dict(cls, payload: dict[str, Any]) -> Claim:
+        if not isinstance(payload, dict):
+            raise ContractError('claim must be an object')
+        return cls(
+            claim_id=validate_id(payload.get('claim_id'), 'claim_id'),
+            claim_type=required_string(payload.get('claim_type'), 'claim_type'),
+            disposition=required_string(
+                payload.get('disposition'), 'disposition'
+            ),
+            statement=required_string(payload.get('statement'), 'statement'),
+            evidence=_string_tuple(payload.get('evidence', []), 'evidence'),
+            locations=_object_tuple(payload.get('locations', []), 'locations'),
+            authority=_authority(payload.get('authority', 'observed')),
+        )
+
 
 @dataclass(frozen=True)
 class Gap:
@@ -200,6 +238,28 @@ class Gap:
             'evidence': list(self.evidence),
             'recovery_capabilities': list(self.recovery_capabilities),
         }
+
+    @classmethod
+    def from_dict(cls, payload: dict[str, Any]) -> Gap:
+        if not isinstance(payload, dict):
+            raise ContractError('gap must be an object')
+        severity = payload.get('severity')
+        if severity not in {'info', 'warning', 'blocking', 'critical'}:
+            raise ContractError('gap severity is invalid')
+        return cls(
+            gap_id=validate_id(payload.get('gap_id'), 'gap_id'),
+            code=required_string(payload.get('code'), 'code'),
+            severity=severity,
+            statement=required_string(payload.get('statement'), 'statement'),
+            required_for=_string_tuple(
+                payload.get('required_for', []), 'required_for'
+            ),
+            evidence=_string_tuple(payload.get('evidence', []), 'evidence'),
+            recovery_capabilities=_string_tuple(
+                payload.get('recovery_capabilities', []),
+                'recovery_capabilities',
+            ),
+        )
 
 
 @dataclass(frozen=True)
@@ -234,6 +294,43 @@ class Event:
             'timestamp': self.timestamp,
         }
 
+    @classmethod
+    def from_dict(cls, payload: dict[str, Any]) -> Event:
+        if not isinstance(payload, dict):
+            raise ContractError('event must be an object')
+        status = payload.get('status')
+        if status not in {
+            'ok',
+            'incomplete',
+            'blocked',
+            'recoverable',
+            'invalidated',
+            'integrity_error',
+        }:
+            raise ContractError('event status is invalid')
+        return cls(
+            event_id=validate_id(payload.get('event_id'), 'event_id'),
+            session_id=validate_id(payload.get('session_id'), 'session_id'),
+            actor_id=required_string(payload.get('actor_id'), 'actor_id'),
+            capability_id=required_string(
+                payload.get('capability_id'), 'capability_id'
+            ),
+            status=status,
+            input_artifacts=_string_tuple(
+                payload.get('input_artifacts', []), 'input_artifacts'
+            ),
+            output_artifacts=_string_tuple(
+                payload.get('output_artifacts', []), 'output_artifacts'
+            ),
+            claims=_string_tuple(payload.get('claims', []), 'claims'),
+            gaps=_string_tuple(payload.get('gaps', []), 'gaps'),
+            parent_events=_string_tuple(
+                payload.get('parent_events', []), 'parent_events'
+            ),
+            decision=_object(payload.get('decision', {}), 'decision'),
+            timestamp=required_string(payload.get('timestamp'), 'timestamp'),
+        )
+
 
 @dataclass(frozen=True)
 class CapabilityResult:
@@ -264,6 +361,7 @@ class SessionRecord:
     status: str
     identity: SessionIdentity
     policy: SessionPolicy
+    scope_paths: tuple[str, ...] = ()
     artifact_heads: tuple[str, ...] = ()
     claim_ids: tuple[str, ...] = ()
     gap_ids: tuple[str, ...] = ()
@@ -278,6 +376,7 @@ class SessionRecord:
             'status': self.status,
             'identity': self.identity.to_dict(),
             'policy': self.policy.to_dict(),
+            'scope_paths': list(self.scope_paths),
             'artifact_heads': list(self.artifact_heads),
             'claim_ids': list(self.claim_ids),
             'gap_ids': list(self.gap_ids),
@@ -290,3 +389,23 @@ class SessionRecord:
 def content_id(kind: str, payload: object) -> str:
     """Return the stable identity used by immutable graph nodes."""
     return f'{kind}-{_digest(kind, payload)[:24]}'
+
+
+def _object(value: object, field: str) -> dict[str, object]:
+    if not isinstance(value, dict):
+        raise ContractError(f'{field} must be an object')
+    return dict(value)
+
+
+def _object_tuple(value: object, field: str) -> tuple[dict[str, object], ...]:
+    if not isinstance(value, list) or not all(
+        isinstance(item, dict) for item in value
+    ):
+        raise ContractError(f'{field} must be an object array')
+    return tuple(dict(item) for item in value)
+
+
+def _authority(value: object) -> str:
+    if value not in {'observed', 'derived', 'proved', 'agent_assertion'}:
+        raise ContractError('claim authority is invalid')
+    return value

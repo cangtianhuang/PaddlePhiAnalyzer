@@ -62,6 +62,15 @@ artifact_id 由 kind、输入 refs、schema、工具 id/version、环境 fingerp
 
 图允许分支、重试、替代 adapter、局部失效和重新计算，不要求全局线性状态。
 
+runtime graph 的持久化入口是 `SessionStore.append_result()`。它要求输入和输出 artifact
+都能在全局 store 中通过 hash 校验，claim/gap 以 session 内节点文件追加，随后再追加 event
+并更新 artifact heads。`session-audit` 会重放事件父关系、节点索引和 artifact payload
+完整性；发现篡改、缺失或 lineage 不一致时把 session 置为 `FROZEN`，不删除任何证据。
+
+源码扩展通过 `scope-expand` 进入同一事件图。扩展路径必须是项目内的普通文件、位于
+policy scope root 下，并带有来源 artifact/event、理由和正整数预算；scope 集合是 session
+状态的一部分，policy 本身保持不变。
+
 ## 4. Capability interface
 
 每个 capability descriptor 声明：
@@ -98,7 +107,8 @@ acceptance 检查 objective 的 proof obligations，而不是检查执行顺序�
 ## 7. 阶段迁移
 
 1. hard cutover：删除旧产物、角色编排、线性 runtime、旧契约和旧测试；建立新 schema。
-2. runtime graph：实现全局 artifact store、session graph、scope policy 和事件校验。
+2. runtime graph：已实现全局 artifact store、session graph、scope policy、事件审计和完整性
+   冻结。
 3. capability registry：迁移 inventory、AST、语义、依赖、契约、路径、proof 和 report。
 4. Explorer 文档：更新 Skill、Plugin 和恢复/重试协议。
 5. acceptance 与场景测试：覆盖分支、替代工具、未知传播、篡改和可选 review。

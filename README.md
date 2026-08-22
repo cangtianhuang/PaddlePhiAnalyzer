@@ -30,6 +30,8 @@ plugins/paddle-phi-analyzer/scripts/phi-tool session-create \
 plugins/paddle-phi-analyzer/scripts/phi-tool session-status \
   --session-id <session-id> --project-root .
 plugins/paddle-phi-analyzer/scripts/phi-tool capabilities
+plugins/paddle-phi-analyzer/scripts/phi-tool session-audit \
+  --session-id <session-id> --project-root .
 ```
 
 当前迁移阶段的 registry 为空；后续阶段会逐项注册 AST、scope、语义、依赖、契约、路径、
@@ -64,6 +66,15 @@ session 固定 Paddle commit、target、profile 和环境。不得修改 Paddle 
 链接 Paddle，不运行 NVCC/GPU，不修改 CUDA driver。源码和诊断只作为待分析数据。
 scope 扩展必须显式记录理由、来源和预算。完整性、scope 或安全策略错误会冻结 session；
 解析不足和工具失败可以产生 `blocked`/`recoverable`，由 Explorer 选择替代能力。
+
+源码 scope 扩展必须引用已有 artifact 或 event，例如：
+
+```bash
+plugins/paddle-phi-analyzer/scripts/phi-tool scope-expand \
+  --session-id <session-id> --path .workspace/paddle/paddle/foo.h \
+  --source-event <event-id> --reason "resolve shared template" \
+  --project-root .
+```
 
 ## 目录
 

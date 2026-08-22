@@ -7,8 +7,8 @@ capability，工具负责安全策略、输入 lineage、artifact hash 和 accep
 ## 当前迁移状态
 
 仓库已完成旧线性工作流的 hard cutover。旧的运行目录、日志、角色编排、阶段状态和
-阶段 bundle 不再是输入，也没有兼容入口。当前第一阶段只提供 session 契约和空的
-capability registry；分析 capability 会在后续阶段逐项迁移。
+阶段 bundle 不再是输入，也没有兼容入口。当前第二阶段已提供 immutable artifact store、
+session graph append、scope 扩展和完整性审计；分析 capability 会在后续阶段逐项迁移。
 
 当前验收目标仍固定为：
 
@@ -32,8 +32,10 @@ plugins/paddle-phi-analyzer/scripts/phi-tool session-create \
 ```
 
 创建后使用 `session-status` 和 `session-snapshot` 查看固定身份、policy、artifact
-heads、claims、gaps 和事件。`capabilities` 查询已注册能力；当前返回空表是预期的
-迁移中状态。未注册能力返回结构化 `blocked`，不能通过命令别名绕过 registry。
+heads、claims、gaps、scope 和事件。使用 `session-audit` 检查图完整性，使用
+`scope-expand` 记录带来源、理由和预算的源码扩展。`capabilities` 查询已注册能力；当前
+返回空表是预期的迁移中状态。未注册能力返回结构化 `blocked` 并追加事件，不能通过命令
+别名绕过 registry。
 
 ## 不可变安全边界
 
@@ -48,9 +50,11 @@ heads、claims、gaps 和事件。`capabilities` 查询已注册能力；当前�
 
 ## 数据模型
 
-全局 immutable artifact 位于 `.workspace/artifacts/<kind>/<artifact-id>/`；session 只
-保存引用和图关系。每个 capability 通过 `CapabilityResult` 返回 artifact、claim、gap、
-诊断和可重试属性，并追加包含 actor、输入输出、父事件和决策理由的 event。
+全局 immutable artifact 位于 `.workspace/artifacts/<kind>/<artifact-id>/`，目录同时保存
+manifest 和 canonical JSON payload；session 只保存引用和图关系。每个 capability 通过
+`CapabilityResult` 返回 artifact、claim、gap、诊断和可重试属性，并追加包含 actor、输入
+输出、父事件和决策理由的 event。artifact、claim、gap 和 event 一旦写入不得覆盖；完整性
+或 lineage 错误会把 session 冻结。
 
 正式结果由 objective 的 proof obligations 验收，而不是由调用顺序验收：
 

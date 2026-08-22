@@ -47,7 +47,12 @@ class CapabilityRegistry:
             self._descriptors[key] for key in sorted(self._descriptors)
         )
 
-    def invoke(self, capability_id: str) -> CapabilityResult:
+    def invoke(
+        self,
+        capability_id: str,
+        input_payload: dict[str, object] | None = None,
+    ) -> CapabilityResult:
+        del input_payload
         if capability_id not in self._descriptors:
             return CapabilityResult(
                 capability_id=capability_id,

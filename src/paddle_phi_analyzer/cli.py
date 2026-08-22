@@ -79,6 +79,23 @@ def build_parser() -> argparse.ArgumentParser:
     session_snapshot.add_argument('--session-id', required=True)
     _project(session_snapshot)
 
+    audit = sub.add_parser(
+        'session-audit', help='校验 Explorer session 图完整性'
+    )
+    audit.add_argument('--session-id', required=True)
+    _project(audit)
+
+    scope = sub.add_parser(
+        'scope-expand', help='追加一个经过理由和来源验证的源码文件'
+    )
+    scope.add_argument('--session-id', required=True)
+    scope.add_argument('--path', required=True, type=Path)
+    scope.add_argument('--reason', required=True)
+    scope.add_argument('--source-artifact')
+    scope.add_argument('--source-event')
+    scope.add_argument('--budget', type=int, default=1)
+    _project(scope)
+
     sub.add_parser('capabilities', help='列出已注册的 Explorer capabilities')
     invoke = sub.add_parser(
         'capability-invoke', help='调用一个已注册 capability'
@@ -210,6 +227,24 @@ def _session_snapshot(args: argparse.Namespace) -> int:
     return _print(_envelope('session-snapshot', 'ok', snapshot))
 
 
+def _session_audit(args: argparse.Namespace) -> int:
+    audit = SessionStore(args.project_root).audit(args.session_id)
+    return _print(_envelope('session-audit', audit['status'], audit))
+
+
+def _scope_expand(args: argparse.Namespace) -> int:
+    store = SessionStore(args.project_root)
+    record = store.expand_scope(
+        args.session_id,
+        args.path,
+        reason=args.reason,
+        source_artifact=args.source_artifact,
+        source_event=args.source_event,
+        budget=args.budget,
+    )
+    return _print(_envelope('scope-expand', 'ok', record.to_dict()))
+
+
 def _capabilities() -> int:
     registry = CapabilityRegistry()
     return _print(
@@ -226,13 +261,43 @@ def _capabilities() -> int:
 
 
 def _capability_invoke(args: argparse.Namespace) -> int:
-    result = CapabilityRegistry().invoke(args.capability_id)
-    return _print(
-        _envelope('capability-invoke', result.status, result.to_dict())
+    diagnostics = []
+    input_payload = None
+    if args.input is not None:
+        try:
+            input_payload = json.loads(args.input.read_text(encoding='utf-8'))
+            if not isinstance(input_payload, dict):
+                raise ValueError('input root must be an object')
+        except (
+            OSError,
+            UnicodeError,
+            json.JSONDecodeError,
+            ValueError,
+        ) as error:
+            diagnostics.append({'code': 'input-invalid', 'message': str(error)})
+    if diagnostics:
+        from .runtime.contracts import CapabilityResult
+
+        result = CapabilityResult(
+            capability_id=args.capability_id,
+            status='blocked',
+            diagnostics=tuple(diagnostics),
+        )
+    else:
+        result = CapabilityRegistry().invoke(args.capability_id, input_payload)
+    record = SessionStore(args.project_root).append_result(
+        args.session_id,
+        result,
+        decision={'input': str(args.input) if args.input else None},
     )
+    data = {**result.to_dict(), 'session': record.to_dict()}
+    return _print(_envelope('capability-invoke', result.status, data))
 
 
 def _session_finalize(args: argparse.Namespace) -> int:
+    audit = SessionStore(args.project_root).audit(args.session_id)
+    if audit['status'] != 'ok':
+        return _print(_envelope('session-finalize', 'blocked', audit))
     return _print(
         _envelope(
             'session-finalize',
@@ -567,6 +632,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         'session-create': _session_create,
         'session-status': _session_status,
         'session-snapshot': _session_snapshot,
+        'session-audit': _session_audit,
+        'scope-expand': _scope_expand,
         'capabilities': lambda _: _capabilities(),
         'capability-invoke': _capability_invoke,
         'session-finalize': _session_finalize,
