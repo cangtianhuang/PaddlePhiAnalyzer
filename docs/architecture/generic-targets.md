@@ -151,6 +151,18 @@ plugins/paddle-phi-analyzer/scripts/phi-tool symbolic-paths \
 判断路径约束是否可满足，`safety` 始终为 `unknown`；未解析表达式、循环上界、契约未知、
 未定位操作和路径预算都会成为 blocker。篡改语义、契约或路径记录会被恢复校验拒绝。
 
+Explorer session 使用 `analysis.symbolic-paths` capability，并显式绑定两个上游 artifact：
+
+```json
+{
+  "semantic_artifact": "<semantic-model-artifact-id>",
+  "contracts_artifact": "<boundary-contracts-artifact-id>"
+}
+```
+
+输出的 `symbolic-paths` artifact 把 semantic、contracts、solver 配置、coverage 和 gap 纳入
+同一内容身份；任一上游 artifact 变化都会产生不同 lineage，而不会复用旧目录 bundle。
+
 生成通用证明门：
 
 ```bash

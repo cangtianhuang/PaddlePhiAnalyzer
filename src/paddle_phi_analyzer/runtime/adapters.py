@@ -8,8 +8,11 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from z3 import get_version_string
+
 from .. import __version__
 from ..analysis.boundary_contracts import _extract_contracts
+from ..analysis.symbolic_paths import _build_paths
 from ..frontend.ast_artifact import prepare_ast_artifact
 from ..frontend.clang_ast import AstUnit
 from ..frontend.file_inventory import (
@@ -685,6 +688,113 @@ def _boundary_contracts(context: CapabilityContext) -> CapabilityResult:
     )
 
 
+def _symbolic_paths(context: CapabilityContext) -> CapabilityResult:
+    capability_id = 'analysis.symbolic-paths'
+    semantic_id = context.text('semantic_artifact')
+    contract_id = context.text('contracts_artifact')
+    semantic_payload = _payload(context, semantic_id)
+    contract_payload = _payload(context, contract_id)
+    model = semantic_payload.get('kernel_model')
+    if not isinstance(model, dict):
+        if (
+            semantic_payload.get('analysis_format')
+            == 'generic-kernel-semantic-model-v1'
+        ):
+            model = semantic_payload
+        else:
+            raise CapabilityInputError(
+                'semantic artifact must contain a generic Kernel model'
+            )
+    contract_values = contract_payload.get('contracts')
+    upstream_gaps = contract_payload.get('gaps')
+    if not isinstance(contract_values, list) or not all(
+        isinstance(item, dict) for item in contract_values
+    ):
+        raise CapabilityInputError(
+            'boundary contracts artifact must contain contracts'
+        )
+    if not isinstance(upstream_gaps, list) or not all(
+        isinstance(item, dict) for item in upstream_gaps
+    ):
+        raise CapabilityInputError(
+            'boundary contracts artifact must contain gaps'
+        )
+    paths, gaps, branch_count, explored_branch_count = _build_paths(
+        model=model,
+        contracts=contract_values,
+        upstream_gaps=upstream_gaps,
+    )
+    semantic_ref = context.artifacts.ref(semantic_id)
+    contracts_ref = context.artifacts.ref(contract_id)
+    coverage = {
+        'branch_count': branch_count,
+        'explored_branch_count': explored_branch_count,
+        'path_count': len(paths),
+        'complete': explored_branch_count == branch_count and not gaps,
+    }
+    payload = {
+        'schema_version': 1,
+        'semantic': {
+            'kind': 'artifact',
+            'artifact_id': semantic_id,
+            'sha256': semantic_ref.content_sha256,
+        },
+        'contracts': {
+            'kind': 'artifact',
+            'artifact_id': contract_id,
+            'sha256': contracts_ref.content_sha256,
+        },
+        'solver': {
+            'engine': 'z3',
+            'version': get_version_string(),
+            'timeout_ms': 1000,
+            'sat_means': 'path_constraints_satisfiable_only',
+        },
+        'paths': paths,
+        'gaps': gaps,
+        'coverage': coverage,
+        'readiness': 'complete' if not gaps else 'with_gaps',
+    }
+    ref = context.artifacts.put_json(
+        'symbolic-paths',
+        'symbolic-paths-manifest-v1',
+        payload,
+        tool_id=capability_id,
+        tool_version=_TOOL_VERSION,
+        environment_fingerprint=context.session.identity.environment_id,
+        inputs=(semantic_id, contract_id),
+        parameters={
+            'semantic_artifact': semantic_id,
+            'contracts_artifact': contract_id,
+        },
+    )
+    result_gaps = tuple(
+        _gap(
+            capability_id=capability_id,
+            code=str(item.get('code') or 'symbolic-path-gap'),
+            statement=str(
+                item.get('message') or 'symbolic path exploration is incomplete'
+            ),
+            evidence=(ref.artifact_id, semantic_id, contract_id),
+        )
+        for item in gaps
+        if isinstance(item, dict)
+    )
+    return CapabilityResult(
+        capability_id=capability_id,
+        status='incomplete' if result_gaps else 'ok',
+        artifacts=(ref,),
+        claims=(
+            _claim(
+                capability_id=capability_id,
+                statement='symbolic paths were derived from semantic and boundary artifacts',
+                evidence=(ref.artifact_id, semantic_id, contract_id),
+            ),
+        ),
+        gaps=result_gaps,
+    )
+
+
 def register_frontend_capabilities(registry: Any) -> None:
     registry.register(
         CapabilityDescriptor(
@@ -761,4 +871,16 @@ def register_frontend_capabilities(registry: Any) -> None:
             failure_modes=('blocked', 'incomplete', 'recoverable'),
         ),
         _boundary_contracts,
+    )
+    registry.register(
+        CapabilityDescriptor(
+            capability_id='analysis.symbolic-paths',
+            version='1',
+            description='Enumerate bounded symbolic paths from semantic contracts',
+            consumes=('semantic-model', 'boundary-contracts'),
+            produces=('symbolic-paths',),
+            effects=('read-solver',),
+            failure_modes=('blocked', 'incomplete', 'recoverable'),
+        ),
+        _symbolic_paths,
     )

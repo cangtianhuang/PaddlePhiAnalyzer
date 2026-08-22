@@ -56,6 +56,7 @@ gap 必须带 code、severity、影响的 proof obligations 和 recovery capabil
 `inventory`、`analyze`、`kernel-discover`、`ast-build`、`semantic-build`、
 `dependency-graph`、`boundary-contracts`、`symbolic-paths`、`generic-proof` 和
 `generic-report` 是确定性事实/证明工具。当前 registry 已暴露
-`modeling.dependency-graph` 和 `analysis.boundary-contracts`；它们消费 session 内
-immutable artifact，输出新的 `dependency-graph` 或 `boundary-contracts` artifact。尚未
-迁移的命令仍可直接用于 fixture 和 artifact 开发，且不编译、链接或运行代码。
+`modeling.dependency-graph`、`analysis.boundary-contracts` 和
+`analysis.symbolic-paths`；它们消费 session 内 immutable artifact，输出新的依赖图、契约
+或路径 artifact。尚未迁移的命令仍可直接用于 fixture 和 artifact 开发，且不编译、链接
+或运行代码。
