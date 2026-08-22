@@ -161,6 +161,11 @@ def _derive_command(
 ) -> tuple[NormalizedCommand, str]:
     arguments = list(base.arguments[:-1])
     if source.suffix in {'.cc', '.cpp'}:
+        cuda_enabled = any(
+            argument == '-DPADDLE_WITH_CUDA'
+            or argument.startswith('-DPADDLE_WITH_CUDA=')
+            for argument in arguments
+        )
         language = 'c++'
         index = arguments.index('-x')
         arguments[index + 1] = language
@@ -172,6 +177,13 @@ def _derive_command(
             and argument != '-DPADDLE_WITH_CUDA'
             and not argument.startswith('--cuda-path=')
         ]
+        if cuda_enabled:
+            arguments.extend(
+                (
+                    '-DPADDLE_WITH_CUDA',
+                    f'-I{profile.cuda_root / "include"}',
+                )
+            )
         policy = 'fixed-profile-host-source-v1'
     else:
         language = 'cuda'

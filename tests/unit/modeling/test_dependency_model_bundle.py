@@ -244,6 +244,34 @@ def test_header_model_forces_definition_into_fixed_entry_command(tmp_path):
     assert policy == 'fixed-profile-cuda-source-forced-include-v1'
 
 
+def test_host_model_preserves_cuda_profile_for_cuda_enabled_source(tmp_path):
+    _, paddle, _, _, _, _, profile = _context(tmp_path)
+    source = paddle / 'paddle/phi/backends/gpu/gpu_context.cc'
+    base = NormalizedCommand(
+        directory=tmp_path,
+        source=source,
+        arguments=(
+            str(profile.clang),
+            '-x',
+            'cuda',
+            '--cuda-host-only',
+            '-nocudalib',
+            '-DPADDLE_WITH_CUDA',
+            f'--cuda-path={profile.cuda_root}',
+            str(source),
+        ),
+        diagnostics=(),
+        profile_id=profile.profile_id,
+        profile_fingerprint=profile.fingerprint,
+    )
+
+    command, _ = _derive_command(base, source=source, profile=profile)
+
+    assert '-DPADDLE_WITH_CUDA' in command.arguments
+    assert f'-I{profile.cuda_root / "include"}' in command.arguments
+    assert '--cuda-path=' not in ' '.join(command.arguments)
+
+
 def test_dependency_model_keeps_overloads_conditions_calls_and_writes(tmp_path):
     project, paddle, run, target, source_bundle, build, profile = _context(
         tmp_path
