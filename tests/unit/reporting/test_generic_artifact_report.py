@@ -86,6 +86,7 @@ def test_generic_report_is_deterministic_and_cached(tmp_path):
     assert first.result == 'supported_static'
     assert first.cached is False
     assert second.cached is True
+    assert first.to_dict(tmp_path) == second.to_dict(tmp_path)
     assert 'supported_static' in first.report_markdown.read_text()
     report = json.loads(first.report_json.read_text())
     assert report['format'] == 'generic-kernel-analysis-report-v1'

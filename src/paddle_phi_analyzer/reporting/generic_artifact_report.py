@@ -87,7 +87,6 @@ class GenericArtifactReportBundle:
             'markdown_sha256': self.markdown_sha256,
             'result': self.result,
             'blocker_count': self.blocker_count,
-            'cached': self.cached,
         }
 
 

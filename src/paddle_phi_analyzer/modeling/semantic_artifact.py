@@ -66,7 +66,6 @@ class SemanticArtifactBundle:
             'entry': self.entry,
             'gap_count': self.gap_count,
             'readiness': self.readiness,
-            'from_cache': self.from_cache,
         }
 
 

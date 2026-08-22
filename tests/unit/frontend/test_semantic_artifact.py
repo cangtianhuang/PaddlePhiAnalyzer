@@ -89,6 +89,7 @@ def test_semantic_artifact_is_persistent_and_cached(tmp_path):
     assert first.artifact_id == second.artifact_id
     assert first.from_cache is False
     assert second.from_cache is True
+    assert first.to_dict(tmp_path) == second.to_dict(tmp_path)
     assert record['analysis_format'] == 'clang-semantic-facts-v1'
     assert record['ast']['sha256'] == first.ast_sha256
     assert record['readiness'] in {'complete', 'with_gaps'}
