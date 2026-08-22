@@ -1083,6 +1083,12 @@ class StageOperations:
                 path_bundle=path_bundle,
                 path_evidence_id=path_evidence_id,
             )
+            _, _, source_target, _, source_bundle = self._source_context(record)
+            generic = prepare_generic_report_artifacts(
+                project_root=self.project_root,
+                source_bundle=source_bundle,
+                entry=source_target.entry,
+            )
             bundle = prepare_report_bundle(
                 project_root=self.project_root,
                 run_directory=self._run_directory(run_id),
@@ -1090,12 +1096,7 @@ class StageOperations:
                 paddle_commit=record.paddle_commit,
                 classification=classification,
                 classification_evidence_id=classification_evidence_id,
-            )
-            _, _, source_target, _, source_bundle = self._source_context(record)
-            generic = prepare_generic_report_artifacts(
-                project_root=self.project_root,
-                source_bundle=source_bundle,
-                entry=source_target.entry,
+                generic_report=generic.report,
             )
             data = bundle.to_dict(self.project_root)
             data['generic_artifacts'] = generic.to_dict(self.project_root)

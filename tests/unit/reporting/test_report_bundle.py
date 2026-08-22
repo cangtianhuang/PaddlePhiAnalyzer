@@ -14,6 +14,7 @@
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from jsonschema import Draft202012Validator
@@ -26,6 +27,9 @@ from paddle_phi_analyzer.reporting.report_bundle import (
     ReportBundleError,
     load_report_bundle,
     prepare_report_bundle,
+)
+from paddle_phi_analyzer.runtime.generic_artifacts import (
+    prepare_generic_report_artifacts,
 )
 from paddle_phi_analyzer.runtime.schema_registry import schema_path
 
@@ -139,6 +143,62 @@ def test_report_builds_json_and_plain_markdown(tmp_path):
     assert '**结论：发现问题**' in markdown
     assert '`bcond-1111111111111111`' in markdown
     assert f'`{"3" * 64}`' in markdown
+
+
+def test_report_embeds_generic_proof_summary(tmp_path):
+    arguments = _context(tmp_path)
+    source = tmp_path / 'kernel.cc'
+    source.write_text('void Kernel() {}\n', encoding='utf-8')
+    ast_directory = tmp_path / '.workspace/runs/generic/source'
+    ast_directory.mkdir(parents=True)
+    node = {
+        'kind': 'CompoundStmt',
+        'name': None,
+        'type_name': None,
+        'value': None,
+        'opcode': None,
+        'cast_kind': None,
+        'value_category': None,
+        'referenced_name': None,
+        'referenced_kind': None,
+        'has_else': False,
+        'location': None,
+        'children': [],
+    }
+    function = {
+        **node,
+        'kind': 'FunctionDecl',
+        'name': 'Kernel',
+        'type_name': 'void ()',
+        'children': [node],
+    }
+    ast = {
+        'source': str(source),
+        'command': ['clang++', '-fsyntax-only'],
+        'root': {**node, 'kind': 'TranslationUnitDecl', 'children': [function]},
+    }
+    (ast_directory / 'ast.json').write_text(json.dumps(ast), encoding='utf-8')
+    generic = prepare_generic_report_artifacts(
+        project_root=tmp_path,
+        source_bundle=SimpleNamespace(directory=ast_directory),
+        entry='Kernel',
+    )
+
+    bundle = prepare_report_bundle(
+        **arguments,
+        generic_report=generic.report,
+    )
+    report = json.loads((bundle.directory / 'report.json').read_text())
+    markdown = (bundle.directory / 'report.md').read_text()
+
+    assert report['generic_analysis']['report_id'] == generic.report.report_id
+    assert report['generic_analysis']['summary']['obligation_count'] > 0
+    assert '## 通用证明资料' in markdown
+    assert '### 通用证明阻塞项' in markdown
+    schema = json.loads(
+        schema_path(Path('.'), 'reporting', 'report-v1.schema.json').read_text()
+    )
+    Draft202012Validator(schema).validate(report)
 
 
 def test_report_rejects_modified_markdown(tmp_path):

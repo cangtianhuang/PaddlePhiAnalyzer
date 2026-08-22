@@ -25,6 +25,7 @@ from typing import Any
 
 from ..analysis.classification_bundle import ClassificationBundle
 from ..frontend.workspace import AnalysisTarget
+from .generic_artifact_report import GenericArtifactReportBundle
 
 REPORT_SCHEMA_VERSION = 1
 REPORT_FORMAT = 'phi-kernel-report-v1'
@@ -111,6 +112,7 @@ def _report_record(
     paddle_commit: str,
     classification: ClassificationBundle,
     classification_evidence_id: str,
+    generic_report: GenericArtifactReportBundle | None = None,
 ) -> dict[str, object]:
     source = _read_json(
         classification.directory / 'classification.json', '分类记录'
@@ -152,7 +154,7 @@ def _report_record(
             ),
         }
     )
-    return {
+    report = {
         'schema_version': REPORT_SCHEMA_VERSION,
         'report_format': REPORT_FORMAT,
         'run_id': run_directory.name,
@@ -197,6 +199,19 @@ def _report_record(
             'referenced_evidence_ids': evidence_ids,
         },
     }
+    if generic_report is not None:
+        generic = _read_json(generic_report.report_json, '通用报告 JSON')
+        report['generic_analysis'] = {
+            'report_id': generic_report.report_id,
+            'result': generic.get('result'),
+            'scope': generic.get('scope'),
+            'summary': generic.get('summary'),
+            'paths': generic.get('paths'),
+            'obligations': generic.get('obligations'),
+            'blockers': generic.get('blockers'),
+            'artifacts': generic.get('artifacts'),
+        }
+    return report
 
 
 def _markdown(record: dict[str, object]) -> str:
@@ -270,6 +285,32 @@ def _markdown(record: dict[str, object]) -> str:
             '',
         ]
     )
+    generic = record.get('generic_analysis')
+    if isinstance(generic, dict):
+        generic_summary = generic.get('summary')
+        if isinstance(generic_summary, dict):
+            lines.extend(
+                [
+                    '',
+                    '## 通用证明资料',
+                    '',
+                    f'- 通用结果：`{generic.get("result")}`',
+                    f'- 证明范围：`{generic.get("scope")}`',
+                    f'- 契约：{generic_summary.get("contract_count", 0)}，路径：{generic_summary.get("path_count", 0)}',
+                    f'- Proof obligations：{generic_summary.get("obligation_count", 0)}，blockers：{generic_summary.get("blocker_count", 0)}',
+                ]
+            )
+        blockers = generic.get('blockers')
+        if isinstance(blockers, list):
+            lines.extend(['', '### 通用证明阻塞项', ''])
+            if blockers:
+                for blocker in blockers:
+                    if isinstance(blocker, dict):
+                        lines.append(
+                            f'- `{blocker.get("code")}`：{blocker.get("message")}'
+                        )
+            else:
+                lines.append('- None')
     return '\n'.join(lines)
 
 
@@ -287,9 +328,10 @@ class ReportBundle:
     unknown_path_count: int
     finding_count: int
     gap_count: int
+    generic_report: GenericArtifactReportBundle | None = None
 
     def to_dict(self, project_root: Path) -> dict[str, object]:
-        return {
+        result = {
             'directory': _project_path(project_root, self.directory),
             'manifest': _project_path(project_root, self.manifest),
             'manifest_sha256': self.manifest_sha256,
@@ -303,6 +345,9 @@ class ReportBundle:
             'finding_count': self.finding_count,
             'gap_count': self.gap_count,
         }
+        if self.generic_report is not None:
+            result['generic_report'] = self.generic_report.to_dict(project_root)
+        return result
 
 
 def _load_summary(record: dict[str, Any]) -> dict[str, int | str]:
@@ -337,6 +382,7 @@ def prepare_report_bundle(
     paddle_commit: str,
     classification: ClassificationBundle,
     classification_evidence_id: str,
+    generic_report: GenericArtifactReportBundle | None = None,
 ) -> ReportBundle:
     directory = run_directory / 'report'
     arguments = {
@@ -345,6 +391,7 @@ def prepare_report_bundle(
         'paddle_commit': paddle_commit,
         'classification': classification,
         'classification_evidence_id': classification_evidence_id,
+        'generic_report': generic_report,
     }
     if directory.exists():
         return load_report_bundle(
@@ -386,6 +433,7 @@ def load_report_bundle(
     paddle_commit: str,
     classification: ClassificationBundle,
     classification_evidence_id: str,
+    generic_report: GenericArtifactReportBundle | None = None,
 ) -> ReportBundle:
     manifest_path = directory / _MANIFEST
     manifest = _read_json(manifest_path, '报告清单')
@@ -426,6 +474,7 @@ def load_report_bundle(
         paddle_commit=paddle_commit,
         classification=classification,
         classification_evidence_id=classification_evidence_id,
+        generic_report=generic_report,
     )
     if record != rebuilt:
         raise ReportBundleError('报告内容与分类资料不一致')
@@ -439,5 +488,6 @@ def load_report_bundle(
         manifest_sha256=_sha256(manifest_path),
         record_sha256=files['record'][1],
         markdown_sha256=files['markdown'][1],
+        generic_report=generic_report,
         **values,
     )

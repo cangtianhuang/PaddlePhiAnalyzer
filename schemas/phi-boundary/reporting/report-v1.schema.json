@@ -60,6 +60,21 @@
     "affected_paths": {"type": "array", "items": {"type": "object"}},
     "remaining_gaps": {"type": "array", "items": {"type": "object"}},
     "limits": {"type": "array", "items": {"type": "string"}},
+    "generic_analysis": {
+      "type": "object",
+      "required": ["report_id", "result", "scope", "summary", "paths", "obligations", "blockers", "artifacts"],
+      "properties": {
+        "report_id": {"type": "string", "pattern": "^report-[0-9a-f]{24}$"},
+        "result": {"enum": ["bug", "unknown", "clean_reject", "supported_static"]},
+        "scope": {"type": "string", "minLength": 1},
+        "summary": {"type": "object"},
+        "paths": {"type": "array", "items": {"type": "object"}},
+        "obligations": {"type": "array", "items": {"type": "object"}},
+        "blockers": {"type": "array", "items": {"type": "object"}},
+        "artifacts": {"type": "object"}
+      },
+      "additionalProperties": false
+    },
     "evidence": {
       "type": "object",
       "required": ["classification_evidence_id", "classification_manifest_sha256", "classification_record_sha256", "referenced_evidence_ids"],
