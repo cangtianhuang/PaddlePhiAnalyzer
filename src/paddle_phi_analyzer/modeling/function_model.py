@@ -52,6 +52,7 @@ _EXTERNAL_CONTRACTS = {
         ('count', 'std::streamsize'),
     ),
     'resize': (('count', 'size_type'),),
+    'data': (),
 }
 
 

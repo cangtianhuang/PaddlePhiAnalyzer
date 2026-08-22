@@ -452,3 +452,42 @@ def test_member_without_receiver_type_stays_external(tmp_path):
     assert record['expansion']['mode'] == 'public_contract'
     assert record['gaps'] == []
     assert list(output.iterdir()) == []
+
+
+def test_standard_vector_data_uses_public_contract(tmp_path):
+    run, target, _ = _fixture(tmp_path)
+    paddle_root = tmp_path / '.workspace/paddle'
+    source = paddle_root / 'paddle/phi/core/helper.cc'
+    source.parent.mkdir(parents=True)
+    source.write_text('void data() {}\n', encoding='utf-8')
+    output = tmp_path / 'output'
+    output.mkdir()
+
+    record = _record_payload(
+        run_directory=run,
+        paddle_root=paddle_root,
+        target=target,
+        paddle_commit=COMMIT,
+        candidate={
+            'candidate_id': 'mcall-2222222222222222',
+            'function': 'data',
+            'parent_candidate_id': 'dep-1111111111111111',
+            'parent_function': 'Helper',
+            'kinds': ['CXXMemberCallExpr'],
+            'receiver_types': ['std::vector<size_t>'],
+            'locations': [
+                {
+                    'path': 'paddle/phi/core/helper.cc',
+                    'line': 1,
+                    'column': 1,
+                }
+            ],
+        },
+        selection_reason='该调用读取标准容器存储边界。',
+        output_directory=output,
+    )
+
+    assert record['resolution'] == 'external_contract'
+    assert record['expansion']['mode'] == 'public_contract'
+    assert record['gaps'] == []
+    assert list(output.iterdir()) == []

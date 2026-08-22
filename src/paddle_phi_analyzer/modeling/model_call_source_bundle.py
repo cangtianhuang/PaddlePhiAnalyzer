@@ -59,7 +59,7 @@ _RECORD_SUMMARY_FIELDS = {
 }
 _MAX_EXPANDED_LINES = 12
 _LOOKUP_METHOD = 'bounded-model-call-source-v2'
-_COMMON_EXTERNAL_MEMBERS = {'read', 'resize'}
+_COMMON_EXTERNAL_MEMBERS = {'data', 'read', 'resize'}
 
 
 class ModelCallSourceBundleError(ValueError):
@@ -130,11 +130,21 @@ def _sites(candidate: dict[str, Any]) -> list[dict[str, object]]:
 def _is_probable_external_member(candidate: dict[str, Any]) -> bool:
     function = candidate.get('function')
     kinds = candidate.get('kinds')
-    return (
-        function in _COMMON_EXTERNAL_MEMBERS
-        and isinstance(kinds, list)
-        and bool(kinds)
-        and set(kinds) == {'CXXMemberCallExpr'}
+    if (
+        function not in _COMMON_EXTERNAL_MEMBERS
+        or not isinstance(kinds, list)
+        or not kinds
+        or set(kinds) != {'CXXMemberCallExpr'}
+    ):
+        return False
+    if function != 'data':
+        return True
+    receiver_types = candidate.get('receiver_types')
+    if not isinstance(receiver_types, list) or len(receiver_types) != 1:
+        return False
+    receiver = str(receiver_types[0]).replace('const ', '').strip()
+    return receiver.startswith(
+        ('std::vector<', 'std::array<', 'std::basic_string<')
     )
 
 

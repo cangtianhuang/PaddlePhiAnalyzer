@@ -77,6 +77,18 @@ def test_companion_paths_adds_backend_kernel_source(tmp_path):
     )
 
 
+def test_companion_paths_adds_impl_source(tmp_path):
+    paddle = tmp_path / 'paddle'
+    header = Path('paddle/phi/core/dense_tensor.h')
+    implementation = Path('paddle/phi/core/dense_tensor_impl.cc')
+    _write(paddle, header.as_posix(), 'class DenseTensor {};\n')
+    _write(paddle, implementation.as_posix(), 'void DenseTensor::run() {}\n')
+
+    paths = source_lookup.companion_paths(paddle, (header,), 'GPU')
+
+    assert implementation in paths
+
+
 def test_both_source_bundles_bind_shared_lookup_interfaces():
     assert (
         dependency_source_bundle.relevant_include_paths

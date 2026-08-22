@@ -47,9 +47,12 @@ def relevant_include_paths(
             continue
         seen.add(relative)
         symbols = extract_symbols(text, function, type_name=type_name)
-        if symbols:
+        has_type_definition = bool(
+            type_name and _contains_type_definition(text, type_name)
+        )
+        if symbols or has_type_definition:
             matches.append((relative, depth))
-            if not queue or queue[0][1] > depth:
+            if symbols and (not queue or queue[0][1] > depth):
                 return tuple(sorted(path for path, _ in matches))
         if depth >= _MAX_INCLUDE_DEPTH:
             continue
@@ -75,6 +78,9 @@ def companion_paths(
             sibling = path.with_suffix(suffix)
             if (paddle_root / sibling).is_file():
                 result.add(sibling)
+            implementation = path.with_name(f'{path.stem}_impl{suffix}')
+            if (paddle_root / implementation).is_file():
+                result.add(implementation)
         parts = path.parts
         if parts[:3] == ('paddle', 'phi', 'kernels') and len(parts) == 4:
             for suffix in ('.cc', '.cu'):
