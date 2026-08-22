@@ -191,7 +191,13 @@ def assess_generic_static_proof(
 
     dependencies = model.get('dependencies')
     dependency_blockers = (
-        dependencies
+        [
+            item
+            for item in dependencies
+            if not isinstance(item, dict)
+            or item.get('resolved') is not True
+            or item.get('contract_status') != 'observed'
+        ]
         if isinstance(dependencies, list)
         else [{'target': '<missing>'}]
     )

@@ -6,6 +6,7 @@ from pathlib import Path
 
 from ..frontend.clang_ast import AstUnit, FunctionResolutionError
 from ..frontend.semantic_analysis import analyze_ast_unit
+from .contracts import ContractIndex
 from .kernel_semantics import build_kernel_semantic_model
 from .lowering import lower_ast_function
 
@@ -34,6 +35,7 @@ def _lowering_facts(
     *,
     expected_type: str | None = None,
     target_dtype: str | None = None,
+    contracts: ContractIndex | None = None,
 ) -> tuple[dict[str, object], list[dict[str, object]]]:
     gaps: list[dict[str, object]] = []
     matches = unit.find_functions(entry)
@@ -125,6 +127,7 @@ def _lowering_facts(
         source=unit.source,
         project_root=project_root,
         target_dtype=target_dtype,
+        contracts=contracts,
     )
     existing_gap_codes = {
         str(item.get('code'))
@@ -184,6 +187,7 @@ def analyze_semantic_ast(
     entry: str | None = None,
     entry_type: str | None = None,
     target_dtype: str | None = None,
+    contracts: ContractIndex | None = None,
 ) -> dict[str, object]:
     lowering_facts = None
     if entry is not None:
@@ -195,6 +199,7 @@ def analyze_semantic_ast(
                 root,
                 expected_type=entry_type,
                 target_dtype=target_dtype,
+                contracts=contracts,
             )
 
     result = analyze_ast_unit(

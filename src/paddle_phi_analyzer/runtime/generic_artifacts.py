@@ -42,6 +42,18 @@ from ..reporting.generic_artifact_report import (
 )
 
 
+def contract_records_for_source(
+    source_bundle: SourceBundle,
+) -> tuple[Path, ...]:
+    """Discover model evidence produced for the same formal run."""
+    run_directory = source_bundle.directory.parent
+    paths = [
+        *run_directory.glob('dependency-models/*/dependency-model.json'),
+        *run_directory.glob('model-call-models/*/model-call-model.json'),
+    ]
+    return tuple(sorted(path for path in paths if path.is_file()))
+
+
 @dataclass(frozen=True)
 class GenericRunArtifacts:
     """Stable references for the generic analysis chain.
@@ -84,6 +96,7 @@ def prepare_generic_paths(
         entry=entry,
         entry_type=entry_type,
         target_dtype=target_dtype,
+        contract_records=contract_records_for_source(source_bundle),
     )
     contracts = prepare_boundary_contracts(
         project_root=project_root,

@@ -57,6 +57,7 @@ from .contracts import (
     validate_id as _validate_id,
 )
 from .generic_artifacts import (
+    contract_records_for_source,
     prepare_generic_paths,
     prepare_generic_proof_artifacts,
     prepare_generic_report_artifacts,
@@ -866,6 +867,7 @@ class StageOperations:
                 entry=source_target.entry,
                 entry_type=source_target.entry_type,
                 target_dtype=source_target.dtype,
+                contract_records=contract_records_for_source(source_bundle),
             )
             bundle = prepare_boundary_bundle(
                 project_root=self.project_root,
@@ -917,6 +919,7 @@ class StageOperations:
                 entry=source_target.entry,
                 entry_type=source_target.entry_type,
                 target_dtype=source_target.dtype,
+                contract_records=contract_records_for_source(source_bundle),
             )
             boundary_evidence_id = self._latest_evidence_id(
                 record, tool='run-boundary-compose'

@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from ..frontend.semantic_analysis import load_ast_artifact
+from .contracts import ContractEvidenceError, load_contract_index
 from .semantic_analysis import analyze_semantic_ast
 
 SEMANTIC_ARTIFACT_SCHEMA_VERSION = 1
@@ -122,18 +123,26 @@ def _semantic_payload(
     entry: str | None,
     entry_type: str | None,
     target_dtype: str | None,
+    contract_records: tuple[Path, ...] = (),
 ) -> tuple[dict[str, object], dict[str, str]]:
     unit = load_ast_artifact(ast_path)
     source = _project_path(project_root, unit.source, 'AST source')
     ast_sha256 = _sha256(ast_path)
     source_sha256 = _sha256(source)
     command_sha256 = hashlib.sha256(_canonical(list(unit.command))).hexdigest()
+    try:
+        contracts = load_contract_index(
+            contract_records, project_root=project_root
+        )
+    except ContractEvidenceError as error:
+        raise SemanticArtifactError(str(error)) from error
     result = analyze_semantic_ast(
         unit,
         project_root=project_root,
         entry=entry,
         entry_type=entry_type,
         target_dtype=target_dtype,
+        contracts=contracts,
     )
     result['ast'] = {
         'path': ast_path.relative_to(project_root).as_posix(),
@@ -141,6 +150,7 @@ def _semantic_payload(
     }
     result['source_sha256'] = source_sha256
     result['command_sha256'] = command_sha256
+    result['contract_sources'] = [dict(item) for item in contracts.sources]
     result['readiness'] = 'complete' if not result.get('gaps') else 'with_gaps'
     refs = {
         'ast_sha256': ast_sha256,
@@ -165,6 +175,7 @@ def _load_bundle(
     from_cache: bool,
     entry_type: str | None = None,
     target_dtype: str | None = None,
+    contract_records: tuple[Path, ...] = (),
 ) -> SemanticArtifactBundle:
     manifest_path = directory / _MANIFEST
     semantic_path = directory / _RECORD
@@ -185,6 +196,7 @@ def _load_bundle(
         entry=entry,
         entry_type=entry_type,
         target_dtype=target_dtype,
+        contract_records=contract_records,
     )
     if record != expected:
         raise SemanticArtifactError('语义 artifact 与 AST 输入不一致')
@@ -243,6 +255,7 @@ def prepare_semantic_artifact(
     entry: str | None,
     entry_type: str | None = None,
     target_dtype: str | None = None,
+    contract_records: tuple[Path, ...] = (),
 ) -> SemanticArtifactBundle:
     root = project_root.resolve()
     ast_path = _project_path(root, ast, 'AST artifact')
@@ -252,6 +265,7 @@ def prepare_semantic_artifact(
         entry=entry,
         entry_type=entry_type,
         target_dtype=target_dtype,
+        contract_records=contract_records,
     )
     artifact_id = (
         'semantic-'
@@ -269,6 +283,7 @@ def prepare_semantic_artifact(
             from_cache=True,
             entry_type=entry_type,
             target_dtype=target_dtype,
+            contract_records=contract_records,
         )
     temporary = Path(
         tempfile.mkdtemp(prefix='.semantic-artifact.', dir=root_directory)
@@ -314,4 +329,5 @@ def prepare_semantic_artifact(
         from_cache=False,
         entry_type=entry_type,
         target_dtype=target_dtype,
+        contract_records=contract_records,
     )

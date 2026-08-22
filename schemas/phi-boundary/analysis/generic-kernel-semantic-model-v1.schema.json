@@ -29,6 +29,7 @@
     "inputs": {"type": "array", "items": {"type": "object"}},
     "observations": {"type": "object"},
     "dependencies": {"type": "array", "items": {"type": "object"}},
+    "contract_sources": {"type": "array", "items": {"type": "object"}},
     "conditions": {"type": "array", "items": {"type": "object"}},
     "memory_operations": {"type": "array", "items": {"type": "object"}},
     "launches": {"type": "array", "items": {"type": "object"}},

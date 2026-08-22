@@ -11,6 +11,7 @@ import hashlib
 import json
 from pathlib import Path
 
+from .contracts import ContractIndex, contract_source_records
 from .ir import (
     Assign,
     Binary,
@@ -320,9 +321,22 @@ def _stable_id(prefix: str, value: object) -> str:
     return prefix + hashlib.sha256(encoded).hexdigest()[:16]
 
 
-def _model_call(expression: Call, *, project_root: Path) -> dict[str, object]:
+def _model_call(
+    expression: Call,
+    *,
+    project_root: Path,
+    contracts: ContractIndex | None,
+) -> dict[str, object]:
     short_name = _call_name(expression.function)
-    if short_name in _MEMORY_NAMES:
+    contract = None
+    if short_name == 'conditional':
+        category = 'control-flow'
+        contract = {
+            'status': 'observed',
+            'evidence_ids': (),
+            'reason': '条件运算符由本地 IR 直接建模。',
+        }
+    elif short_name in _MEMORY_NAMES:
         category = 'memory'
     elif short_name in _SIZE_NAMES:
         category = 'shape-or-size'
@@ -330,11 +344,26 @@ def _model_call(expression: Call, *, project_root: Path) -> dict[str, object]:
         category = 'dependency'
     else:
         category = 'unknown'
+    if contract is None:
+        binding = (
+            contracts.bind(expression.function)
+            if contracts is not None
+            else None
+        )
+        contract = {
+            'status': binding.status if binding is not None else 'unknown',
+            'evidence_ids': binding.evidence_ids if binding is not None else (),
+            'reason': binding.reason
+            if binding is not None
+            else '没有提供匹配的函数契约证据。',
+        }
     return {
         'target': expression.function,
         'short_name': short_name,
         'resolved': expression.resolved,
-        'contract_status': 'unknown',
+        'contract_status': contract['status'],
+        'contract_evidence_ids': list(contract['evidence_ids']),
+        'contract_reason': contract['reason'],
         'category': category,
         'argument_count': len(expression.arguments),
         'arguments': [
@@ -372,6 +401,7 @@ def build_kernel_semantic_model(
     source: Path,
     project_root: Path,
     target_dtype: str | None = None,
+    contracts: ContractIndex | None = None,
 ) -> tuple[dict[str, object], list[dict[str, object]]]:
     """Build a conservative model from an already lowered function."""
     root = project_root.resolve()
@@ -389,7 +419,7 @@ def build_kernel_semantic_model(
         expression_nodes.extend(_all_expr_nodes(expression))
 
     calls = [
-        _model_call(expression, project_root=root)
+        _model_call(expression, project_root=root, contracts=contracts)
         for expression in expression_nodes
         if isinstance(expression, Call)
     ]
@@ -401,7 +431,11 @@ def build_kernel_semantic_model(
             {
                 'target': target,
                 'resolved': True,
-                'contract_status': 'unknown',
+                'contract_status': call['contract_status'],
+                'contract_evidence_ids': list(
+                    call.get('contract_evidence_ids', [])
+                ),
+                'contract_reason': call.get('contract_reason'),
                 'categories': set(),
                 'call_count': 0,
                 'locations': [],
@@ -414,6 +448,15 @@ def build_kernel_semantic_model(
             and call['contract_status'] == 'observed'
             else 'unknown'
         )
+        evidence_ids = record['contract_evidence_ids']
+        assert isinstance(evidence_ids, list)
+        evidence_ids.extend(
+            value
+            for value in call.get('contract_evidence_ids', [])
+            if value not in evidence_ids
+        )
+        if record['contract_status'] != 'observed':
+            record['contract_reason'] = call.get('contract_reason')
         categories = record['categories']
         assert isinstance(categories, set)
         categories.add(str(call['category']))
@@ -613,6 +656,9 @@ def build_kernel_semantic_model(
             },
         },
         'dependencies': dependencies,
+        'contract_sources': (
+            contract_source_records(contracts) if contracts is not None else []
+        ),
         'conditions': conditions,
         'memory_operations': memory_operations,
         'launches': launches,

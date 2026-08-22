@@ -32,6 +32,7 @@ from .frontend.profile import load_locked_header_profile
 from .frontend.semantic_analysis import load_ast_artifact
 from .frontend.target import descriptor_from_path, load_target_descriptor
 from .frontend.workspace import WorkspaceConfigError
+from .modeling.contracts import ContractEvidenceError, load_contract_index
 from .modeling.dependency_graph import prepare_dependency_graph
 from .modeling.semantic_analysis import analyze_semantic_ast
 from .modeling.semantic_artifact import prepare_semantic_artifact
@@ -390,6 +391,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     analyze_parser.add_argument('--entry', help='使用 --ast 时的入口函数名')
     analyze_parser.add_argument(
+        '--contract-record',
+        action='append',
+        type=Path,
+        default=[],
+        help='函数模型或公开契约 JSON，可重复指定',
+    )
+    analyze_parser.add_argument(
         '--max-files',
         type=int,
         default=10000,
@@ -453,6 +461,13 @@ def build_parser() -> argparse.ArgumentParser:
     semantic_parser.add_argument('--entry-type', help='可选入口完整函数类型')
     semantic_parser.add_argument('--target-dtype', help='可选目标 dtype')
     semantic_parser.add_argument(
+        '--contract-record',
+        action='append',
+        type=Path,
+        default=[],
+        help='函数模型或公开契约 JSON，可重复指定',
+    )
+    semantic_parser.add_argument(
         '--project-root',
         type=Path,
         default=Path('.'),
@@ -503,6 +518,13 @@ def build_parser() -> argparse.ArgumentParser:
         '--entry-type', help='可选入口完整函数类型'
     )
     semantic_build_parser.add_argument('--target-dtype', help='可选目标 dtype')
+    semantic_build_parser.add_argument(
+        '--contract-record',
+        action='append',
+        type=Path,
+        default=[],
+        help='函数模型或公开契约 JSON，可重复指定',
+    )
     semantic_build_parser.add_argument(
         '--project-root',
         type=Path,
@@ -816,6 +838,7 @@ def _analyze(args: argparse.Namespace) -> int:
             entry=entry,
             target_dtype=getattr(target, 'dtype', None),
             target=target,
+            contract_records=tuple(args.contract_record),
         )
     inventory = build_inventory(
         target,
@@ -876,6 +899,7 @@ def _semantic_record(
     entry_type: str | None = None,
     target_dtype: str | None = None,
     target: object | None = None,
+    contract_records: tuple[Path, ...] = (),
 ) -> dict[str, object]:
     if not hasattr(unit, 'source') or not hasattr(unit, 'command'):
         raise ValueError('AST artifact 类型无效')
@@ -894,13 +918,21 @@ def _semantic_record(
         and artifact_source_sha256 != source_sha256
     ):
         raise ValueError('AST artifact 与当前 source 的 SHA256 不一致')
+    try:
+        contracts = load_contract_index(
+            contract_records, project_root=project_root
+        )
+    except ContractEvidenceError as error:
+        raise ValueError(str(error)) from error
     result = analyze_semantic_ast(
         unit,
         project_root=project_root,
         entry=entry,
         entry_type=entry_type,
         target_dtype=target_dtype,
+        contracts=contracts,
     )
+    result['contract_sources'] = [dict(item) for item in contracts.sources]
     result['ast_sha256'] = ast_sha256
     result['source_sha256'] = source_sha256
     result['command_sha256'] = hashlib.sha256(
@@ -972,6 +1004,7 @@ def _semantic(args: argparse.Namespace) -> int:
         entry=args.entry,
         entry_type=args.entry_type,
         target_dtype=args.target_dtype,
+        contract_records=tuple(args.contract_record),
     )
     print(
         json.dumps(
@@ -1029,6 +1062,7 @@ def _semantic_build(args: argparse.Namespace) -> int:
         entry=args.entry,
         entry_type=args.entry_type,
         target_dtype=args.target_dtype,
+        contract_records=tuple(args.contract_record),
     )
     print(
         json.dumps(
