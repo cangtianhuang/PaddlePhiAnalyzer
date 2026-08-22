@@ -340,6 +340,7 @@ def test_ast_frontend_can_keep_target_definition_with_diagnostics(
     )
     assert unit.returncode == 1
     assert unit.diagnostics == 'error: missing Eigen include\n'
+    assert '-ferror-limit=0' in unit.command
     assert unit.require_function('Target').kind == 'FunctionDecl'
     assert len(calls) == 3
 

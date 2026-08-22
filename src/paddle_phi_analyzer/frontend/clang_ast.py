@@ -501,6 +501,8 @@ class ClangAstFrontend:
                 raise ValueError('解析记录中的子进程环境与本次执行不一致')
 
         arguments = command.arguments
+        if allow_diagnostics and '-ferror-limit=0' not in arguments:
+            arguments = (*arguments[:-1], '-ferror-limit=0', arguments[-1])
         if filter_name:
             arguments = (
                 *arguments[:-1],
