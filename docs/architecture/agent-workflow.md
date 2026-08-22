@@ -261,7 +261,7 @@ CREATED
 | `run-boundary-condition-build` | `run_id`、统一边界资料 | 参数对应、确认条件和未确认限制 | 通用契约；不依赖 Kernel 名称 |
 | `run-path-check` | `run_id`、条件集合 | 通用入口路径和未完成原因 | `generic-kernel-v1`；求解结果不等于安全结论 |
 | `run-classify` | `run_id`、路径资料 | 主要结果、逐路径结果、缺口分类 | `generic-classification-v1`；证明门未闭合时保持 `UNKNOWN` |
-| `run-report-build` | `run_id` | JSON、Markdown、校验结果 | 已实现 |
+| `run-report-build` | `run_id` | JSON、Markdown、通用 contracts/paths/proof/blockers 和校验结果 | 已实现 |
 | `ast-build` | source、compile database 或 normalized command | 可恢复 normalized Clang AST artifact 和完整 manifest | 通用 C/C++/CUDA；仅语法 AST，不生成目标文件 |
 | `semantic-build` | normalized AST、entry | 可恢复通用语义和 lowering artifact | 绑定 AST、源码、命令 hash；gap 保持原样 |
 | `dependency-graph` | 候选、函数模型、选择 artifact | 稳定节点、调用边、模型状态和闭包缺口 | 显式 follow/exclude；不自动递归 |
@@ -357,7 +357,7 @@ Markdown 报告采用通俗表述，内部常量和详细求解条件放在折�
 5. 调用 `run-source-read` 读取入口并保存事实来源；输入定义使用后续正式工具。
 6. 获取调用候选，只选择与当前边界问题有关的依赖。
 7. 调用边界步骤和输入条件工具。
-8. 调用路径与规则工具，不自行计算最终分类。
+8. 调用路径与规则工具，不自行计算最终分类；正式阶段会同时绑定通用 contracts、symbolic paths 和 proof artifact。
 9. 调用报告生成和报告校验。
 10. 用通俗语言说明结果、缺口和复现入口。
 

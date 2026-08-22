@@ -5,7 +5,7 @@
 frontend、IR、依赖闭包、边界契约、路径求解和 proof gate。旧的特定 Kernel 规则会在
 迁移完成后删除。
 
-当前阶段状态：阶段 0 已完成（`bf0fb8e`），阶段 1 已完成（`8899cb9`），阶段 2 已完成（`1a8f710`），阶段 3 已完成（`bc8afd1`），阶段 4 已完成（`ca06ac2`），阶段 5 已完成（`f47d2ae`），阶段 6 已完成（`693ce66`）。
+当前阶段状态：阶段 0 已完成（`bf0fb8e`），阶段 1 已完成（`8899cb9`），阶段 2 已完成（`1a8f710`），阶段 3 已完成（`bc8afd1`），阶段 4 已完成（`ca06ac2`），阶段 5 已完成（`f47d2ae`），阶段 6 已完成（`693ce66`），阶段 7 已完成（`b96ff97`、`7297d1b`）。
 
 ## 目标与非目标
 
@@ -94,6 +94,14 @@ report ID 绑定输入内容和 Markdown 哈希，相同输入复用并重新校
 恢复。报告显示逐路径求解结果、安全状态、覆盖计数、proof obligation 和 blocker。目录
 预算由既有 inventory 门禁控制，artifact ID 提供增量复用；并行准备不改变证据链，当前
 保持串行确定性执行。
+
+### 阶段 7：正式运行接入
+
+- `run-boundary-compose` 绑定 semantic artifact；恢复时重新生成并校验 AST、源码和命令 hash。
+- `run-path-check`、`run-classify` 和 `run-report-build` 依次生成并引用 contracts、symbolic paths、generic proof 和 generic report。
+- 正式报告的 JSON/Markdown 直接展示通用结果、路径、proof obligations 和 blockers；旧分类字段继续保留用于兼容。
+- 瞬时缓存标志不进入稳定证据引用，首次执行与恢复执行的 artifact 身份保持 byte-stable。
+- 验收：状态证据和运行恢复会拒绝任一 generic artifact 的源、AST、命令、记录或报告篡改。
 
 ## 统一结果语义
 
