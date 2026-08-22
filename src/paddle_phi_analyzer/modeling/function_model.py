@@ -203,26 +203,49 @@ def _derive_command(
     )
 
 
+_CALLEE_WRAPPERS = {
+    'CStyleCastExpr',
+    'CXXFunctionalCastExpr',
+    'CXXStaticCastExpr',
+    'ExprWithCleanups',
+    'ImplicitCastExpr',
+    'MaterializeTemporaryExpr',
+    'ParenExpr',
+}
+
+
+def _callee_name(node: AstNode) -> tuple[str | None, bool]:
+    """Resolve a name from the callee expression, never from arguments.
+
+    Dependent template calls commonly have a callee node with no spelling
+    (``CXXDependentScopeMemberExpr``).  Walking the whole call in that case
+    can mistake the first argument, such as ``dev_ctx``, for the function
+    name.  Only transparent cast/wrapper nodes may be traversed here.
+    """
+    if node.kind in {'DeclRefExpr', 'UnresolvedLookupExpr'}:
+        name = node.referenced_name or node.name
+        if name:
+            return name, node.kind == 'DeclRefExpr'
+        return None, False
+    if node.kind in {'MemberExpr', 'CXXDependentScopeMemberExpr'}:
+        return node.name, node.name is not None and node.kind == 'MemberExpr'
+    if node.kind in _CALLEE_WRAPPERS and len(node.children) == 1:
+        return _callee_name(node.children[0])
+    return None, False
+
+
 def _member_name(node: AstNode) -> str | None:
-    for child in node.walk():
-        if child.kind == 'MemberExpr' and child.name:
-            return child.name
-    return None
+    if not node.children:
+        return None
+    name, _ = _callee_name(node.children[0])
+    return name
 
 
 def _called_name(node: AstNode) -> tuple[str, bool]:
-    if node.kind == 'CXXMemberCallExpr':
-        name = _member_name(node)
-        return (name or '<unknown>', name is not None)
-    for child in node.children:
-        if child.kind == 'DeclRefExpr' and child.referenced_name:
-            return child.referenced_name, True
-        if child.kind == 'UnresolvedLookupExpr' and child.name:
-            return child.name, False
-        name, resolved = _called_name(child)
-        if name != '<unknown>':
-            return name, resolved
-    return '<unknown>', False
+    if not node.children:
+        return '<unknown>', False
+    name, resolved = _callee_name(node.children[0])
+    return name or '<unknown>', resolved
 
 
 def _expression(node: AstNode, depth: int = 0) -> str:
