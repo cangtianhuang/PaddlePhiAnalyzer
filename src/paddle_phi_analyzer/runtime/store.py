@@ -117,6 +117,11 @@ from .contracts import (
 from .contracts import (
     validate_target_id as _validate_target_id,
 )
+from .generic_artifacts import (
+    prepare_generic_paths,
+    prepare_generic_proof_artifacts,
+    prepare_generic_report_artifacts,
+)
 from .ledger import EvidenceLedger, LedgerError
 from .stages import StageOperations
 from .state import RunState, next_allowed_tools
@@ -1420,7 +1425,15 @@ class RunStore(StageOperations):
         if not isinstance(data, dict):
             raise RunStateError('PATHS_CHECKED 缺少路径证据')
         _, bundle = self._path_context(record, evidence_by_id)
-        if data != bundle.to_dict(self.project_root):
+        _, _, source_target, _, source_bundle = self._source_context(record)
+        generic = prepare_generic_paths(
+            project_root=self.project_root,
+            source_bundle=source_bundle,
+            entry=source_target.entry,
+        )
+        expected = bundle.to_dict(self.project_root)
+        expected['generic_artifacts'] = generic.to_dict(self.project_root)
+        if data != expected:
             raise RunStateError('路径资料与状态证据不一致')
 
     def _path_context(
@@ -1468,7 +1481,15 @@ class RunStore(StageOperations):
             path_bundle=paths,
             path_evidence_id=path_evidence_id,
         )
-        if data != bundle.to_dict(self.project_root):
+        _, _, source_target, _, source_bundle = self._source_context(record)
+        generic = prepare_generic_proof_artifacts(
+            project_root=self.project_root,
+            source_bundle=source_bundle,
+            entry=source_target.entry,
+        )
+        expected = bundle.to_dict(self.project_root)
+        expected['generic_artifacts'] = generic.to_dict(self.project_root)
+        if data != expected:
             raise RunStateError('分类资料与状态证据不一致')
 
     def _audit_report_state(
@@ -1514,7 +1535,15 @@ class RunStore(StageOperations):
             classification=classification,
             classification_evidence_id=classification_evidence_id,
         )
-        if data != bundle.to_dict(self.project_root):
+        _, _, source_target, _, source_bundle = self._source_context(record)
+        generic = prepare_generic_report_artifacts(
+            project_root=self.project_root,
+            source_bundle=source_bundle,
+            entry=source_target.entry,
+        )
+        expected = bundle.to_dict(self.project_root)
+        expected['generic_artifacts'] = generic.to_dict(self.project_root)
+        if data != expected:
             raise RunStateError('报告资料与状态证据不一致')
 
     def _dependency_context(self, record: RunRecord) -> tuple[Any, ...]:

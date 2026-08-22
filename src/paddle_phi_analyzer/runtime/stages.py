@@ -56,6 +56,11 @@ from .contracts import (
 from .contracts import (
     validate_id as _validate_id,
 )
+from .generic_artifacts import (
+    prepare_generic_paths,
+    prepare_generic_proof_artifacts,
+    prepare_generic_report_artifacts,
+)
 from .state import RunState, next_allowed_tools
 
 
@@ -984,6 +989,14 @@ class StageOperations:
                 boundary_condition_bundle=boundary_conditions,
                 boundary_condition_evidence_id=(boundary_condition_evidence_id),
             )
+            _, _, source_target, _, source_bundle = self._source_context(record)
+            generic = prepare_generic_paths(
+                project_root=self.project_root,
+                source_bundle=source_bundle,
+                entry=source_target.entry,
+            )
+            data = bundle.to_dict(self.project_root)
+            data['generic_artifacts'] = generic.to_dict(self.project_root)
             next_state = RunState.PATHS_CHECKED
             result = ToolResult(
                 tool='run-path-check',
@@ -991,7 +1004,7 @@ class StageOperations:
                 target_id=record.target_id,
                 paddle_commit=record.paddle_commit,
                 status='ok',
-                data=bundle.to_dict(self.project_root),
+                data=data,
                 next_allowed_tools=next_allowed_tools(next_state),
             )
             return self._record_result(
@@ -1023,6 +1036,14 @@ class StageOperations:
                 path_bundle=paths,
                 path_evidence_id=path_evidence_id,
             )
+            _, _, source_target, _, source_bundle = self._source_context(record)
+            generic = prepare_generic_proof_artifacts(
+                project_root=self.project_root,
+                source_bundle=source_bundle,
+                entry=source_target.entry,
+            )
+            data = bundle.to_dict(self.project_root)
+            data['generic_artifacts'] = generic.to_dict(self.project_root)
             next_state = RunState.CLASSIFIED
             result = ToolResult(
                 tool='run-classify',
@@ -1030,7 +1051,7 @@ class StageOperations:
                 target_id=record.target_id,
                 paddle_commit=record.paddle_commit,
                 status='ok',
-                data=bundle.to_dict(self.project_root),
+                data=data,
                 next_allowed_tools=next_allowed_tools(next_state),
             )
             return self._record_result(
@@ -1070,6 +1091,14 @@ class StageOperations:
                 classification=classification,
                 classification_evidence_id=classification_evidence_id,
             )
+            _, _, source_target, _, source_bundle = self._source_context(record)
+            generic = prepare_generic_report_artifacts(
+                project_root=self.project_root,
+                source_bundle=source_bundle,
+                entry=source_target.entry,
+            )
+            data = bundle.to_dict(self.project_root)
+            data['generic_artifacts'] = generic.to_dict(self.project_root)
             next_state = RunState.REPORTED
             result = ToolResult(
                 tool='run-report-build',
@@ -1077,7 +1106,7 @@ class StageOperations:
                 target_id=record.target_id,
                 paddle_commit=record.paddle_commit,
                 status='ok',
-                data=bundle.to_dict(self.project_root),
+                data=data,
                 diagnostics=(),
                 next_allowed_tools=next_allowed_tools(next_state),
             )
