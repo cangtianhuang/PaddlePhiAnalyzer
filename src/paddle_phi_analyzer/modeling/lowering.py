@@ -292,7 +292,18 @@ class _Lowerer:
                 value_type=_ir_type(node.type_name),
                 meta=self.meta(node),
             )
-        if node.kind in {'DependentScopeDeclRefExpr', 'UnresolvedLookupExpr'}:
+        if node.kind == 'DependentScopeDeclRefExpr':
+            self.mark(node)
+            return Call(
+                function='<dependent-ref>',
+                arguments=tuple(
+                    self.expression(child) for child in node.children
+                ),
+                value_type=_ir_type(node.type_name),
+                meta=self.meta(node),
+                resolved=False,
+            )
+        if node.kind == 'UnresolvedLookupExpr':
             self.mark(node)
             return Variable(
                 name=node.referenced_name or node.name or '<dependent>',
@@ -336,15 +347,26 @@ class _Lowerer:
                 cast_kind=node.cast_kind or '<missing>',
                 meta=self.meta(node),
             )
-        if node.kind in {'MemberExpr', 'CXXDependentScopeMemberExpr'}:
+        if node.kind == 'MemberExpr':
             self.mark(node)
             base = self.expression(node.children[0]) if node.children else None
-            name = node.name or '<dependent-member>'
+            name = node.name or '<member>'
             return Call(
                 function=f'member:{name}',
                 arguments=(base,) if base is not None else (),
                 value_type=_ir_type(node.type_name),
                 meta=self.meta(node),
+            )
+        if node.kind == 'CXXDependentScopeMemberExpr':
+            self.mark(node)
+            return Call(
+                function=f'member:{node.name or "<dependent-member>"}',
+                arguments=tuple(
+                    self.expression(child) for child in node.children
+                ),
+                value_type=_ir_type(node.type_name),
+                meta=self.meta(node),
+                resolved=False,
             )
         if node.kind == 'CXXMemberCallExpr' and node.children:
             member = node.children[0]
@@ -388,15 +410,24 @@ class _Lowerer:
                     resolved=member.kind == 'MemberExpr',
                 )
         if node.kind in {'CallExpr', 'CXXOperatorCallExpr'} and node.children:
-            function, resolved = self.called_target(node.children[0])
+            callee = node.children[0]
+            function, resolved = self.called_target(callee)
             if function == '<unknown>':
                 return self.opaque(node, '无法确定调用目标')
             self.mark(node)
+            callee_argument = (
+                (self.expression(callee),)
+                if callee.kind
+                in {
+                    'DependentScopeDeclRefExpr',
+                    'CXXDependentScopeMemberExpr',
+                }
+                else ()
+            )
             return Call(
                 function=function,
-                arguments=tuple(
-                    self.expression(child) for child in node.children[1:]
-                ),
+                arguments=callee_argument
+                + tuple(self.expression(child) for child in node.children[1:]),
                 value_type=_ir_type(node.type_name),
                 meta=self.meta(node),
                 resolved=resolved,
