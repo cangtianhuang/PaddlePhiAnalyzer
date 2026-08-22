@@ -15,7 +15,10 @@
 from pathlib import Path
 
 from paddle_phi_analyzer.frontend.clang_ast import AstNode, SourceLocation
-from paddle_phi_analyzer.modeling.function_model import _call_records
+from paddle_phi_analyzer.modeling.function_model import (
+    _bind_argument_type_sets,
+    _call_records,
+)
 
 
 def _node(
@@ -75,3 +78,20 @@ def test_dependent_member_call_does_not_use_argument_as_function_name():
         'GetPlace',
     }
     assert all(record['function'] != 'dev_ctx' for record in records)
+
+
+def test_template_parameter_is_unknown_instead_of_incompatible():
+    bindings = _bind_argument_type_sets(
+        [['const GPUContext']],
+        [
+            {
+                'model_id': 'model-copy',
+                'signature': 'void (const Context &)',
+                'template_parameters': ['Context'],
+                'parameters': [{'name': 'context', 'type': 'const Context &'}],
+            }
+        ],
+    )
+
+    assert bindings[0]['status'] == 'bound'
+    assert bindings[0]['arguments'][0]['type_match'] == 'unknown'

@@ -360,6 +360,30 @@ def _matching_functions(
     return tuple(matches)
 
 
+def _template_parameters(unit: AstUnit, node: AstNode) -> tuple[str, ...]:
+    for parent in unit.root.walk():
+        if parent.kind != 'FunctionTemplateDecl' or not any(
+            child is node for child in parent.children
+        ):
+            continue
+        return tuple(
+            sorted(
+                {
+                    child.name
+                    for child in parent.children
+                    if child.kind
+                    in {
+                        'NonTypeTemplateParmDecl',
+                        'TemplateTemplateParmDecl',
+                        'TemplateTypeParmDecl',
+                    }
+                    and child.name
+                }
+            )
+        )
+    return ()
+
+
 def _call_records(node: AstNode, paddle_root: Path) -> list[dict[str, object]]:
     records = []
     seen = set()
@@ -432,7 +456,13 @@ def _normalize_type(value: object) -> str | None:
     return ' '.join(value.replace('&', ' & ').split())
 
 
-def _type_match(source: object, target: object) -> str:
+def _type_match(
+    source: object,
+    target: object,
+    *,
+    source_template_parameters: tuple[str, ...] = (),
+    target_template_parameters: tuple[str, ...] = (),
+) -> str:
     source_type = _normalize_type(source)
     target_type = _normalize_type(target)
     if source_type is None or target_type is None:
@@ -441,6 +471,11 @@ def _type_match(source: object, target: object) -> str:
         return 'exact'
     source_base = source_type.replace('const ', '').replace(' &', '').strip()
     target_base = target_type.replace('const ', '').replace(' &', '').strip()
+    if (
+        source_base in source_template_parameters
+        or target_base in target_template_parameters
+    ):
+        return 'unknown'
     if source_base == target_base or (
         ('::' not in source_base or '::' not in target_base)
         and source_base.rsplit('::', 1)[-1] == target_base.rsplit('::', 1)[-1]
@@ -458,6 +493,8 @@ def _type_match(source: object, target: object) -> str:
 def _bind_argument_type_sets(
     argument_type_sets: object,
     models: list[dict[str, object]],
+    *,
+    source_template_parameters: tuple[str, ...] = (),
 ) -> list[dict[str, object]]:
     """Bind persisted call types to modeled overloads conservatively."""
     if not isinstance(argument_type_sets, list):
@@ -488,6 +525,12 @@ def _bind_argument_type_sets(
                     parameter.get('type')
                     if isinstance(parameter, dict)
                     else None,
+                    source_template_parameters=source_template_parameters,
+                    target_template_parameters=tuple(
+                        value
+                        for value in model.get('template_parameters', [])
+                        if isinstance(value, str) and value
+                    ),
                 )
                 for source, parameter in zip(values, parameters, strict=True)
             ]
@@ -637,6 +680,7 @@ def _model_function(
         for child in node.children
         if child.kind == 'ParmVarDecl'
     ]
+    template_parameters = list(_template_parameters(unit, node))
     calls = _call_records(node, paddle_root)
     branches = []
     for child in node.walk():
@@ -676,6 +720,7 @@ def _model_function(
                 'location': call['location'],
                 'receiver_type': call['receiver_type'],
                 'argument_types': call['argument_types'],
+                'source_template_parameters': list(template_parameters),
             }
         )
     return {
@@ -684,6 +729,7 @@ def _model_function(
         'signature': node.type_name or '<missing>',
         'location': location,
         'parameters': parameters,
+        'template_parameters': template_parameters,
         'parameter_access': _parameter_access(node, parameters, calls),
         'branches': branches,
         'returns': returns,
@@ -807,6 +853,24 @@ def build_function_model(context: FunctionModelContext) -> dict[str, object]:
         candidate.get('argument_type_sets')
         if isinstance(candidate, dict)
         else None
+    )
+    raw_source_template_parameters = (
+        candidate.get('source_template_parameters')
+        if isinstance(candidate, dict)
+        else None
+    )
+    source_template_parameters = (
+        tuple(
+            sorted(
+                {
+                    value
+                    for value in raw_source_template_parameters
+                    if isinstance(value, str) and value
+                }
+            )
+        )
+        if isinstance(raw_source_template_parameters, list)
+        else ()
     )
     argument_counts = (
         tuple(
@@ -994,7 +1058,11 @@ def build_function_model(context: FunctionModelContext) -> dict[str, object]:
                     'message': f'函数 {model["model_id"]} 仍有未支持的语法节点。',
                 }
             )
-    call_bindings = _bind_argument_type_sets(argument_type_sets, models)
+    call_bindings = _bind_argument_type_sets(
+        argument_type_sets,
+        models,
+        source_template_parameters=source_template_parameters,
+    )
     for binding in call_bindings:
         if binding['status'] == 'ambiguous':
             gaps.append(

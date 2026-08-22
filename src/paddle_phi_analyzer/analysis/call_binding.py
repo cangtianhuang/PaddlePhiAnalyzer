@@ -259,7 +259,12 @@ def _normalize_type(value: object) -> str | None:
     return ' '.join(value.replace('&', ' & ').split())
 
 
-def _type_match(source: object, target: object) -> str:
+def _type_match(
+    source: object,
+    target: object,
+    *,
+    target_template_parameters: tuple[str, ...] = (),
+) -> str:
     source_type = _normalize_type(source)
     target_type = _normalize_type(target)
     if source_type is None or target_type is None:
@@ -268,6 +273,8 @@ def _type_match(source: object, target: object) -> str:
         return 'exact'
     source_base = source_type.replace('const ', '').replace(' &', '').strip()
     target_base = target_type.replace('const ', '').replace(' &', '').strip()
+    if target_base in target_template_parameters:
+        return 'unknown'
     if source_base == target_base or (
         ('::' not in source_base or '::' not in target_base)
         and source_base.rsplit('::', 1)[-1] == target_base.rsplit('::', 1)[-1]
@@ -386,7 +393,15 @@ def bind_call_parameters(
                 arguments_match = False
                 break
             if (
-                _type_match(argument.get('source_type'), parameter.get('type'))
+                _type_match(
+                    argument.get('source_type'),
+                    parameter.get('type'),
+                    target_template_parameters=tuple(
+                        value
+                        for value in function.get('template_parameters', [])
+                        if isinstance(value, str) and value
+                    ),
+                )
                 == 'none'
             ):
                 arguments_match = False
@@ -444,6 +459,11 @@ def bind_call_parameters(
                 _type_match(
                     argument.get('source_type'),
                     function['parameters'][index].get('type'),
+                    target_template_parameters=tuple(
+                        value
+                        for value in function.get('template_parameters', [])
+                        if isinstance(value, str) and value
+                    ),
                 )
                 for function in arity_matches
                 if isinstance(function['parameters'][index], dict)

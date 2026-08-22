@@ -327,6 +327,9 @@ def _model_occurrences(
                     'location': location,
                     'receiver_type': value.get('receiver_type'),
                     'argument_types': value.get('argument_types'),
+                    'source_template_parameters': value.get(
+                        'source_template_parameters'
+                    ),
                 }
             )
     return occurrences
@@ -396,6 +399,15 @@ def _group_calls(
                     )
                     for item in values
                     if isinstance(item.get('argument_types'), list)
+                }
+            ),
+            'source_template_parameters': sorted(
+                {
+                    str(value)
+                    for item in values
+                    if isinstance(item.get('source_template_parameters'), list)
+                    for value in item['source_template_parameters']
+                    if isinstance(value, str) and value
                 }
             ),
         }

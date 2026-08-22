@@ -283,6 +283,14 @@ def _record_payload(
     }
     if 'argument_type_sets' in candidate:
         candidate_record['argument_type_sets'] = _argument_type_sets(candidate)
+    if 'source_template_parameters' in candidate:
+        candidate_record['source_template_parameters'] = sorted(
+            {
+                value
+                for value in candidate.get('source_template_parameters', [])
+                if isinstance(value, str) and value
+            }
+        )
     base = {
         'schema_version': MODEL_CALL_SOURCE_SCHEMA_VERSION,
         'run_id': run_directory.name,
@@ -552,6 +560,14 @@ def load_model_call_source_bundle(
     if 'argument_type_sets' in candidate:
         expected_candidate['argument_type_sets'] = _argument_type_sets(
             candidate
+        )
+    if 'source_template_parameters' in candidate:
+        expected_candidate['source_template_parameters'] = sorted(
+            {
+                value
+                for value in candidate.get('source_template_parameters', [])
+                if isinstance(value, str) and value
+            }
         )
     if record.get('candidate') != expected_candidate:
         raise ModelCallSourceBundleError('模型调用源码与候选或选择不一致')
