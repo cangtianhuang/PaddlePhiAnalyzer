@@ -300,6 +300,34 @@ def _markdown(record: dict[str, object]) -> str:
                     f'- Proof obligations：{generic_summary.get("obligation_count", 0)}，blockers：{generic_summary.get("blocker_count", 0)}',
                 ]
             )
+        paths = generic.get('paths')
+        if isinstance(paths, list):
+            lines.extend(
+                [
+                    '',
+                    '### 通用路径',
+                    '',
+                    '| Path | Solver | Safety | Blockers |',
+                    '| --- | --- | --- | --- |',
+                ]
+            )
+            for path in paths:
+                if isinstance(path, dict):
+                    blocker_ids = path.get('blocker_ids')
+                    lines.append(
+                        f'| `{path.get("path_id")}` | `{path.get("solver_result")}` | '
+                        f'`{path.get("safety")}` | '
+                        f'{len(blocker_ids) if isinstance(blocker_ids, list) else 0} |'
+                    )
+        obligations = generic.get('obligations')
+        if isinstance(obligations, list):
+            lines.extend(['', '### Proof obligations', ''])
+            for obligation in obligations:
+                if isinstance(obligation, dict):
+                    lines.append(
+                        f'- `{obligation.get("id")}`: `{obligation.get("status")}` - '
+                        f'{obligation.get("reason")}'
+                    )
         blockers = generic.get('blockers')
         if isinstance(blockers, list):
             lines.extend(['', '### 通用证明阻塞项', ''])

@@ -194,6 +194,8 @@ def test_report_embeds_generic_proof_summary(tmp_path):
     assert report['generic_analysis']['report_id'] == generic.report.report_id
     assert report['generic_analysis']['summary']['obligation_count'] > 0
     assert '## 通用证明资料' in markdown
+    assert '### 通用路径' in markdown
+    assert '### Proof obligations' in markdown
     assert '### 通用证明阻塞项' in markdown
     schema = json.loads(
         schema_path(Path('.'), 'reporting', 'report-v1.schema.json').read_text()
