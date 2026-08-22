@@ -127,6 +127,23 @@ def _sites(candidate: dict[str, Any]) -> list[dict[str, object]]:
     return result
 
 
+def _argument_type_sets(candidate: dict[str, Any]) -> list[list[str]]:
+    values = candidate.get('argument_type_sets')
+    if not isinstance(values, list):
+        raise ModelCallSourceBundleError(
+            '模型调用候选的 argument_type_sets 无效'
+        )
+    normalized = {
+        tuple(
+            value if isinstance(value, str) and value else '<unknown>'
+            for value in item
+        )
+        for item in values
+        if isinstance(item, list)
+    }
+    return [list(item) for item in sorted(normalized)]
+
+
 def _is_probable_external_member(candidate: dict[str, Any]) -> bool:
     function = candidate.get('function')
     kinds = candidate.get('kinds')
@@ -248,27 +265,30 @@ def _record_payload(
         )
     ):
         raise ModelCallSourceBundleError('模型调用候选身份无效')
+    candidate_record: dict[str, object] = {
+        'candidate_id': candidate_id,
+        'function': function,
+        'parent_candidate_id': parent_candidate_id,
+        'parent_function': parent_function,
+        'selection_reason': selection_reason,
+        'sites': _sites(candidate),
+        'receiver_types': candidate.get('receiver_types', []),
+        'argument_counts': sorted(
+            {
+                len(item)
+                for item in candidate.get('argument_type_sets', [])
+                if isinstance(item, list)
+            }
+        ),
+    }
+    if 'argument_type_sets' in candidate:
+        candidate_record['argument_type_sets'] = _argument_type_sets(candidate)
     base = {
         'schema_version': MODEL_CALL_SOURCE_SCHEMA_VERSION,
         'run_id': run_directory.name,
         'target_id': target.target_id,
         'paddle_commit': paddle_commit,
-        'candidate': {
-            'candidate_id': candidate_id,
-            'function': function,
-            'parent_candidate_id': parent_candidate_id,
-            'parent_function': parent_function,
-            'selection_reason': selection_reason,
-            'sites': _sites(candidate),
-            'receiver_types': candidate.get('receiver_types', []),
-            'argument_counts': sorted(
-                {
-                    len(item)
-                    for item in candidate.get('argument_type_sets', [])
-                    if isinstance(item, list)
-                }
-            ),
-        },
+        'candidate': candidate_record,
     }
     search_paths = _candidate_search_paths(
         paddle_root=paddle_root,
@@ -513,7 +533,7 @@ def load_model_call_source_bundle(
         raise ModelCallSourceBundleError('模型调用源码记录缺失或发生变化')
     candidate = model_call_candidate(model_call_bundle, candidate_id)
     selection_reason = model_call_follow_reason(selection_bundle, candidate_id)
-    expected_candidate = {
+    expected_candidate: dict[str, object] = {
         'candidate_id': candidate_id,
         'function': candidate.get('function'),
         'parent_candidate_id': candidate.get('parent_candidate_id'),
@@ -529,6 +549,10 @@ def load_model_call_source_bundle(
             }
         ),
     }
+    if 'argument_type_sets' in candidate:
+        expected_candidate['argument_type_sets'] = _argument_type_sets(
+            candidate
+        )
     if record.get('candidate') != expected_candidate:
         raise ModelCallSourceBundleError('模型调用源码与候选或选择不一致')
     identity = (

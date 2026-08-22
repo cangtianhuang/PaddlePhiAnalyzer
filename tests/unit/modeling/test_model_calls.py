@@ -475,6 +475,7 @@ def test_standard_vector_data_uses_public_contract(tmp_path):
             'parent_function': 'Helper',
             'kinds': ['CXXMemberCallExpr'],
             'receiver_types': ['std::vector<size_t>'],
+            'argument_type_sets': [[]],
             'locations': [
                 {
                     'path': 'paddle/phi/core/helper.cc',
@@ -488,6 +489,7 @@ def test_standard_vector_data_uses_public_contract(tmp_path):
     )
 
     assert record['resolution'] == 'external_contract'
+    assert record['candidate']['argument_type_sets'] == [[]]
     assert record['expansion']['mode'] == 'public_contract'
     assert record['gaps'] == []
     assert list(output.iterdir()) == []
