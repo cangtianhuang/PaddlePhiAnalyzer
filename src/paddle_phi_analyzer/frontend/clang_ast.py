@@ -130,6 +130,7 @@ class AstUnit:
     from_cache: bool
     diagnostics: str = ''
     source_sha256: str | None = None
+    returncode: int = 0
 
     def find_functions(self, name: str) -> tuple[AstNode, ...]:
         function_kinds = {
@@ -225,6 +226,11 @@ class AstUnit:
                 payload.get('source_sha256')
                 if isinstance(payload.get('source_sha256'), str)
                 else None
+            ),
+            returncode=(
+                payload.get('returncode')
+                if isinstance(payload.get('returncode'), int)
+                else 0
             ),
         )
 
@@ -448,12 +454,33 @@ class ClangAstFrontend:
         digest.update(command.source.read_bytes())
         return self.cache_dir / f'{digest.hexdigest()}.json'
 
+    @staticmethod
+    def _cache_metadata_path(cache_path: Path) -> Path:
+        return cache_path.with_suffix('.diagnostics')
+
+    @staticmethod
+    def _has_function_definition(root: AstNode, name: str) -> bool:
+        short_name = name.rsplit('::', 1)[-1]
+        function_kinds = {
+            'FunctionDecl',
+            'CXXMethodDecl',
+            'CXXConstructorDecl',
+            'CXXConversionDecl',
+        }
+        return any(
+            node.kind in function_kinds
+            and node.name in {name, short_name}
+            and any(child.kind == 'CompoundStmt' for child in node.children)
+            for node in root.walk()
+        )
+
     def parse(
         self,
         command: NormalizedCommand,
         *,
         filter_name: str | None = None,
         recipe: ParseRecipe | None = None,
+        allow_diagnostics: bool = False,
     ) -> AstUnit:
         if command.diagnostics:
             raise ValueError('存在未处理的编译参数诊断，拒绝执行 Clang')
@@ -487,12 +514,41 @@ class ClangAstFrontend:
         cache_path = self._cache_path(command, arguments, recipe)
         if cache_path.exists():
             payload = _json_ast_payload(cache_path.read_text(encoding='utf-8'))
+            diagnostics = ''
+            returncode = 0
+            metadata_path = self._cache_metadata_path(cache_path)
+            if metadata_path.exists():
+                try:
+                    metadata = json.loads(
+                        metadata_path.read_text(encoding='utf-8')
+                    )
+                except (OSError, UnicodeError, json.JSONDecodeError):
+                    metadata = None
+                if isinstance(metadata, dict):
+                    diagnostics = str(metadata.get('diagnostics') or '')
+                    value = metadata.get('returncode')
+                    if isinstance(value, int):
+                        returncode = value
+            if returncode != 0 and not allow_diagnostics:
+                raise AstParseError(arguments, diagnostics, returncode)
+            root = _ast_node(payload)
+            if returncode != 0 and (
+                filter_name is None
+                or not self._has_function_definition(root, filter_name)
+            ):
+                raise AstParseError(
+                    arguments,
+                    diagnostics + '\n带诊断 AST 中不存在目标函数定义。',
+                    returncode,
+                )
             return AstUnit(
-                root=_ast_node(payload),
+                root=root,
                 source=command.source,
                 command=arguments,
                 from_cache=True,
+                diagnostics=diagnostics,
                 source_sha256=_sha256_file(command.source),
+                returncode=returncode,
             )
 
         try:
@@ -509,13 +565,6 @@ class ClangAstFrontend:
             stderr = error.stderr if isinstance(error.stderr, str) else ''
             raise AstParseError(arguments, stderr, None) from error
 
-        if result.returncode != 0:
-            raise AstParseError(
-                arguments,
-                result.stderr,
-                result.returncode,
-            )
-
         try:
             payload = _json_ast_payload(result.stdout)
         except json.JSONDecodeError as error:
@@ -525,14 +574,46 @@ class ClangAstFrontend:
                 result.returncode,
             ) from error
 
+        root = _ast_node(payload)
+        if result.returncode != 0 and (
+            not allow_diagnostics
+            or filter_name is None
+            or not self._has_function_definition(root, filter_name)
+        ):
+            raise AstParseError(
+                arguments,
+                result.stderr
+                + (
+                    '\n带诊断 AST 中不存在目标函数定义。'
+                    if allow_diagnostics
+                    and filter_name is not None
+                    and not self._has_function_definition(root, filter_name)
+                    else ''
+                ),
+                result.returncode,
+            )
+
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         cache_path.write_text(result.stdout, encoding='utf-8')
+        if result.returncode != 0:
+            self._cache_metadata_path(cache_path).write_text(
+                json.dumps(
+                    {
+                        'diagnostics': result.stderr,
+                        'returncode': result.returncode,
+                    },
+                    ensure_ascii=False,
+                    separators=(',', ':'),
+                ),
+                encoding='utf-8',
+            )
         unit = AstUnit(
-            root=_ast_node(payload),
+            root=root,
             source=command.source,
             command=arguments,
             from_cache=False,
             diagnostics=result.stderr,
             source_sha256=_sha256_file(command.source),
+            returncode=result.returncode,
         )
         return unit

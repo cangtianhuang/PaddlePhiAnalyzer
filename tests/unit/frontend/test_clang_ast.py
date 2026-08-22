@@ -290,6 +290,114 @@ def test_ast_parse_error_keeps_filter_in_executed_command(tmp_path):
     assert 'Broken' in error.value.command
 
 
+def test_ast_frontend_can_keep_target_definition_with_diagnostics(
+    tmp_path, monkeypatch
+):
+    source = tmp_path / 'diagnostic.cu'
+    source.write_text('void Target() {}\n', encoding='utf-8')
+    payload = {
+        'kind': 'TranslationUnitDecl',
+        'inner': [
+            {
+                'kind': 'FunctionDecl',
+                'name': 'Target',
+                'type': {'qualType': 'void ()'},
+                'inner': [{'kind': 'CompoundStmt', 'inner': []}],
+            }
+        ],
+    }
+    calls = []
+
+    def fake_run(arguments, **keywords):
+        calls.append(arguments)
+        if arguments[-1] == '--version':
+            return subprocess.CompletedProcess(
+                arguments,
+                0,
+                stdout='Ubuntu clang version 20.1.2\n',
+                stderr='',
+            )
+        return subprocess.CompletedProcess(
+            arguments,
+            1,
+            stdout=json.dumps(payload),
+            stderr='error: missing Eigen include\n',
+        )
+
+    monkeypatch.setattr(
+        'paddle_phi_analyzer.frontend.clang_ast.subprocess.run', fake_run
+    )
+    frontend = ClangAstFrontend(clang=CLANG, cache_dir=tmp_path / 'cache')
+    command = syntax_command(source)
+
+    with pytest.raises(AstParseError, match='missing Eigen'):
+        frontend.parse(command, filter_name='Target')
+
+    unit = frontend.parse(
+        command,
+        filter_name='Target',
+        allow_diagnostics=True,
+    )
+    assert unit.returncode == 1
+    assert unit.diagnostics == 'error: missing Eigen include\n'
+    assert unit.require_function('Target').kind == 'FunctionDecl'
+    assert len(calls) == 3
+
+    cached = frontend.parse(
+        command,
+        filter_name='Target',
+        allow_diagnostics=True,
+    )
+    assert cached.from_cache is True
+    assert cached.returncode == 1
+    assert cached.diagnostics == unit.diagnostics
+
+
+def test_ast_frontend_rejects_diagnostic_ast_without_target_definition(
+    tmp_path, monkeypatch
+):
+    source = tmp_path / 'diagnostic.cu'
+    source.write_text('void Target();\n', encoding='utf-8')
+
+    def fake_run(arguments, **keywords):
+        if arguments[-1] == '--version':
+            return subprocess.CompletedProcess(
+                arguments,
+                0,
+                stdout='Ubuntu clang version 20.1.2\n',
+                stderr='',
+            )
+        return subprocess.CompletedProcess(
+            arguments,
+            1,
+            stdout=json.dumps(
+                {
+                    'kind': 'TranslationUnitDecl',
+                    'inner': [
+                        {
+                            'kind': 'FunctionDecl',
+                            'name': 'Other',
+                            'inner': [],
+                        }
+                    ],
+                }
+            ),
+            stderr='error: unrelated parse failure\n',
+        )
+
+    monkeypatch.setattr(
+        'paddle_phi_analyzer.frontend.clang_ast.subprocess.run', fake_run
+    )
+    frontend = ClangAstFrontend(clang=CLANG, cache_dir=tmp_path / 'cache')
+
+    with pytest.raises(AstParseError, match='不存在目标函数定义'):
+        frontend.parse(
+            syntax_command(source),
+            filter_name='Target',
+            allow_diagnostics=True,
+        )
+
+
 def test_ast_frontend_uses_small_environment_allowlist(tmp_path, monkeypatch):
     monkeypatch.setenv('LANG', 'C.UTF-8')
     injected = {

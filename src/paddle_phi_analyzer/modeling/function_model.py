@@ -854,7 +854,11 @@ def build_function_model(context: FunctionModelContext) -> dict[str, object]:
             },
         }
         try:
-            unit = frontend.parse(command, filter_name=context.function)
+            unit = frontend.parse(
+                command,
+                filter_name=context.function,
+                allow_diagnostics=True,
+            )
         except AstParseError as error:
             diagnostics_path.write_text(error.stderr, encoding='utf-8')
             attempt.update(
@@ -888,8 +892,12 @@ def build_function_model(context: FunctionModelContext) -> dict[str, object]:
         )
         attempt.update(
             {
-                'status': 'parsed',
-                'returncode': 0,
+                'status': (
+                    'parsed_with_diagnostics'
+                    if unit.returncode != 0
+                    else 'parsed'
+                ),
+                'returncode': unit.returncode,
                 'diagnostics': {
                     'path': diagnostics_path.name,
                     'sha256': _sha256(diagnostics_path),
@@ -904,6 +912,17 @@ def build_function_model(context: FunctionModelContext) -> dict[str, object]:
             }
         )
         attempts.append(attempt)
+        if unit.returncode != 0:
+            gaps.append(
+                {
+                    'code': f'{context.gap_prefix}-ast-diagnostics',
+                    'message': (
+                        f'依赖源码 {relative} 的 AST 虽包含目标定义，'
+                        '但 Clang 返回了诊断；模型不能视为无诊断完整证明。'
+                    ),
+                    'returncode': unit.returncode,
+                }
+            )
         models.extend(
             _model_function(
                 unit,
