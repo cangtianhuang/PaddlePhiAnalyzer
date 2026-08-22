@@ -473,6 +473,12 @@ class _Lowerer:
         if node.kind == 'UnresolvedLookupExpr' and node.name:
             self.mark(node)
             return node.name, False
+        if node.kind in {
+            'DependentScopeDeclRefExpr',
+            'CXXDependentScopeMemberExpr',
+        }:
+            self.mark(node)
+            return node.name or '<dependent-call>', False
         for child in node.children:
             name, resolved = self.called_target(child)
             if name != '<unknown>':
