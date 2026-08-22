@@ -1169,6 +1169,23 @@ def _acceptance(context: CapabilityContext) -> CapabilityResult:
         raise CapabilityInputError('report_artifact must be a non-empty string')
     proof_payload = _payload(context, proof_id)
     proof_ref = context.artifacts.ref(proof_id)
+    proof_binding_ids: list[str] = []
+    for field in ('semantic', 'contracts', 'paths'):
+        reference = proof_payload.get(field)
+        if not isinstance(reference, dict):
+            raise CapabilityInputError(
+                f'generic proof artifact lacks {field} binding'
+            )
+        binding_id = reference.get('artifact_id')
+        if not isinstance(binding_id, str) or not binding_id:
+            raise CapabilityInputError(
+                f'generic proof {field} binding is invalid'
+            )
+        proof_binding_ids.append(binding_id)
+    if not set(proof_binding_ids).issubset(proof_ref.inputs):
+        raise ArtifactIntegrityError(
+            'generic proof bindings are missing from artifact lineage'
+        )
     result = proof_payload.get('result')
     blockers = proof_payload.get('blockers')
     obligations = proof_payload.get('obligations')
@@ -1417,7 +1434,7 @@ def register_frontend_capabilities(registry: Any) -> None:
             capability_id='analysis.acceptance',
             version='1',
             description='Evaluate objective proof obligations without ordering assumptions',
-            consumes=('generic-proof', 'generic-report'),
+            consumes=('generic-proof',),
             produces=('acceptance',),
             failure_modes=(
                 'blocked',

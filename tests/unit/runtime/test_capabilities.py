@@ -675,6 +675,30 @@ def test_acceptance_evaluates_proof_and_allows_unknown_result(tmp_path):
     source_lock, target, profile = _session_root(tmp_path)
     store = SessionStore(tmp_path)
     session = store.create(source_lock, target, profile)
+    semantic_input = store.artifacts.put_json(
+        'semantic-model',
+        'generic-kernel-semantic-model-v1',
+        {'analysis_format': 'generic-kernel-semantic-model-v1'},
+        tool_id='fixture.semantic',
+        tool_version='1',
+        environment_fingerprint=session.identity.environment_id,
+    )
+    contracts_input = store.artifacts.put_json(
+        'boundary-contracts',
+        'boundary-contracts-v1',
+        {'analysis_format': 'boundary-contracts-v1'},
+        tool_id='fixture.contracts',
+        tool_version='1',
+        environment_fingerprint=session.identity.environment_id,
+    )
+    paths_input = store.artifacts.put_json(
+        'symbolic-paths',
+        'symbolic-paths-v1',
+        {'analysis_format': 'symbolic-paths-v1'},
+        tool_id='fixture.paths',
+        tool_version='1',
+        environment_fingerprint=session.identity.environment_id,
+    )
     proof = store.artifacts.put_json(
         'generic-proof',
         'generic-proof-manifest-v1',
@@ -684,18 +708,18 @@ def test_acceptance_evaluates_proof_and_allows_unknown_result(tmp_path):
             'eligible': False,
             'semantic': {
                 'kind': 'artifact',
-                'artifact_id': 'semantic-fixture',
-                'sha256': 'a' * 64,
+                'artifact_id': semantic_input.artifact_id,
+                'sha256': semantic_input.content_sha256,
             },
             'contracts': {
                 'kind': 'artifact',
-                'artifact_id': 'contracts-fixture',
-                'sha256': 'b' * 64,
+                'artifact_id': contracts_input.artifact_id,
+                'sha256': contracts_input.content_sha256,
             },
             'paths': {
                 'kind': 'artifact',
-                'artifact_id': 'paths-fixture',
-                'sha256': 'c' * 64,
+                'artifact_id': paths_input.artifact_id,
+                'sha256': paths_input.content_sha256,
             },
             'obligations': [{'id': 'semantic-complete', 'status': 'blocked'}],
             'blockers': [
@@ -708,6 +732,11 @@ def test_acceptance_evaluates_proof_and_allows_unknown_result(tmp_path):
         tool_id='fixture.proof',
         tool_version='1',
         environment_fingerprint=session.identity.environment_id,
+        inputs=(
+            semantic_input.artifact_id,
+            contracts_input.artifact_id,
+            paths_input.artifact_id,
+        ),
     )
     result = CapabilityRegistry().invoke(
         'analysis.acceptance',
