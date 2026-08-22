@@ -1181,6 +1181,14 @@ def _acceptance(context: CapabilityContext) -> CapabilityResult:
             raise CapabilityInputError(
                 f'generic proof {field} binding is invalid'
             )
+        binding_ref = context.artifacts.ref(binding_id)
+        if (
+            reference.get('kind') != 'artifact'
+            or reference.get('sha256') != binding_ref.content_sha256
+        ):
+            raise ArtifactIntegrityError(
+                f'generic proof {field} binding does not match artifact'
+            )
         proof_binding_ids.append(binding_id)
     if not set(proof_binding_ids).issubset(proof_ref.inputs):
         raise ArtifactIntegrityError(

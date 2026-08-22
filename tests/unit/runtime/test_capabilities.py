@@ -764,6 +764,36 @@ def test_acceptance_evaluates_proof_and_allows_unknown_result(tmp_path):
     )
     assert store.audit(session.session_id)['status'] == 'ok'
 
+    tampered_payload = store.artifacts.load(proof.artifact_id)['payload']
+    semantic_binding = dict(tampered_payload['semantic'])
+    semantic_binding['sha256'] = '0' * 64
+    tampered_payload['semantic'] = semantic_binding
+    tampered_proof = store.artifacts.put_json(
+        'generic-proof',
+        'generic-proof-manifest-v1',
+        tampered_payload,
+        tool_id='fixture.proof-tampered-binding',
+        tool_version='1',
+        environment_fingerprint=session.identity.environment_id,
+        inputs=(
+            semantic_input.artifact_id,
+            contracts_input.artifact_id,
+            paths_input.artifact_id,
+        ),
+    )
+    tampered_result = CapabilityRegistry().invoke(
+        'analysis.acceptance',
+        {'proof_artifact': tampered_proof.artifact_id},
+        context=CapabilityContext(
+            project_root=tmp_path,
+            session=store.load(session.session_id),
+            artifacts=store.artifacts,
+            input_payload={},
+        ),
+    )
+    assert tampered_result.status == 'integrity_error'
+    assert tampered_result.diagnostics[0]['code'] == 'artifact-integrity-error'
+
 
 def test_explorer_can_choose_capabilities_in_reverse_order_and_branch(tmp_path):
     source_lock, target, profile = _session_root(tmp_path)

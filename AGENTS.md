@@ -65,6 +65,8 @@ artifact。报告结果和所有 proof blocker 均可追溯到输入 lineage；`
 `analysis.acceptance` 从 proof artifact（可选 report artifact）生成 objective gate。只有
 proof 的 `supported_static` 且无 blocker 才产生 `SUPPORTED_STATIC`；缺口会产生正式
 `UNKNOWN`，随后可用 `session-finalize --acceptance-artifact` 终结而不伪造通过。
+acceptance 还会校验 semantic、contracts、paths 三个 binding 的引用标记、真实 content
+hash 和 proof 输入 lineage；摘要或 lineage 不一致属于 integrity error。
 Explorer 场景测试已验证 capability 可以逆序调用并保留图分支；recoverable 工具失败可以
 记录后切换 fallback；输入 lineage 错配只产生 `blocked`，不会误冻结 session。报告不是
 acceptance 的必需输入，review 仍然是可选的追加能力。
