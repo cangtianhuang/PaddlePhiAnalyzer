@@ -119,6 +119,56 @@ def test_registry_enforces_session_effect_policy_before_handler(tmp_path):
     assert called == []
 
 
+def test_registry_rejects_invocation_after_session_finalization(tmp_path):
+    source_lock, target, profile = _session_root(tmp_path)
+    store = SessionStore(tmp_path)
+    session = store.create(source_lock, target, profile)
+    acceptance = store.artifacts.put_json(
+        'acceptance',
+        'acceptance-gate-v1',
+        {'result': 'UNKNOWN'},
+        tool_id='fixture.acceptance',
+        tool_version='1',
+        environment_fingerprint=session.identity.environment_id,
+    )
+    store.append_result(
+        session.session_id,
+        CapabilityResult(
+            capability_id='analysis.acceptance',
+            status='incomplete',
+            artifacts=(acceptance,),
+        ),
+    )
+    finalized = store.finalize(session.session_id, acceptance.artifact_id)
+    registry = CapabilityRegistry(register_defaults=False)
+    called = []
+
+    def handler(_: CapabilityContext) -> CapabilityResult:
+        called.append(True)
+        return CapabilityResult(capability_id='probe.closed', status='ok')
+
+    registry.register(
+        CapabilityDescriptor(
+            capability_id='probe.closed',
+            version='1',
+            description='fixture capability that must not run after finalize',
+        ),
+        handler,
+    )
+    result = registry.invoke(
+        'probe.closed',
+        context=CapabilityContext(
+            project_root=tmp_path,
+            session=finalized,
+            artifacts=store.artifacts,
+            input_payload={},
+        ),
+    )
+    assert result.status == 'blocked'
+    assert result.diagnostics[0]['code'] == 'session-not-open'
+    assert called == []
+
+
 def test_registry_rejects_undeclared_output_artifact_kind(tmp_path):
     source_lock, target, profile = _session_root(tmp_path)
     store = SessionStore(tmp_path)

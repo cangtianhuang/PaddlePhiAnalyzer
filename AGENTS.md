@@ -71,6 +71,7 @@ Capability descriptor 的 `effects` 在 handler 执行前接受 session policy �
 `*_artifact` 输入会校验 `consumes` kind，`produces` 和声明的失败状态在 handler 返回后
 校验；不符合契约的 adapter 结果会以结构化
 `capability-contract-invalid` 返回，不会打穿 Explorer loop。
+`FINALIZED` 或 `FROZEN` session 不会再执行 capability handler。
 Explorer 场景测试已验证 capability 可以逆序调用并保留图分支；recoverable 工具失败可以
 记录后切换 fallback；输入 lineage 错配只产生 `blocked`，不会误冻结 session。报告不是
 acceptance 的必需输入，review 仍然是可选的追加能力。

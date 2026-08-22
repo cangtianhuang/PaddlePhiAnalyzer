@@ -140,6 +140,20 @@ class CapabilityRegistry:
                     },
                 ),
             )
+        if context.session.status != 'OPEN':
+            return CapabilityResult(
+                capability_id=capability_id,
+                status='blocked',
+                diagnostics=(
+                    {
+                        'code': 'session-not-open',
+                        'message': (
+                            'capability invocation requires an OPEN session: '
+                            f'{context.session.status}'
+                        ),
+                    },
+                ),
+            )
         payload = input_payload or {}
         if not isinstance(payload, dict):
             return CapabilityResult(
