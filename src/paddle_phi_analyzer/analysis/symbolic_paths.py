@@ -521,10 +521,10 @@ def _build_paths(
             else 'unknown'
         )
         path_gaps = list(gaps)
-        if result != 'sat':
+        if result == 'unknown':
             gap = {
-                'code': 'path-not-satisfiable',
-                'message': '分支约束不可满足或求解超时。',
+                'code': 'path-solver-unknown',
+                'message': '分支约束求解超时或结果未知。',
                 'solver_result': result,
             }
             path_gaps.append({'gap_id': _stable('gap-', gap), **gap})
@@ -539,7 +539,7 @@ def _build_paths(
             'decisions': constraints,
             'operation_ids': operation_ids,
             'solver_result': result,
-            'safety': 'unknown',
+            'safety': 'infeasible' if result == 'unsat' else 'unknown',
             'coverage': 'complete' if not path_gaps else 'with_gaps',
             'blocker_ids': [str(item['gap_id']) for item in path_gaps],
         }
@@ -549,7 +549,7 @@ def _build_paths(
                 'decisions': constraints,
                 'operations': operations,
                 'solver_result': result,
-                'safety': 'unknown',
+                'safety': 'infeasible' if result == 'unsat' else 'unknown',
                 'coverage': path_payload['coverage'],
                 'blocker_ids': path_payload['blocker_ids'],
             }

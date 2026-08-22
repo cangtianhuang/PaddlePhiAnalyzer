@@ -334,6 +334,7 @@ def _model_call(expression: Call, *, project_root: Path) -> dict[str, object]:
         'target': expression.function,
         'short_name': short_name,
         'resolved': expression.resolved,
+        'contract_status': 'unknown',
         'category': category,
         'argument_count': len(expression.arguments),
         'arguments': [
@@ -400,12 +401,19 @@ def build_kernel_semantic_model(
             {
                 'target': target,
                 'resolved': True,
+                'contract_status': 'unknown',
                 'categories': set(),
                 'call_count': 0,
                 'locations': [],
             },
         )
         record['resolved'] = bool(record['resolved']) and bool(call['resolved'])
+        record['contract_status'] = (
+            'observed'
+            if record['contract_status'] == 'observed'
+            and call['contract_status'] == 'observed'
+            else 'unknown'
+        )
         categories = record['categories']
         assert isinstance(categories, set)
         categories.add(str(call['category']))

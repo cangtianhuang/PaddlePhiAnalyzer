@@ -424,6 +424,7 @@ def _extract_contracts(
                         'observed'
                         if field == 'dependencies'
                         and value.get('resolved') is True
+                        and value.get('contract_status') == 'observed'
                         else condition_status
                         if field == 'conditions'
                         else 'unknown'
@@ -435,6 +436,7 @@ def _extract_contracts(
                         if (
                             field == 'dependencies'
                             and value.get('resolved') is True
+                            and value.get('contract_status') == 'observed'
                         )
                         or (
                             field == 'conditions'
@@ -445,7 +447,11 @@ def _extract_contracts(
                 )
             )
             if not (
-                (field == 'dependencies' and value.get('resolved') is True)
+                (
+                    field == 'dependencies'
+                    and value.get('resolved') is True
+                    and value.get('contract_status') == 'observed'
+                )
                 or (field == 'conditions' and condition_status == 'observed')
             ):
                 add_gap(f'{kind}-contract-unknown', reason, value)

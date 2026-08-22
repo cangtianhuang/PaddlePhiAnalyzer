@@ -230,10 +230,22 @@ def _build_proof(
         and bool(path_values)
         and isinstance(path_coverage, dict)
         and path_coverage.get('complete') is True
+        and any(
+            isinstance(item, dict) and item.get('solver_result') == 'sat'
+            for item in path_values
+        )
         and all(
             isinstance(item, dict)
-            and item.get('solver_result') == 'sat'
-            and item.get('safety') == 'unknown'
+            and (
+                (
+                    item.get('solver_result') == 'sat'
+                    and item.get('safety') == 'unknown'
+                )
+                or (
+                    item.get('solver_result') == 'unsat'
+                    and item.get('safety') == 'infeasible'
+                )
+            )
             and not item.get('blocker_ids')
             for item in path_values
         )
