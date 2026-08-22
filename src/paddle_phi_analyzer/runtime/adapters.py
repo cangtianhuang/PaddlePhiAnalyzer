@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import __version__
+from ..analysis.boundary_contracts import _extract_contracts
 from ..frontend.ast_artifact import prepare_ast_artifact
 from ..frontend.clang_ast import AstUnit
 from ..frontend.file_inventory import (
@@ -621,6 +622,69 @@ def _dependency_graph(context: CapabilityContext) -> CapabilityResult:
     )
 
 
+def _boundary_contracts(context: CapabilityContext) -> CapabilityResult:
+    capability_id = 'analysis.boundary-contracts'
+    semantic_id = context.text('semantic_artifact')
+    semantic_payload = _payload(context, semantic_id)
+    if not isinstance(
+        semantic_payload.get('analysis_format'), str
+    ) and not isinstance(semantic_payload.get('kernel_model'), dict):
+        raise CapabilityInputError(
+            'semantic artifact must contain a kernel model or analysis format'
+        )
+    contracts, graph_gaps = _extract_contracts(
+        semantic_payload, semantic_path=context.project_root
+    )
+    semantic_ref = context.artifacts.ref(semantic_id)
+    payload = {
+        'schema_version': 1,
+        'semantic': {
+            'kind': 'artifact',
+            'artifact_id': semantic_id,
+            'sha256': semantic_ref.content_sha256,
+        },
+        'contracts': contracts,
+        'gaps': graph_gaps,
+        'readiness': 'with_gaps' if graph_gaps else 'complete',
+    }
+    ref = context.artifacts.put_json(
+        'boundary-contracts',
+        'boundary-contracts-manifest-v1',
+        payload,
+        tool_id=capability_id,
+        tool_version=_TOOL_VERSION,
+        environment_fingerprint=context.session.identity.environment_id,
+        inputs=(semantic_id,),
+        parameters={'semantic_artifact': semantic_id},
+    )
+    gaps = tuple(
+        _gap(
+            capability_id=capability_id,
+            code=str(item.get('code') or 'boundary-contract-gap'),
+            statement=str(
+                item.get('message')
+                or 'boundary contract extraction is incomplete'
+            ),
+            evidence=(ref.artifact_id, semantic_id),
+        )
+        for item in graph_gaps
+        if isinstance(item, dict)
+    )
+    return CapabilityResult(
+        capability_id=capability_id,
+        status='incomplete' if gaps else 'ok',
+        artifacts=(ref,),
+        claims=(
+            _claim(
+                capability_id=capability_id,
+                statement='boundary contracts were derived from semantic evidence',
+                evidence=(ref.artifact_id, semantic_id),
+            ),
+        ),
+        gaps=gaps,
+    )
+
+
 def register_frontend_capabilities(registry: Any) -> None:
     registry.register(
         CapabilityDescriptor(
@@ -686,4 +750,15 @@ def register_frontend_capabilities(registry: Any) -> None:
             failure_modes=('blocked', 'incomplete', 'recoverable'),
         ),
         _dependency_graph,
+    )
+    registry.register(
+        CapabilityDescriptor(
+            capability_id='analysis.boundary-contracts',
+            version='1',
+            description='Derive boundary contracts from semantic evidence',
+            consumes=('semantic-model',),
+            produces=('boundary-contracts',),
+            failure_modes=('blocked', 'incomplete', 'recoverable'),
+        ),
+        _boundary_contracts,
     )

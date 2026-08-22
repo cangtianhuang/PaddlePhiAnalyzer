@@ -36,9 +36,11 @@ plugins/paddle-phi-analyzer/scripts/phi-tool session-audit \
 
 当前 registry 已注册 `frontend.inventory`、`frontend.kernel-discover`、
 `frontend.ast-build`、`frontend.semantic`、`modeling.semantic-lower` 和
-`modeling.dependency-graph`。依赖图能力从候选、函数模型和 Explorer 的选择 artifact
+`modeling.dependency-graph`、`analysis.boundary-contracts`。依赖图能力从候选、函数模型和
+Explorer 的选择 artifact
 构造 immutable 图；缺失模型、递归环和未决选择会以 `incomplete`/gap 保留。后续阶段会
-继续注册契约、路径、证明和报告能力。通用静态命令仍可直接用于 fixture 和 artifact 开发：
+继续注册路径、证明和报告能力。边界 capability 从 semantic-model 生成契约 artifact，
+未知事实仍以 gap 保留。通用静态命令仍可直接用于 fixture 和 artifact 开发：
 
 ```bash
 plugins/paddle-phi-analyzer/scripts/phi-tool inventory --project-root . --path <path>

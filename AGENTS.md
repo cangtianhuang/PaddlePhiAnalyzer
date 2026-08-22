@@ -9,8 +9,9 @@ capability，工具负责安全策略、输入 lineage、artifact hash 和 accep
 仓库已完成旧线性工作流的 hard cutover。旧的运行目录、日志、角色编排、阶段状态和
 阶段 bundle 不再是输入，也没有兼容入口。当前已提供 immutable artifact store、session
 graph append、scope 扩展、完整性审计，以及 inventory、kernel discovery、AST、semantic
-frontend、`modeling.semantic-lower` 和 `modeling.dependency-graph` capabilities；其余
-modeling/analysis/reporting capability 会沿同一接口继续迁移。
+frontend、`modeling.semantic-lower`、`modeling.dependency-graph` 和
+`analysis.boundary-contracts` capabilities；其余 modeling/analysis/reporting capability
+会沿同一接口继续迁移。
 
 当前验收目标仍固定为：
 
@@ -37,10 +38,15 @@ plugins/paddle-phi-analyzer/scripts/phi-tool session-create \
 heads、claims、gaps、scope 和事件。使用 `session-audit` 检查图完整性，使用
 `scope-expand` 记录带来源、理由和预算的源码扩展。`capabilities` 查询已注册能力；当前
 可用的能力包括 `frontend.inventory`、`frontend.kernel-discover`、`frontend.ast-build`、
-`frontend.semantic`、`modeling.semantic-lower` 和 `modeling.dependency-graph`。依赖图能力
+`frontend.semantic`、`modeling.semantic-lower`、`modeling.dependency-graph` 和
+`analysis.boundary-contracts`。依赖图能力
 消费显式的候选、函数模型和选择 artifact，输出带完整输入 lineage 的 immutable
 `dependency-graph` artifact；图中未解析的模型、递归环或待选择候选继续作为 gap。未注册
 能力返回结构化 `blocked` 并追加事件，不能通过命令别名绕过 registry。
+
+`analysis.boundary-contracts` 消费 `semantic-model` artifact，输出带语义输入引用的
+`boundary-contracts` artifact；未知 dtype、依赖、条件、内存或 launch 事实保留为契约
+缺口，不能被解释为已证明边界。
 
 ## 不可变安全边界
 

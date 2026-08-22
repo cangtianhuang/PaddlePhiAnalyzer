@@ -110,8 +110,8 @@ acceptance 检查 objective 的 proof obligations，而不是检查执行顺序�
 2. runtime graph：已实现全局 artifact store、session graph、scope policy、事件审计和完整性
    冻结。
 3. capability registry：已迁移 inventory、kernel discovery、AST、semantic、
-   `modeling.semantic-lower` 和 `modeling.dependency-graph`；继续迁移 contract、
-   symbolic-path、proof 和 report。
+   `modeling.semantic-lower`、`modeling.dependency-graph` 和
+   `analysis.boundary-contracts`；继续迁移 symbolic-path、proof 和 report。
 4. Explorer 文档：更新 Skill、Plugin 和恢复/重试协议。
 5. acceptance 与场景测试：覆盖分支、替代工具、未知传播、篡改和可选 review。
 

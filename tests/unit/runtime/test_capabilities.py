@@ -69,6 +69,7 @@ def test_registry_exposes_frontend_adapters_and_unknown_is_blocked():
         'frontend.kernel-discover',
         'frontend.ast-build',
         'frontend.semantic',
+        'analysis.boundary-contracts',
         'modeling.semantic-lower',
     } <= ids
     result = registry.invoke('frontend.inventory', {})
@@ -301,6 +302,68 @@ def test_dependency_graph_uses_artifact_lineage_without_temp_paths(tmp_path):
         graph['nodes'][0]['model_refs'][0]['artifact_id'] == model.artifact_id
     )
     assert '.dependency-inputs.' not in str(graph)
+    store.append_result(
+        session.session_id,
+        result,
+        input_artifacts=result.artifacts[0].inputs,
+    )
+    assert store.audit(session.session_id)['status'] == 'ok'
+
+
+def test_boundary_contracts_consumes_semantic_artifact_and_preserves_gaps(
+    tmp_path,
+):
+    source_lock, target, profile = _session_root(tmp_path)
+    store = SessionStore(tmp_path)
+    session = store.create(source_lock, target, profile)
+    semantic = store.artifacts.put_json(
+        'semantic-model',
+        'generic-kernel-semantic-model-v1',
+        {
+            'analysis_format': 'generic-kernel-semantic-model-v1',
+            'kernel_model': {
+                'coverage': {'complete': True},
+                'gaps': [],
+                'inputs': [
+                    {
+                        'name': 'tensor',
+                        'type': 'tensor',
+                        'role': 'tensor',
+                        'location': None,
+                    }
+                ],
+                'observations': {
+                    'shape_queries': [],
+                    'byte_offset_calls': [],
+                    'dtype': {'status': 'unknown', 'reason': 'not bound'},
+                },
+                'dependencies': [],
+                'conditions': [],
+                'memory_operations': [],
+                'launches': [],
+            },
+        },
+        tool_id='fixture.semantic-model',
+        tool_version='1',
+        environment_fingerprint=session.identity.environment_id,
+    )
+    result = CapabilityRegistry().invoke(
+        'analysis.boundary-contracts',
+        {'semantic_artifact': semantic.artifact_id},
+        context=CapabilityContext(
+            project_root=tmp_path,
+            session=session,
+            artifacts=store.artifacts,
+            input_payload={},
+        ),
+    )
+    assert result.status == 'incomplete'
+    output = store.artifacts.load(result.artifacts[0].artifact_id)['payload']
+    assert output['semantic']['artifact_id'] == semantic.artifact_id
+    assert output['semantic']['sha256'] == semantic.content_sha256
+    assert any(
+        item['code'] == 'dtype-observation-unknown' for item in output['gaps']
+    )
     store.append_result(
         session.session_id,
         result,

@@ -115,6 +115,17 @@ plugins/paddle-phi-analyzer/scripts/phi-tool semantic-build \
 源码和命令 SHA256，并保存通用语义模型、覆盖状态和 gap。相同 AST、入口和源内容复用
 稳定 ID；AST 或源码变化会拒绝恢复。
 
+在 Explorer session 中，边界契约应通过 `analysis.boundary-contracts` capability 从
+`semantic-model` artifact 生成。输入只引用 immutable artifact，输出的
+`boundary-contracts` artifact 绑定语义输入、契约记录和 gap；未知输入、dtype、调用、
+条件、内存或 launch 事实不会被提升为 observed：
+
+```json
+{
+  "semantic_artifact": "<semantic-model-artifact-id>"
+}
+```
+
 从语义模型提取边界契约：
 
 ```bash
