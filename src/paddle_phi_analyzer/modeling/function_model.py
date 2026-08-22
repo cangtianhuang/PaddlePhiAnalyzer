@@ -378,6 +378,144 @@ def _call_records(node: AstNode, paddle_root: Path) -> list[dict[str, object]]:
     return records
 
 
+_INTEGER_TYPES = {
+    'short',
+    'unsigned short',
+    'int',
+    'unsigned',
+    'unsigned int',
+    'long',
+    'unsigned long',
+    'long long',
+    'unsigned long long',
+    'int32_t',
+    'uint32_t',
+    'int64_t',
+    'uint64_t',
+    'size_t',
+}
+_FLOAT_TYPES = {'float', 'double', 'long double'}
+
+
+def _normalize_type(value: object) -> str | None:
+    if not isinstance(value, str) or not value or value == '<unknown>':
+        return None
+    return ' '.join(value.replace('&', ' & ').split())
+
+
+def _type_match(source: object, target: object) -> str:
+    source_type = _normalize_type(source)
+    target_type = _normalize_type(target)
+    if source_type is None or target_type is None:
+        return 'unknown'
+    if source_type == target_type:
+        return 'exact'
+    source_base = source_type.replace('const ', '').replace(' &', '').strip()
+    target_base = target_type.replace('const ', '').replace(' &', '').strip()
+    if source_base == target_base:
+        return 'implicit'
+    if source_base in _INTEGER_TYPES and target_base in _INTEGER_TYPES:
+        return 'implicit'
+    if source_base in _FLOAT_TYPES and target_base in _FLOAT_TYPES:
+        return 'implicit'
+    if source_base in _INTEGER_TYPES and target_base in _FLOAT_TYPES:
+        return 'implicit'
+    return 'none'
+
+
+def _bind_argument_type_sets(
+    argument_type_sets: object,
+    models: list[dict[str, object]],
+) -> list[dict[str, object]]:
+    """Bind persisted call types to modeled overloads conservatively."""
+    if not isinstance(argument_type_sets, list):
+        return []
+    bindings: list[dict[str, object]] = []
+    for call_index, values in enumerate(argument_type_sets):
+        if not isinstance(values, list) or not all(
+            isinstance(value, str) and value for value in values
+        ):
+            bindings.append(
+                {
+                    'call_index': call_index,
+                    'status': 'unavailable',
+                    'reason': '调用记录缺少完整实参类型。',
+                }
+            )
+            continue
+        candidates: list[tuple[int, dict[str, object], list[str]]] = []
+        for model in models:
+            parameters = model.get('parameters')
+            if not isinstance(parameters, list) or len(parameters) != len(
+                values
+            ):
+                continue
+            kinds = [
+                _type_match(
+                    source,
+                    parameter.get('type')
+                    if isinstance(parameter, dict)
+                    else None,
+                )
+                for source, parameter in zip(values, parameters, strict=True)
+            ]
+            if 'none' in kinds:
+                continue
+            score = sum(
+                {'exact': 2, 'implicit': 1, 'unknown': 0}[kind]
+                for kind in kinds
+            )
+            candidates.append((score, model, kinds))
+        if not candidates:
+            bindings.append(
+                {
+                    'call_index': call_index,
+                    'status': 'arguments_only',
+                    'argument_types': list(values),
+                    'callee_models': [],
+                    'reason': '没有同参数数量且类型兼容的函数模型。',
+                }
+            )
+            continue
+        best_score = max(item[0] for item in candidates)
+        best = [item for item in candidates if item[0] == best_score]
+        models_data = [
+            {
+                'model_id': item[1].get('model_id'),
+                'signature': item[1].get('signature'),
+            }
+            for item in best
+        ]
+        if len(best) != 1:
+            bindings.append(
+                {
+                    'call_index': call_index,
+                    'status': 'ambiguous',
+                    'argument_types': list(values),
+                    'callee_models': models_data,
+                    'reason': '多个函数模型具有相同的最佳类型匹配。',
+                }
+            )
+            continue
+        _, selected, kinds = best[0]
+        bindings.append(
+            {
+                'call_index': call_index,
+                'status': 'bound',
+                'argument_types': list(values),
+                'callee_models': models_data,
+                'arguments': [
+                    {'index': index, 'source_type': value, 'type_match': kind}
+                    for index, (value, kind) in enumerate(
+                        zip(values, kinds, strict=True)
+                    )
+                ],
+                'selected_model_id': selected.get('model_id'),
+            }
+        )
+    return bindings
+
+
 def _parameter_access(
     node: AstNode,
     parameters: list[dict[str, object]],
@@ -633,6 +771,11 @@ def build_function_model(context: FunctionModelContext) -> dict[str, object]:
         if isinstance(candidate, dict)
         else None
     )
+    argument_type_sets = (
+        candidate.get('argument_type_sets')
+        if isinstance(candidate, dict)
+        else None
+    )
     argument_counts = (
         tuple(
             sorted(
@@ -800,6 +943,24 @@ def build_function_model(context: FunctionModelContext) -> dict[str, object]:
                     'message': f'函数 {model["model_id"]} 仍有未支持的语法节点。',
                 }
             )
+    call_bindings = _bind_argument_type_sets(argument_type_sets, models)
+    for binding in call_bindings:
+        if binding['status'] == 'ambiguous':
+            gaps.append(
+                {
+                    'code': f'{context.gap_prefix}-call-binding-ambiguous',
+                    'message': '调用实参类型无法唯一绑定到函数模型。',
+                    'call_index': binding['call_index'],
+                }
+            )
+        elif binding['status'] in {'arguments_only', 'unavailable'}:
+            gaps.append(
+                {
+                    'code': f'{context.gap_prefix}-call-binding-incomplete',
+                    'message': '调用实参未能绑定到可验证的函数模型。',
+                    'call_index': binding['call_index'],
+                }
+            )
     gaps = list(
         {
             (str(item['code']), str(item['message'])): item for item in gaps
@@ -833,6 +994,10 @@ def build_function_model(context: FunctionModelContext) -> dict[str, object]:
             'attempts': attempts,
         },
         'functions': models,
+        'argument_type_sets': argument_type_sets
+        if isinstance(argument_type_sets, list)
+        else [],
+        'call_bindings': call_bindings,
         'new_dependency_candidates': [
             unique_nested[key] for key in sorted(unique_nested)
         ],

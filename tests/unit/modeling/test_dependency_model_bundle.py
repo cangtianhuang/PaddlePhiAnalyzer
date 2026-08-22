@@ -128,6 +128,10 @@ def _context(tmp_path: Path, *, external: bool = False):
             if external
             else 'Helper',
             'kind': 'constructor' if external else 'call',
+            'argument_counts': [] if external else [1, 2],
+            'argument_type_sets': (
+                [] if external else [['int'], ['float', 'int *']]
+            ),
         },
         'resolution': resolution,
         'sources': []
@@ -282,6 +286,11 @@ def test_dependency_model_keeps_overloads_conditions_calls_and_writes(tmp_path):
     )
     assert out_access['access'] == 'read_write'
     assert record['new_dependency_candidates']
+    assert [item['status'] for item in record['call_bindings']] == [
+        'bound',
+        'bound',
+    ]
+    assert record['call_bindings'][0]['selected_model_id'].startswith('model-')
 
 
 def test_dependency_model_uses_external_contract_without_parsing(tmp_path):
