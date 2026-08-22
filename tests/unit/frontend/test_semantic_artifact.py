@@ -83,12 +83,14 @@ def test_semantic_artifact_is_persistent_and_cached(tmp_path):
         ast=ast,
         entry='Kernel',
         entry_type='void ()',
+        target_dtype='float',
     )
     second = prepare_semantic_artifact(
         project_root=tmp_path,
         ast=ast,
         entry='Kernel',
         entry_type='void ()',
+        target_dtype='float',
     )
     record = json.loads(first.semantic.read_text())
 
@@ -97,6 +99,7 @@ def test_semantic_artifact_is_persistent_and_cached(tmp_path):
     assert second.from_cache is True
     assert first.to_dict(tmp_path) == second.to_dict(tmp_path)
     assert first.entry_type == 'void ()'
+    assert first.target_dtype == 'float'
     assert record['lowering']['entry_resolution']['expected_type'] == 'void ()'
     assert json.loads(first.manifest.read_text())['entry_type'] == 'void ()'
     assert record['analysis_format'] == 'clang-semantic-facts-v1'
@@ -114,6 +117,7 @@ def test_semantic_artifact_rejects_changed_ast(tmp_path):
         ast=ast,
         entry='Kernel',
         entry_type='void ()',
+        target_dtype='float',
     )
     ast.write_text(
         json.dumps({**_ast(source), 'changed': True}), encoding='utf-8'
@@ -131,4 +135,5 @@ def test_semantic_artifact_rejects_changed_ast(tmp_path):
             entry='Kernel',
             from_cache=True,
             entry_type='void ()',
+            target_dtype='float',
         )

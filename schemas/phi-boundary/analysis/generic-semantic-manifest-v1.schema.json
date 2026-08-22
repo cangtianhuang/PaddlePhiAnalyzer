@@ -3,7 +3,7 @@
   "$id": "https://paddlepaddle.org/schemas/phi-boundary/generic-semantic-manifest-v1.schema.json",
   "title": "PaddlePhiAnalyzer generic semantic artifact manifest v1",
   "type": "object",
-  "required": ["schema_version", "artifact_id", "ast", "semantic", "entry", "entry_type"],
+  "required": ["schema_version", "artifact_id", "ast", "semantic", "entry", "entry_type", "target_dtype"],
   "properties": {
     "schema_version": {"const": 1},
     "artifact_id": {"type": "string", "pattern": "^semantic-[0-9a-f]{24}$"},
@@ -30,7 +30,8 @@
       "additionalProperties": false
     },
     "entry": {"type": ["string", "null"]},
-    "entry_type": {"type": ["string", "null"]}
+    "entry_type": {"type": ["string", "null"]},
+    "target_dtype": {"type": ["string", "null"]}
   },
   "$defs": {
     "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}

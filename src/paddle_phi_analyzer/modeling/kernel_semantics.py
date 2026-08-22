@@ -370,6 +370,7 @@ def build_kernel_semantic_model(
     *,
     source: Path,
     project_root: Path,
+    target_dtype: str | None = None,
 ) -> tuple[dict[str, object], list[dict[str, object]]]:
     """Build a conservative model from an already lowered function."""
     root = project_root.resolve()
@@ -593,8 +594,14 @@ def build_kernel_semantic_model(
             'shape_queries': shape_queries,
             'byte_offset_calls': byte_offset_calls,
             'dtype': {
-                'status': 'unknown',
-                'reason': 'dtype 由 Kernel 注册和调用输入共同决定，当前 AST 没有完整绑定。',
+                'status': 'observed' if target_dtype else 'unknown',
+                'value': target_dtype,
+                'source': 'target-metadata' if target_dtype else None,
+                'reason': (
+                    None
+                    if target_dtype
+                    else 'dtype 由 Kernel 注册和调用输入共同决定，当前 AST 没有完整绑定。'
+                ),
             },
         },
         'dependencies': dependencies,

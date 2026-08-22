@@ -451,6 +451,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     semantic_parser.add_argument('--entry', help='可选入口函数名')
     semantic_parser.add_argument('--entry-type', help='可选入口完整函数类型')
+    semantic_parser.add_argument('--target-dtype', help='可选目标 dtype')
     semantic_parser.add_argument(
         '--project-root',
         type=Path,
@@ -501,6 +502,7 @@ def build_parser() -> argparse.ArgumentParser:
     semantic_build_parser.add_argument(
         '--entry-type', help='可选入口完整函数类型'
     )
+    semantic_build_parser.add_argument('--target-dtype', help='可选目标 dtype')
     semantic_build_parser.add_argument(
         '--project-root',
         type=Path,
@@ -812,6 +814,7 @@ def _analyze(args: argparse.Namespace) -> int:
             ast_path=args.ast,
             project_root=project_root,
             entry=entry,
+            target_dtype=getattr(target, 'dtype', None),
             target=target,
         )
     inventory = build_inventory(
@@ -871,6 +874,7 @@ def _semantic_record(
     project_root: Path,
     entry: str | None,
     entry_type: str | None = None,
+    target_dtype: str | None = None,
     target: object | None = None,
 ) -> dict[str, object]:
     if not hasattr(unit, 'source') or not hasattr(unit, 'command'):
@@ -895,6 +899,7 @@ def _semantic_record(
         project_root=project_root,
         entry=entry,
         entry_type=entry_type,
+        target_dtype=target_dtype,
     )
     result['ast_sha256'] = ast_sha256
     result['source_sha256'] = source_sha256
@@ -966,6 +971,7 @@ def _semantic(args: argparse.Namespace) -> int:
         project_root=project_root,
         entry=args.entry,
         entry_type=args.entry_type,
+        target_dtype=args.target_dtype,
     )
     print(
         json.dumps(
@@ -1022,6 +1028,7 @@ def _semantic_build(args: argparse.Namespace) -> int:
         ast=args.ast,
         entry=args.entry,
         entry_type=args.entry_type,
+        target_dtype=args.target_dtype,
     )
     print(
         json.dumps(

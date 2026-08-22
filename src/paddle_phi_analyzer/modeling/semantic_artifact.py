@@ -49,6 +49,7 @@ class SemanticArtifactBundle:
     command_sha256: str
     entry: str | None
     entry_type: str | None
+    target_dtype: str | None
     gap_count: int
     readiness: str
     from_cache: bool
@@ -66,6 +67,7 @@ class SemanticArtifactBundle:
             'command_sha256': self.command_sha256,
             'entry': self.entry,
             'entry_type': self.entry_type,
+            'target_dtype': self.target_dtype,
             'gap_count': self.gap_count,
             'readiness': self.readiness,
         }
@@ -119,6 +121,7 @@ def _semantic_payload(
     ast_path: Path,
     entry: str | None,
     entry_type: str | None,
+    target_dtype: str | None,
 ) -> tuple[dict[str, object], dict[str, str]]:
     unit = load_ast_artifact(ast_path)
     source = _project_path(project_root, unit.source, 'AST source')
@@ -130,6 +133,7 @@ def _semantic_payload(
         project_root=project_root,
         entry=entry,
         entry_type=entry_type,
+        target_dtype=target_dtype,
     )
     result['ast'] = {
         'path': ast_path.relative_to(project_root).as_posix(),
@@ -160,6 +164,7 @@ def _load_bundle(
     entry: str | None,
     from_cache: bool,
     entry_type: str | None = None,
+    target_dtype: str | None = None,
 ) -> SemanticArtifactBundle:
     manifest_path = directory / _MANIFEST
     semantic_path = directory / _RECORD
@@ -169,6 +174,8 @@ def _load_bundle(
         raise SemanticArtifactError('语义 artifact manifest 版本无效')
     if manifest.get('entry_type') != entry_type:
         raise SemanticArtifactError('语义 artifact 入口类型不一致')
+    if manifest.get('target_dtype') != target_dtype:
+        raise SemanticArtifactError('语义 artifact 目标 dtype 不一致')
     if _sha256(semantic_path) != (manifest.get('semantic') or {}).get('sha256'):
         raise SemanticArtifactError('语义 artifact 记录哈希不一致')
     ast_path = _project_path(project_root, ast, 'AST artifact')
@@ -177,6 +184,7 @@ def _load_bundle(
         ast_path=ast_path,
         entry=entry,
         entry_type=entry_type,
+        target_dtype=target_dtype,
     )
     if record != expected:
         raise SemanticArtifactError('语义 artifact 与 AST 输入不一致')
@@ -221,6 +229,7 @@ def _load_bundle(
         command_sha256=refs['command_sha256'],
         entry=entry,
         entry_type=entry_type,
+        target_dtype=target_dtype,
         gap_count=len(gaps),
         readiness=str(record['readiness']),
         from_cache=from_cache,
@@ -233,6 +242,7 @@ def prepare_semantic_artifact(
     ast: Path,
     entry: str | None,
     entry_type: str | None = None,
+    target_dtype: str | None = None,
 ) -> SemanticArtifactBundle:
     root = project_root.resolve()
     ast_path = _project_path(root, ast, 'AST artifact')
@@ -241,6 +251,7 @@ def prepare_semantic_artifact(
         ast_path=ast_path,
         entry=entry,
         entry_type=entry_type,
+        target_dtype=target_dtype,
     )
     artifact_id = (
         'semantic-'
@@ -257,6 +268,7 @@ def prepare_semantic_artifact(
             entry=entry,
             from_cache=True,
             entry_type=entry_type,
+            target_dtype=target_dtype,
         )
     temporary = Path(
         tempfile.mkdtemp(prefix='.semantic-artifact.', dir=root_directory)
@@ -284,6 +296,7 @@ def prepare_semantic_artifact(
             },
             'entry': entry,
             'entry_type': entry_type,
+            'target_dtype': target_dtype,
         }
         (temporary / _MANIFEST).write_text(
             json.dumps(manifest, ensure_ascii=False, indent=2) + '\n',
@@ -300,4 +313,5 @@ def prepare_semantic_artifact(
         entry=entry,
         from_cache=False,
         entry_type=entry_type,
+        target_dtype=target_dtype,
     )

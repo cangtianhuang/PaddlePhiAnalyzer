@@ -865,6 +865,7 @@ class StageOperations:
                 ast=source_bundle.directory / 'ast.json',
                 entry=source_target.entry,
                 entry_type=source_target.entry_type,
+                target_dtype=source_target.dtype,
             )
             bundle = prepare_boundary_bundle(
                 project_root=self.project_root,
@@ -915,6 +916,7 @@ class StageOperations:
                 ast=source_bundle.directory / 'ast.json',
                 entry=source_target.entry,
                 entry_type=source_target.entry_type,
+                target_dtype=source_target.dtype,
             )
             boundary_evidence_id = self._latest_evidence_id(
                 record, tool='run-boundary-compose'
@@ -997,6 +999,7 @@ class StageOperations:
                 source_bundle=source_bundle,
                 entry=source_target.entry,
                 entry_type=source_target.entry_type,
+                target_dtype=source_target.dtype,
             )
             data = bundle.to_dict(self.project_root)
             data['generic_artifacts'] = generic.to_dict(self.project_root)
@@ -1045,6 +1048,7 @@ class StageOperations:
                 source_bundle=source_bundle,
                 entry=source_target.entry,
                 entry_type=source_target.entry_type,
+                target_dtype=source_target.dtype,
             )
             data = bundle.to_dict(self.project_root)
             data['generic_artifacts'] = generic.to_dict(self.project_root)
@@ -1093,6 +1097,7 @@ class StageOperations:
                 source_bundle=source_bundle,
                 entry=source_target.entry,
                 entry_type=source_target.entry_type,
+                target_dtype=source_target.dtype,
             )
             bundle = prepare_report_bundle(
                 project_root=self.project_root,

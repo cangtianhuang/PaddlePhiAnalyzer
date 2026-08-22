@@ -146,8 +146,15 @@ def test_semantic_frontend_preserves_overload_ambiguity_until_typed(
         project_root=tmp_path,
         entry='Kernel',
         entry_type='void (int)',
+        target_dtype='float',
     )
     assert selected['lowering']['entry_resolution']['status'] == 'selected'
     assert selected['lowering']['entry_resolution']['selected_type'] == (
         'void (int)'
     )
+    assert selected['kernel_model']['observations']['dtype'] == {
+        'status': 'observed',
+        'value': 'float',
+        'source': 'target-metadata',
+        'reason': None,
+    }

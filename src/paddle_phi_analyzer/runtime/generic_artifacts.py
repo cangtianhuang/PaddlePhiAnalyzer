@@ -76,12 +76,14 @@ def prepare_generic_paths(
     source_bundle: SourceBundle,
     entry: str | None,
     entry_type: str | None = None,
+    target_dtype: str | None = None,
 ) -> GenericRunArtifacts:
     semantic = prepare_semantic_artifact(
         project_root=project_root,
         ast=source_bundle.directory / 'ast.json',
         entry=entry,
         entry_type=entry_type,
+        target_dtype=target_dtype,
     )
     contracts = prepare_boundary_contracts(
         project_root=project_root,
@@ -105,12 +107,14 @@ def prepare_generic_proof_artifacts(
     source_bundle: SourceBundle,
     entry: str | None,
     entry_type: str | None = None,
+    target_dtype: str | None = None,
 ) -> GenericRunArtifacts:
     artifacts = prepare_generic_paths(
         project_root=project_root,
         source_bundle=source_bundle,
         entry=entry,
         entry_type=entry_type,
+        target_dtype=target_dtype,
     )
     proof = prepare_generic_proof(
         project_root=project_root,
@@ -127,12 +131,14 @@ def prepare_generic_report_artifacts(
     source_bundle: SourceBundle,
     entry: str | None,
     entry_type: str | None = None,
+    target_dtype: str | None = None,
 ) -> GenericRunArtifacts:
     artifacts = prepare_generic_proof_artifacts(
         project_root=project_root,
         source_bundle=source_bundle,
         entry=entry,
         entry_type=entry_type,
+        target_dtype=target_dtype,
     )
     assert artifacts.proof is not None
     report = prepare_generic_artifact_report(

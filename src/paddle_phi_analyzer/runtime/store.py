@@ -1331,6 +1331,7 @@ class RunStore(StageOperations):
             ast=source_bundle.directory / 'ast.json',
             entry=source_target.entry,
             entry_type=source_target.entry_type,
+            target_dtype=source_target.dtype,
         )
         bundle = load_boundary_bundle(
             project_root=self.project_root,
@@ -1379,6 +1380,7 @@ class RunStore(StageOperations):
             ast=source_bundle.directory / 'ast.json',
             entry=source_target.entry,
             entry_type=source_target.entry_type,
+            target_dtype=source_target.dtype,
         )
         boundary_evidence_id = self._latest_evidence_id(
             record, tool='run-boundary-compose'
@@ -1433,6 +1435,7 @@ class RunStore(StageOperations):
             source_bundle=source_bundle,
             entry=source_target.entry,
             entry_type=source_target.entry_type,
+            target_dtype=source_target.dtype,
         )
         expected = bundle.to_dict(self.project_root)
         expected['generic_artifacts'] = generic.to_dict(self.project_root)
@@ -1490,6 +1493,7 @@ class RunStore(StageOperations):
             source_bundle=source_bundle,
             entry=source_target.entry,
             entry_type=source_target.entry_type,
+            target_dtype=source_target.dtype,
         )
         expected = bundle.to_dict(self.project_root)
         expected['generic_artifacts'] = generic.to_dict(self.project_root)
@@ -1536,6 +1540,7 @@ class RunStore(StageOperations):
             source_bundle=source_bundle,
             entry=source_target.entry,
             entry_type=source_target.entry_type,
+            target_dtype=source_target.dtype,
         )
         bundle = load_report_bundle(
             project_root=self.project_root,

@@ -33,6 +33,7 @@ def _lowering_facts(
     project_root: Path,
     *,
     expected_type: str | None = None,
+    target_dtype: str | None = None,
 ) -> tuple[dict[str, object], list[dict[str, object]]]:
     gaps: list[dict[str, object]] = []
     matches = unit.find_functions(entry)
@@ -123,6 +124,7 @@ def _lowering_facts(
         lowering,
         source=unit.source,
         project_root=project_root,
+        target_dtype=target_dtype,
     )
     existing_gap_codes = {
         str(item.get('code'))
@@ -181,6 +183,7 @@ def analyze_semantic_ast(
     project_root: Path,
     entry: str | None = None,
     entry_type: str | None = None,
+    target_dtype: str | None = None,
 ) -> dict[str, object]:
     lowering_facts = None
     if entry is not None:
@@ -191,6 +194,7 @@ def analyze_semantic_ast(
                 name,
                 root,
                 expected_type=entry_type,
+                target_dtype=target_dtype,
             )
 
     result = analyze_ast_unit(
