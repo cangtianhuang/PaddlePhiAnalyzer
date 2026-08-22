@@ -399,7 +399,12 @@ _FLOAT_TYPES = {'float', 'double', 'long double'}
 
 
 def _normalize_type(value: object) -> str | None:
-    if not isinstance(value, str) or not value or value == '<unknown>':
+    if (
+        not isinstance(value, str)
+        or not value
+        or value == '<unknown>'
+        or (value.startswith('<') and value.endswith('>'))
+    ):
         return None
     return ' '.join(value.replace('&', ' & ').split())
 
@@ -413,7 +418,10 @@ def _type_match(source: object, target: object) -> str:
         return 'exact'
     source_base = source_type.replace('const ', '').replace(' &', '').strip()
     target_base = target_type.replace('const ', '').replace(' &', '').strip()
-    if source_base == target_base:
+    if source_base == target_base or (
+        ('::' not in source_base or '::' not in target_base)
+        and source_base.rsplit('::', 1)[-1] == target_base.rsplit('::', 1)[-1]
+    ):
         return 'implicit'
     if source_base in _INTEGER_TYPES and target_base in _INTEGER_TYPES:
         return 'implicit'

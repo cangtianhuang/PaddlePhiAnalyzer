@@ -137,6 +137,30 @@ def test_rejects_same_arity_when_argument_type_is_incompatible():
     assert bindings[0]['reason'] == '调用实参与函数模型参数类型不兼容。'
 
 
+def test_allows_dependent_argument_and_qualified_type_names():
+    bindings = bind_argument_type_sets(
+        [['const phi::GPUContext', 'const DenseTensor', '<dependent type>']],
+        [
+            {
+                'model_id': 'model-1',
+                'signature': 'void (const GPUContext &, const DenseTensor &, Place)',
+                'parameters': [
+                    {'name': 'context', 'type': 'const GPUContext &'},
+                    {'name': 'tensor', 'type': 'const DenseTensor &'},
+                    {'name': 'place', 'type': 'Place'},
+                ],
+            }
+        ],
+    )
+
+    assert bindings[0]['status'] == 'bound'
+    assert [item['type_match'] for item in bindings[0]['arguments']] == [
+        'implicit',
+        'implicit',
+        'unknown',
+    ]
+
+
 def test_argument_types_select_same_arity_overload():
     bindings = bind_argument_type_sets(
         [['float']],
