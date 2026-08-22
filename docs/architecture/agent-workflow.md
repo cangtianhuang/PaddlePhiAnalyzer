@@ -109,8 +109,9 @@ acceptance 检查 objective 的 proof obligations，而不是检查执行顺序�
 1. hard cutover：删除旧产物、角色编排、线性 runtime、旧契约和旧测试；建立新 schema。
 2. runtime graph：已实现全局 artifact store、session graph、scope policy、事件审计和完整性
    冻结。
-3. capability registry：已迁移 inventory、kernel discovery、AST 和 semantic；继续迁移
-   dependency、contract、symbolic-path、proof 和 report。
+3. capability registry：已迁移 inventory、kernel discovery、AST、semantic 和
+   `modeling.semantic-lower`；继续迁移 dependency、contract、symbolic-path、proof 和
+   report。
 4. Explorer 文档：更新 Skill、Plugin 和恢复/重试协议。
 5. acceptance 与场景测试：覆盖分支、替代工具、未知传播、篡改和可选 review。
 

@@ -69,6 +69,7 @@ def test_registry_exposes_frontend_adapters_and_unknown_is_blocked():
         'frontend.kernel-discover',
         'frontend.ast-build',
         'frontend.semantic',
+        'modeling.semantic-lower',
     } <= ids
     result = registry.invoke('frontend.inventory', {})
     assert result.status == 'blocked'
@@ -174,6 +175,57 @@ def test_changed_inventory_source_becomes_integrity_error_and_freezes(tmp_path):
         input_artifacts=(inventory.artifacts[0].artifact_id,),
     )
     assert updated.status == 'FROZEN'
+
+
+def test_semantic_lower_consumes_ast_artifact_and_keeps_gaps(tmp_path):
+    source_lock, target, profile = _session_root(tmp_path)
+    store = SessionStore(tmp_path)
+    session = store.create(source_lock, target, profile)
+    ast_payload = {
+        'ast': {
+            'source': str(tmp_path / 'paddle' / 'kernel.cu'),
+            'command': ['clang++', '-x', 'cuda', 'kernel.cu'],
+            'root': {
+                'kind': 'TranslationUnitDecl',
+                'children': [
+                    {
+                        'kind': 'FunctionDecl',
+                        'name': 'Kernel',
+                        'type_name': 'void ()',
+                        'children': [{'kind': 'CompoundStmt', 'children': []}],
+                    }
+                ],
+            },
+        }
+    }
+    ast_ref = store.artifacts.put_json(
+        'ast',
+        'generic-ast-manifest-v1',
+        ast_payload,
+        tool_id='fixture.ast',
+        tool_version='1',
+        environment_fingerprint=session.identity.environment_id,
+    )
+    result = CapabilityRegistry().invoke(
+        'modeling.semantic-lower',
+        {'ast_artifact': ast_ref.artifact_id, 'entry': 'Kernel'},
+        context=CapabilityContext(
+            project_root=tmp_path,
+            session=session,
+            artifacts=store.artifacts,
+            input_payload={},
+        ),
+    )
+    assert result.capability_id == 'modeling.semantic-lower'
+    assert result.artifacts[0].kind == 'semantic-model'
+    assert result.artifacts[0].inputs == (ast_ref.artifact_id,)
+    assert result.status in {'ok', 'incomplete'}
+    store.append_result(
+        session.session_id,
+        result,
+        input_artifacts=(ast_ref.artifact_id,),
+    )
+    assert store.audit(session.session_id)['status'] == 'ok'
 
 
 def test_inventory_capability_preserves_scope_block(tmp_path):

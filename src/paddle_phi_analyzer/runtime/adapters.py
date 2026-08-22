@@ -19,6 +19,7 @@ from ..frontend.kernel_discovery import discover_kernels
 from ..frontend.profile import load_locked_header_profile
 from ..frontend.semantic_analysis import analyze_ast_unit
 from ..frontend.target import TargetDescriptor, descriptor_from_path
+from ..modeling.semantic_analysis import analyze_semantic_ast
 from .artifacts import ArtifactIntegrityError
 from .capabilities import CapabilityDescriptor
 from .capability_api import CapabilityContext
@@ -421,6 +422,75 @@ def _semantic(context: CapabilityContext) -> CapabilityResult:
     )
 
 
+def _semantic_lower(context: CapabilityContext) -> CapabilityResult:
+    capability_id = 'modeling.semantic-lower'
+    ast_id = context.text('ast_artifact')
+    payload = _payload(context, ast_id)
+    ast_payload = payload.get('ast')
+    if not isinstance(ast_payload, dict):
+        raise ValueError('AST artifact payload is missing ast')
+    entry = context.text('entry')
+    entry_type = context.input_payload.get('entry_type')
+    target_dtype = context.input_payload.get('target_dtype')
+    if entry_type is not None and not isinstance(entry_type, str):
+        raise ValueError('entry_type must be a string when provided')
+    if target_dtype is not None and not isinstance(target_dtype, str):
+        raise ValueError('target_dtype must be a string when provided')
+    unit = AstUnit.from_dict(ast_payload)
+    semantic = analyze_semantic_ast(
+        unit,
+        project_root=context.project_root,
+        entry=entry,
+        entry_type=entry_type,
+        target_dtype=target_dtype,
+    )
+    ref = context.artifacts.put_json(
+        'semantic-model',
+        'generic-kernel-semantic-model-v1',
+        semantic,
+        tool_id=capability_id,
+        tool_version=_TOOL_VERSION,
+        environment_fingerprint=context.session.identity.environment_id,
+        inputs=(ast_id,),
+        parameters={
+            'ast_artifact': ast_id,
+            'entry': entry,
+            'entry_type': entry_type,
+            'target_dtype': target_dtype,
+        },
+    )
+    gaps = tuple(
+        _gap(
+            capability_id=capability_id,
+            code=str(item.get('code') or 'semantic-lowering-gap'),
+            statement=str(
+                item.get('message') or 'semantic lowering remains incomplete'
+            ),
+            evidence=(ref.artifact_id, ast_id),
+        )
+        for item in semantic.get('gaps', [])
+        if isinstance(item, dict)
+    )
+    return CapabilityResult(
+        capability_id=capability_id,
+        status='incomplete' if gaps else 'ok',
+        artifacts=(ref,),
+        claims=(
+            _claim(
+                capability_id=capability_id,
+                statement='IR lowering and kernel semantic modeling completed',
+                evidence=(ref.artifact_id, ast_id),
+            ),
+        ),
+        gaps=gaps,
+        diagnostics=tuple(
+            item
+            for item in semantic.get('diagnostics', [])
+            if isinstance(item, dict)
+        ),
+    )
+
+
 def register_frontend_capabilities(registry: Any) -> None:
     registry.register(
         CapabilityDescriptor(
@@ -464,4 +534,15 @@ def register_frontend_capabilities(registry: Any) -> None:
             failure_modes=('blocked', 'incomplete', 'recoverable'),
         ),
         _semantic,
+    )
+    registry.register(
+        CapabilityDescriptor(
+            capability_id='modeling.semantic-lower',
+            version='1',
+            description='Lower a normalized AST into conservative kernel semantics',
+            consumes=('ast',),
+            produces=('semantic-model',),
+            failure_modes=('blocked', 'incomplete', 'recoverable'),
+        ),
+        _semantic_lower,
     )

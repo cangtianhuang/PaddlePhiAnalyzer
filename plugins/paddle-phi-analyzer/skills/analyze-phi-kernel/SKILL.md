@@ -33,8 +33,8 @@ plugins/paddle-phi-analyzer/scripts/phi-tool capabilities
 
 根据当前 artifact heads、claims 和 gaps 选择 capability。当前可用 frontend 能力包括
 `frontend.inventory`、`frontend.kernel-discover`、`frontend.ast-build` 和
-`frontend.semantic`。每次调用都记录 capability、输入 JSON、输出 JSON、actor、理由、预算、
-artifact refs 和 gap。不要把 capability 的
+`frontend.semantic` 和 `modeling.semantic-lower`。每次调用都记录 capability、输入 JSON、
+输出 JSON、actor、理由、预算、artifact refs 和 gap。不要把 capability 的
 推荐顺序当作强制流程；工具 precondition、scope、effects 和 lineage 是真正约束。
 
 未注册 capability 的 `capability-invoke` 返回 `blocked`；不要用旧命令或直接 Python

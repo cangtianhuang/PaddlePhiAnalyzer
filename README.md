@@ -35,8 +35,8 @@ plugins/paddle-phi-analyzer/scripts/phi-tool session-audit \
 ```
 
 当前 registry 已注册 `frontend.inventory`、`frontend.kernel-discover`、
-`frontend.ast-build` 和 `frontend.semantic`。后续阶段会继续注册依赖、契约、路径、证明
-和报告能力。通用静态命令仍可直接用于 fixture 和 artifact 开发：
+`frontend.ast-build`、`frontend.semantic` 和 `modeling.semantic-lower`。后续阶段会继续
+注册依赖、契约、路径、证明和报告能力。通用静态命令仍可直接用于 fixture 和 artifact 开发：
 
 ```bash
 plugins/paddle-phi-analyzer/scripts/phi-tool inventory --project-root . --path <path>
