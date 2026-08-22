@@ -387,6 +387,13 @@ def bind_call_parameters(
             typed_matches.append(function)
     if typed_matches:
         arity_matches = typed_matches
+    else:
+        return {
+            **call,
+            'status': 'arguments_only',
+            'callee_models': [],
+            'reason': '调用实参与函数模型参数类型不兼容。',
+        }
     parameter_layouts = {
         tuple(
             (

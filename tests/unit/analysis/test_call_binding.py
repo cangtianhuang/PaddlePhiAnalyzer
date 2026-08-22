@@ -121,6 +121,22 @@ def test_binds_persisted_argument_type_sets():
     ]
 
 
+def test_rejects_same_arity_when_argument_type_is_incompatible():
+    bindings = bind_argument_type_sets(
+        [['std::string']],
+        [
+            {
+                'model_id': 'model-1',
+                'signature': 'void (size_type)',
+                'parameters': [{'name': 'count', 'type': 'size_type'}],
+            }
+        ],
+    )
+
+    assert bindings[0]['status'] == 'arguments_only'
+    assert bindings[0]['reason'] == '调用实参与函数模型参数类型不兼容。'
+
+
 def test_argument_types_select_same_arity_overload():
     bindings = bind_argument_type_sets(
         [['float']],
