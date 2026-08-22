@@ -71,6 +71,18 @@ def _prompt(
         '所有执行工具、Python 依赖、Clang、protoc 和 CUDA headers 必须来自 '
         '.workspace，并在运行资料中记录环境指纹。'
     )
+    kernel_start = (
+        '首次命令必须精确使用：`plugins/paddle-phi-analyzer/scripts/phi-tool '
+        'run-create --project-root . --source-lock configs/paddle-source.lock.json '
+        '--target configs/analysis-target.json`。不要省略 `--source-lock`，不要先试错；'
+        '任何非零退出码都必须立即停止，不得重试。\n'
+        if mode == 'kernel'
+        else ''
+    )
+    transcript = (
+        '每次工具调用都必须在日志中记录完整命令（含全部参数）、退出码和原始结构化 stdout JSON；'
+        '不得只记录分组摘要。\n'
+    )
     return f"""你是 {role} 子 Agent，执行统一 PaddlePhiAnalyzer 工作流。
 项目根目录：{project_root}
 工作目录：{run_dir}
@@ -78,6 +90,7 @@ def _prompt(
 执行环境：{environment_id}。{environment_note}
 目标：{target}
 {review_note}
+{kernel_start}{transcript}
 严格边界：不得启动其他 Agent 或 ducX；不得修改正式运行、.workspace/paddle、CUDA
 或固定配置。遇到门禁、工具或状态错误立即停止，不重试、不创建替代运行。
 {('Kernel 模式必须严格按 next_allowed_tools 调用 phi-tool run-*，从 run-list 开始。' if mode == 'kernel' else 'File 模式只能检查 manifest 指定的文件或临时 fixture。')}

@@ -12,7 +12,8 @@ if [[ ! -d "${WORKSPACE_ROOT}" ]]; then
 fi
 
 export PATH="${WORKSPACE_TOOLCHAIN}/usr/lib/llvm-20/bin:${WORKSPACE_TOOLCHAIN}/usr/bin:${PATH}"
-export LD_LIBRARY_PATH="${WORKSPACE_TOOLCHAIN}/usr/lib/x86_64-linux-gnu:${WORKSPACE_TOOLCHAIN}/usr/lib/llvm-20/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+# Keep analyzer subprocesses independent from the host or CUDA installation.
+export LD_LIBRARY_PATH="${WORKSPACE_TOOLCHAIN}/usr/lib/x86_64-linux-gnu:${WORKSPACE_TOOLCHAIN}/usr/lib/llvm-20/lib"
 export CUDA_HOME="${WORKSPACE_ROOT}/toolchain/cuda-13.0"
 export CUDA_PATH="${CUDA_HOME}"
 export PADDLE_PHI_CLANG="${WORKSPACE_TOOLCHAIN}/usr/lib/llvm-20/bin/clang++"

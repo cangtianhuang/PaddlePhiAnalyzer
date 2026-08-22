@@ -45,10 +45,20 @@ def _sha256_file(path: Path) -> str:
 def clang_subprocess_environment(
     *, include_runtime_library_path: bool = False
 ) -> dict[str, str]:
-    names = _ALLOWED_ENVIRONMENT + (
-        ('LD_LIBRARY_PATH',) if include_runtime_library_path else ()
-    )
-    return {name: os.environ[name] for name in names if name in os.environ}
+    environment = {
+        name: os.environ[name]
+        for name in _ALLOWED_ENVIRONMENT
+        if name in os.environ
+    }
+    if include_runtime_library_path:
+        workspace_entries = [
+            item
+            for item in os.environ.get('LD_LIBRARY_PATH', '').split(os.pathsep)
+            if item and '/.workspace/toolchain/' in f'/{item.strip("/")}/'
+        ]
+        if workspace_entries:
+            environment['LD_LIBRARY_PATH'] = os.pathsep.join(workspace_entries)
+    return environment
 
 
 @dataclass(frozen=True)

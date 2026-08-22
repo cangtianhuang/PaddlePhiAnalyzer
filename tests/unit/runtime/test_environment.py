@@ -5,6 +5,7 @@ import pytest
 
 from paddle_phi_analyzer.runtime.environment import (
     EnvironmentError,
+    WorkspaceEnvironment,
     load_environment_lock,
     resolve_workspace_environment,
 )
@@ -56,3 +57,19 @@ def test_environment_validation_requires_workspace_tools(tmp_path):
 
     with pytest.raises(EnvironmentError, match='缺少文件'):
         resolve_workspace_environment(tmp_path, path=lock_path)
+
+
+def test_subprocess_environment_drops_host_library_paths(tmp_path, monkeypatch):
+    lock_path = _write_lock(tmp_path)
+    lock = load_environment_lock(tmp_path, lock_path)
+    monkeypatch.setenv(
+        'LD_LIBRARY_PATH',
+        '/usr/local/cuda/lib64:'
+        f'{tmp_path}/.workspace/toolchain/usr/lib/llvm-20/lib',
+    )
+
+    environment = WorkspaceEnvironment(lock=lock, project_root=tmp_path)
+    result = environment.subprocess_environment()
+
+    assert '/usr/local/cuda/lib64' not in result['LD_LIBRARY_PATH']
+    assert str(tmp_path / '.workspace/toolchain') in result['LD_LIBRARY_PATH']

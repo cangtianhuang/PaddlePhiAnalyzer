@@ -38,6 +38,7 @@ def test_environment_script_pins_analysis_tool_versions():
     assert 'workspace_tool python' in source
     assert 'apt-get' not in source
     assert '--no-deps' in source
+    assert '${LD_LIBRARY_PATH' not in source
     lock = Path('configs/workspace-environment.json').read_text(
         encoding='utf-8'
     )

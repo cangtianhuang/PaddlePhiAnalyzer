@@ -99,11 +99,13 @@ class WorkspaceEnvironment:
             self.toolchain_root / 'usr' / 'lib' / 'x86_64-linux-gnu',
             self.toolchain_root / 'usr' / 'lib' / 'llvm-20' / 'lib',
         )
+        workspace_root = self.toolchain_root.resolve()
         ld_entries = [str(path) for path in lib_paths if path.is_dir()]
         ld_entries.extend(
             item
             for item in environment.get('LD_LIBRARY_PATH', '').split(os.pathsep)
             if item
+            and Path(item).expanduser().resolve().is_relative_to(workspace_root)
         )
         if ld_entries:
             environment['LD_LIBRARY_PATH'] = os.pathsep.join(ld_entries)
