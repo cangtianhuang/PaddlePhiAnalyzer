@@ -11,8 +11,12 @@ from typing import Any
 from z3 import get_version_string
 
 from .. import __version__
-from ..analysis.boundary_contracts import _extract_contracts
-from ..analysis.symbolic_paths import _build_paths
+from ..analysis.boundary_contracts import (
+    BoundaryContractBundle,
+    _extract_contracts,
+)
+from ..analysis.proof_bundle import _build_proof
+from ..analysis.symbolic_paths import SymbolicPathBundle, _build_paths
 from ..frontend.ast_artifact import prepare_ast_artifact
 from ..frontend.clang_ast import AstUnit
 from ..frontend.file_inventory import (
@@ -795,6 +799,156 @@ def _symbolic_paths(context: CapabilityContext) -> CapabilityResult:
     )
 
 
+def _generic_proof(context: CapabilityContext) -> CapabilityResult:
+    capability_id = 'analysis.generic-proof'
+    semantic_id = context.text('semantic_artifact')
+    contract_id = context.text('contracts_artifact')
+    paths_id = context.text('paths_artifact')
+    semantic_payload = _payload(context, semantic_id)
+    contract_payload = _payload(context, contract_id)
+    paths_payload = _payload(context, paths_id)
+    if not isinstance(
+        contract_payload.get('contracts'), list
+    ) or not isinstance(contract_payload.get('gaps'), list):
+        raise CapabilityInputError(
+            'boundary contracts artifact must contain contracts and gaps'
+        )
+    if not isinstance(paths_payload.get('paths'), list) or not isinstance(
+        paths_payload.get('gaps'), list
+    ):
+        raise CapabilityInputError(
+            'symbolic paths artifact must contain paths and gaps'
+        )
+    semantic_ref = context.artifacts.ref(semantic_id)
+    contract_ref = context.artifacts.ref(contract_id)
+    paths_ref = context.artifacts.ref(paths_id)
+    path_coverage = paths_payload.get('coverage')
+    if not isinstance(path_coverage, dict):
+        raise CapabilityInputError(
+            'symbolic paths artifact must contain coverage metadata'
+        )
+    semantic_ref_payload = {
+        'kind': 'artifact',
+        'artifact_id': semantic_id,
+        'sha256': semantic_ref.content_sha256,
+    }
+    with tempfile.TemporaryDirectory(
+        prefix='.proof-inputs.',
+        dir=context.project_root / '.workspace',
+    ) as temporary:
+        root = Path(temporary)
+        semantic_path = root / 'semantic.json'
+        contract_directory = root / 'contracts'
+        paths_directory = root / 'paths'
+        contract_bundle = BoundaryContractBundle(
+            contract_id=contract_id,
+            directory=contract_directory,
+            manifest=contract_directory / 'manifest.json',
+            manifest_sha256=contract_ref.content_sha256,
+            record_sha256=contract_ref.content_sha256,
+            contract_count=len(contract_payload['contracts']),
+            observed_count=sum(
+                isinstance(item, dict) and item.get('status') == 'observed'
+                for item in contract_payload['contracts']
+            ),
+            unknown_count=sum(
+                isinstance(item, dict) and item.get('status') == 'unknown'
+                for item in contract_payload['contracts']
+            ),
+            gap_count=len(contract_payload['gaps']),
+            readiness=str(contract_payload.get('readiness') or 'with_gaps'),
+        )
+        paths_bundle = SymbolicPathBundle(
+            path_id=paths_id,
+            directory=paths_directory,
+            manifest=paths_directory / 'manifest.json',
+            manifest_sha256=paths_ref.content_sha256,
+            record_sha256=paths_ref.content_sha256,
+            path_count=len(paths_payload['paths']),
+            branch_count=int(path_coverage.get('branch_count', 0)),
+            explored_branch_count=int(
+                path_coverage.get('explored_branch_count', 0)
+            ),
+            blocker_count=len(paths_payload['gaps']),
+            gap_count=len(paths_payload['gaps']),
+            readiness=str(paths_payload.get('readiness') or 'with_gaps'),
+        )
+        contract_bundle.directory.mkdir()
+        paths_bundle.directory.mkdir()
+        semantic_path.write_text(
+            json.dumps(semantic_payload, ensure_ascii=False, sort_keys=True),
+            encoding='utf-8',
+        )
+        (contract_bundle.directory / 'boundary-contracts.json').write_text(
+            json.dumps(contract_payload, ensure_ascii=False, sort_keys=True),
+            encoding='utf-8',
+        )
+        (paths_bundle.directory / 'symbolic-paths.json').write_text(
+            json.dumps(paths_payload, ensure_ascii=False, sort_keys=True),
+            encoding='utf-8',
+        )
+        proof = _build_proof(
+            semantic_path=semantic_path,
+            semantic_ref=semantic_ref_payload,
+            contracts=contract_bundle,
+            paths=paths_bundle,
+        )
+    payload = {
+        'schema_version': 1,
+        'semantic': semantic_ref_payload,
+        'contracts': {
+            'kind': 'artifact',
+            'artifact_id': contract_id,
+            'sha256': contract_ref.content_sha256,
+        },
+        'paths': {
+            'kind': 'artifact',
+            'artifact_id': paths_id,
+            'sha256': paths_ref.content_sha256,
+        },
+        **proof,
+    }
+    ref = context.artifacts.put_json(
+        'generic-proof',
+        'generic-proof-manifest-v1',
+        payload,
+        tool_id=capability_id,
+        tool_version=_TOOL_VERSION,
+        environment_fingerprint=context.session.identity.environment_id,
+        inputs=(semantic_id, contract_id, paths_id),
+        parameters={
+            'semantic_artifact': semantic_id,
+            'contracts_artifact': contract_id,
+            'paths_artifact': paths_id,
+        },
+    )
+    result_gaps = tuple(
+        _gap(
+            capability_id=capability_id,
+            code=str(item.get('code') or 'proof-obligation-blocked'),
+            statement=str(
+                item.get('message') or 'generic proof obligation is unresolved'
+            ),
+            evidence=(ref.artifact_id, semantic_id, contract_id, paths_id),
+        )
+        for item in proof.get('blockers', [])
+        if isinstance(item, dict)
+    )
+    return CapabilityResult(
+        capability_id=capability_id,
+        status='incomplete' if result_gaps else 'ok',
+        artifacts=(ref,),
+        claims=(
+            _claim(
+                capability_id=capability_id,
+                statement=f'generic proof result is {proof["result"]}',
+                evidence=(ref.artifact_id, semantic_id, contract_id, paths_id),
+            ),
+        ),
+        gaps=result_gaps,
+    )
+
+
 def register_frontend_capabilities(registry: Any) -> None:
     registry.register(
         CapabilityDescriptor(
@@ -883,4 +1037,15 @@ def register_frontend_capabilities(registry: Any) -> None:
             failure_modes=('blocked', 'incomplete', 'recoverable'),
         ),
         _symbolic_paths,
+    )
+    registry.register(
+        CapabilityDescriptor(
+            capability_id='analysis.generic-proof',
+            version='1',
+            description='Assess generic static proof obligations from evidence artifacts',
+            consumes=('semantic-model', 'boundary-contracts', 'symbolic-paths'),
+            produces=('generic-proof',),
+            failure_modes=('blocked', 'incomplete', 'recoverable'),
+        ),
+        _generic_proof,
     )

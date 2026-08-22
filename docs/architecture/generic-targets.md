@@ -176,6 +176,20 @@ plugins/paddle-phi-analyzer/scripts/phi-tool generic-proof \
 manifest/record。只有语义完整、契约全部为 `observed`、路径覆盖完整且无 blocker 时，才会
 在声明的有限范围内返回 `supported_static`；任何未知值或缺口都会返回 `unknown`。
 
+Explorer session 使用 `analysis.generic-proof` capability，并显式绑定三个 immutable
+artifact：
+
+```json
+{
+  "semantic_artifact": "<semantic-model-artifact-id>",
+  "contracts_artifact": "<boundary-contracts-artifact-id>",
+  "paths_artifact": "<symbolic-paths-artifact-id>"
+}
+```
+
+输出 payload 会保留每项 obligation、blocker 和完整输入 refs；`supported_static` 只表示
+当前声明范围内的证据义务闭合，不代表任意输入或 GPU 运行正确。
+
 汇总并复用 artifact 报告：
 
 ```bash

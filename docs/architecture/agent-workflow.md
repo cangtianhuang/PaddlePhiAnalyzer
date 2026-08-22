@@ -111,7 +111,8 @@ acceptance 检查 objective 的 proof obligations，而不是检查执行顺序�
    冻结。
 3. capability registry：已迁移 inventory、kernel discovery、AST、semantic、
    `modeling.semantic-lower`、`modeling.dependency-graph` 和
-   `analysis.boundary-contracts`、`analysis.symbolic-paths`；继续迁移 proof 和 report。
+   `analysis.boundary-contracts`、`analysis.symbolic-paths` 和 `analysis.generic-proof`；
+   继续迁移 report。
 4. Explorer 文档：更新 Skill、Plugin 和恢复/重试协议。
 5. acceptance 与场景测试：覆盖分支、替代工具、未知传播、篡改和可选 review。
 
