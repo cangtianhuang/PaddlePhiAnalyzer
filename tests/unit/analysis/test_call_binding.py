@@ -137,6 +137,22 @@ def test_rejects_same_arity_when_argument_type_is_incompatible():
     assert bindings[0]['reason'] == '调用实参与函数模型参数类型不兼容。'
 
 
+def test_matches_standard_integer_aliases():
+    bindings = bind_argument_type_sets(
+        [['uint64_t']],
+        [
+            {
+                'model_id': 'model-resize',
+                'signature': 'void (size_type)',
+                'parameters': [{'name': 'count', 'type': 'size_type'}],
+            }
+        ],
+    )
+
+    assert bindings[0]['status'] == 'bound'
+    assert bindings[0]['arguments'][0]['type_match'] == 'implicit'
+
+
 def test_allows_dependent_argument_and_qualified_type_names():
     bindings = bind_argument_type_sets(
         [['const phi::GPUContext', 'const DenseTensor', '<dependent type>']],

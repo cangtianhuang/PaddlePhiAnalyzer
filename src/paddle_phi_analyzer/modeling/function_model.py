@@ -441,6 +441,12 @@ _INTEGER_TYPES = {
     'int64_t',
     'uint64_t',
     'size_t',
+    'ptrdiff_t',
+    'size_type',
+    'std::ptrdiff_t',
+    'std::size_t',
+    'std::streamsize',
+    'streamsize',
 }
 _FLOAT_TYPES = {'float', 'double', 'long double'}
 
