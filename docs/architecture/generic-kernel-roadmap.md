@@ -26,6 +26,9 @@
    lineage 错配阻断、scope 扩展、篡改冻结、UNKNOWN 传播和 CLI finalize；证据冲突与可选
    review 继续作为独立 capability 议题，不恢复固定角色或流程。
 
+详细的 execution seam、draft 协议、subprocess adapter、acceptance 结果模型和迁移提交
+顺序见 [Explorer execution migration plan](explorer-execution-migration-plan.md)。
+
 ## 不变量
 
 所有 artifact 必须绑定 source、command、profile、environment 和工具版本 hash。只有

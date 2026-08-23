@@ -22,3 +22,4 @@ Runtime 只校验 capability 的输入、输出、scope、版本、effects 和 l
 - [开发环境](development-environment.md)
 - [术语表](glossary.md)
 - [通用目标](generic-targets.md)
+- [Explorer execution migration plan](explorer-execution-migration-plan.md)
