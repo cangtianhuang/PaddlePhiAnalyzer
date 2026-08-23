@@ -6,10 +6,14 @@ import pytest
 
 from paddle_phi_analyzer.runtime.capabilities import (
     CapabilityDescriptor,
+    CapabilityOutputSpec,
     CapabilityRegistry,
 )
 from paddle_phi_analyzer.runtime.capability_api import CapabilityContext
-from paddle_phi_analyzer.runtime.contracts import CapabilityResult
+from paddle_phi_analyzer.runtime.contracts import (
+    ArtifactDraft,
+    CapabilityResult,
+)
 from paddle_phi_analyzer.runtime.execution import (
     ArtifactBinding,
     ExecutionPersistenceError,
@@ -143,6 +147,145 @@ def test_execution_materializes_staged_output_and_returns_receipt(tmp_path):
     artifact_id = receipt.result.artifacts[0].artifact_id
     assert store.artifacts.load(artifact_id)['payload'] == {'value': 'observed'}
     assert store.audit(session.session_id)['status'] == 'ok'
+
+
+def test_execution_materializes_untrusted_draft_with_runtime_identity(tmp_path):
+    source_lock, target, profile = _session_root(tmp_path)
+    store = SessionStore(tmp_path)
+    session = store.create(source_lock, target, profile)
+    registry = CapabilityRegistry(register_defaults=False)
+
+    def handler(_: CapabilityContext) -> CapabilityResult:
+        return CapabilityResult(
+            capability_id='probe.draft',
+            status='ok',
+            drafts=(
+                ArtifactDraft(
+                    output_key='evidence',
+                    kind='draft-evidence',
+                    schema='draft-evidence-v1',
+                    payload={'observed': True},
+                ),
+            ),
+        )
+
+    registry.register(
+        CapabilityDescriptor(
+            capability_id='probe.draft',
+            version='7',
+            description='draft fixture',
+            produces=('draft-evidence',),
+            outputs=(
+                CapabilityOutputSpec('draft-evidence', ('draft-evidence-v1',)),
+            ),
+        ),
+        handler,
+    )
+    runtime = ExplorerRuntime(tmp_path, store=store, registry=registry)
+    receipt = runtime.execute(
+        ExecutionRequest(
+            session_id=session.session_id,
+            capability_id='probe.draft',
+        )
+    )
+
+    assert receipt.status == 'ok'
+    assert receipt.result.drafts == ()
+    ref = receipt.result.artifacts[0]
+    assert ref.tool_id == 'probe.draft'
+    assert ref.tool_version == '7'
+    assert ref.environment_fingerprint == session.identity.environment_id
+    assert store.artifacts.load(ref.artifact_id)['payload'] == {
+        'observed': True
+    }
+
+
+def test_execution_rejects_draft_fabricated_input_and_path(tmp_path):
+    source_lock, target, profile = _session_root(tmp_path)
+    store = SessionStore(tmp_path)
+    session = store.create(source_lock, target, profile)
+    registry = CapabilityRegistry(register_defaults=False)
+
+    def handler(context: CapabilityContext) -> CapabilityResult:
+        return CapabilityResult(
+            capability_id='probe.draft-invalid',
+            status='ok',
+            drafts=(
+                ArtifactDraft(
+                    output_key='evidence',
+                    kind='draft-evidence',
+                    schema='draft-evidence-v1',
+                    payload={'path': '/tmp/child-only'},
+                    inputs=('artifact-not-bound',),
+                ),
+            ),
+        )
+
+    registry.register(
+        CapabilityDescriptor(
+            capability_id='probe.draft-invalid',
+            version='1',
+            description='invalid draft fixture',
+            produces=('draft-evidence',),
+            outputs=(
+                CapabilityOutputSpec('draft-evidence', ('draft-evidence-v1',)),
+            ),
+        ),
+        handler,
+    )
+    receipt = ExplorerRuntime(tmp_path, store=store, registry=registry).execute(
+        ExecutionRequest(
+            session_id=session.session_id,
+            capability_id='probe.draft-invalid',
+        )
+    )
+
+    assert receipt.status == 'blocked'
+    assert receipt.diagnostics[0]['code'] == 'artifact-draft-invalid'
+    assert receipt.result.artifacts == ()
+
+
+def test_execution_rejects_draft_path_leak(tmp_path):
+    source_lock, target, profile = _session_root(tmp_path)
+    store = SessionStore(tmp_path)
+    session = store.create(source_lock, target, profile)
+    registry = CapabilityRegistry(register_defaults=False)
+
+    def handler(_: CapabilityContext) -> CapabilityResult:
+        return CapabilityResult(
+            capability_id='probe.draft-path',
+            status='ok',
+            drafts=(
+                ArtifactDraft(
+                    output_key='evidence',
+                    kind='draft-evidence',
+                    schema='draft-evidence-v1',
+                    payload={'path': '/tmp/child-only'},
+                ),
+            ),
+        )
+
+    registry.register(
+        CapabilityDescriptor(
+            capability_id='probe.draft-path',
+            version='1',
+            description='path leak fixture',
+            produces=('draft-evidence',),
+            outputs=(
+                CapabilityOutputSpec('draft-evidence', ('draft-evidence-v1',)),
+            ),
+        ),
+        handler,
+    )
+    receipt = ExplorerRuntime(tmp_path, store=store, registry=registry).execute(
+        ExecutionRequest(
+            session_id=session.session_id,
+            capability_id='probe.draft-path',
+        )
+    )
+
+    assert receipt.status == 'blocked'
+    assert receipt.diagnostics[0]['code'] == 'artifact-draft-invalid'
 
 
 def test_execution_uses_named_bindings_and_commits_blocked_attempts(tmp_path):

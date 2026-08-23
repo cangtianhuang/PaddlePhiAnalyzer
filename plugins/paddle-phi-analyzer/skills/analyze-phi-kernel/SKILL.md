@@ -42,6 +42,13 @@ artifact ID，不能再把 artifact ID 放在任意 `*_artifact` 字段中等待
 输出 JSON、actor、理由、预算、artifact refs 和 gap。不要把 capability 的
 推荐顺序当作强制流程；工具 precondition、scope、effects 和 lineage 是真正约束。
 
+Explorer 也可以选择注册的 local subprocess adapter 处理特殊实现模板。它不是固定流程的
+下一步，也不引入 Executor/Reviewer 角色。子进程只返回 protocol version 1 的 canonical
+`ArtifactDraft` envelope；不要相信子进程提供的 `artifact_id`、工具版本或环境 fingerprint，
+不要让它写 formal store。runtime 会在本次 execution 内按显式输入 lineage staging draft，
+拒绝绝对/临时路径和未绑定输入，并将超时、非零退出、输出超限或 malformed JSON 作为可恢复
+诊断。Explorer 可据此切换 Python adapter、补 scope 或换一项能力。
+
 `modeling.dependency-graph` 只从 immutable artifact lineage 组装依赖闭包，不读取工作区中
 临时或旧的 bundle。其输出是 `dependency-graph` artifact；模型缺失、递归依赖、外部边界
 和待选择候选都会使结果保持 `incomplete` 并留下 gap，Explorer 可以据此扩展 scope、补充

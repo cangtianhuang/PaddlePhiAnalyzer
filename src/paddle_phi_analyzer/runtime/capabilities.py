@@ -12,6 +12,7 @@ from .capability_api import (
     CapabilityInputError,
 )
 from .contracts import (
+    ArtifactDraft,
     ArtifactRef,
     CapabilityResult,
     ScopeExpansion,
@@ -204,6 +205,11 @@ class CapabilityRegistry:
             for key in sorted(self._capabilities)
         )
 
+    def descriptor(self, capability_id: str) -> CapabilityDescriptor | None:
+        """Return one descriptor for runtime-owned draft materialization."""
+        registered = self._capabilities.get(capability_id)
+        return None if registered is None else registered.descriptor
+
     @staticmethod
     def _blocked(
         capability_id: str, code: str, message: str
@@ -304,7 +310,10 @@ class CapabilityRegistry:
         descriptor: CapabilityDescriptor,
         result: CapabilityResult,
     ) -> CapabilityResult | None:
-        if len(result.artifacts) > descriptor.limits.max_output_artifacts:
+        if (
+            len(result.artifacts) + len(result.drafts)
+            > descriptor.limits.max_output_artifacts
+        ):
             return CapabilityRegistry._blocked(
                 descriptor.capability_id,
                 'capability-output-limit',
@@ -329,18 +338,17 @@ class CapabilityRegistry:
                 'capability-mutation-kind',
                 'undeclared mutation kinds: ' + ', '.join(undeclared_mutations),
             )
-        if not descriptor.outputs:
+        outputs = tuple(
+            (artifact.kind, artifact.schema) for artifact in result.artifacts
+        ) + tuple((draft.kind, draft.schema) for draft in result.drafts)
+        if not descriptor.outputs or result.status not in {'ok', 'incomplete'}:
             return None
         counts = {
-            spec.kind: sum(
-                artifact.kind == spec.kind for artifact in result.artifacts
-            )
+            spec.kind: sum(kind == spec.kind for kind, _ in outputs)
             for spec in descriptor.outputs
         }
         declared = {spec.kind for spec in descriptor.outputs}
-        unexpected = sorted(
-            {artifact.kind for artifact in result.artifacts} - declared
-        )
+        unexpected = sorted({kind for kind, _ in outputs} - declared)
         if unexpected:
             return CapabilityRegistry._blocked(
                 descriptor.capability_id,
@@ -361,17 +369,16 @@ class CapabilityRegistry:
                     'capability-output-cardinality',
                     f'output kind allows at most one artifact: {spec.kind}',
                 )
-            for artifact in result.artifacts:
+            for kind, schema in outputs:
                 if (
-                    artifact.kind == spec.kind
+                    kind == spec.kind
                     and spec.schemas
-                    and artifact.schema not in spec.schemas
+                    and schema not in spec.schemas
                 ):
                     return CapabilityRegistry._blocked(
                         descriptor.capability_id,
                         'capability-output-schema',
-                        f'output {spec.kind} has undeclared schema: '
-                        f'{artifact.schema}',
+                        f'output {spec.kind} has undeclared schema: {schema}',
                     )
         return None
 
@@ -641,6 +648,45 @@ class CapabilityRegistry:
                     {
                         'code': 'capability-contract-invalid',
                         'message': 'handler artifacts must be an ArtifactRef tuple',
+                    },
+                ),
+            )
+        if not isinstance(result.drafts, tuple) or not all(
+            isinstance(draft, ArtifactDraft) for draft in result.drafts
+        ):
+            return CapabilityResult(
+                capability_id=capability_id,
+                status='recoverable',
+                retryable=False,
+                diagnostics=(
+                    {
+                        'code': 'capability-contract-invalid',
+                        'message': 'handler drafts must be an ArtifactDraft tuple',
+                    },
+                ),
+            )
+        if result.artifacts and result.drafts:
+            return CapabilityResult(
+                capability_id=capability_id,
+                status='recoverable',
+                retryable=False,
+                diagnostics=(
+                    {
+                        'code': 'capability-contract-invalid',
+                        'message': 'handler cannot return artifacts and drafts together',
+                    },
+                ),
+            )
+        output_keys = tuple(draft.output_key for draft in result.drafts)
+        if len(output_keys) != len(set(output_keys)):
+            return CapabilityResult(
+                capability_id=capability_id,
+                status='recoverable',
+                retryable=False,
+                diagnostics=(
+                    {
+                        'code': 'capability-contract-invalid',
+                        'message': 'handler draft output_key values must be unique',
                     },
                 ),
             )

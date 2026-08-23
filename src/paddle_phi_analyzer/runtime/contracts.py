@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from dataclasses import dataclass, field
 from typing import Any
@@ -333,6 +334,83 @@ class Event:
 
 
 @dataclass(frozen=True)
+class ArtifactDraft:
+    output_key: str
+    kind: str
+    schema: str
+    payload: object
+    inputs: tuple[str, ...] = ()
+    parameters: dict[str, object] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        validate_id(self.output_key, 'artifact draft output_key')
+        required_string(self.kind, 'artifact draft kind')
+        required_string(self.schema, 'artifact draft schema')
+        if len(self.inputs) != len(set(self.inputs)):
+            raise ContractError('artifact draft inputs must be unique')
+        for artifact_id in self.inputs:
+            validate_id(artifact_id, 'artifact draft input')
+        try:
+            canonical_json(self.payload)
+            parameters = json.loads(canonical_json(self.parameters).decode())
+        except (TypeError, ValueError) as error:
+            raise ContractError(
+                'artifact draft payload must be JSON data'
+            ) from error
+        if not isinstance(parameters, dict):
+            raise ContractError('artifact draft parameters must be an object')
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            'output_key': self.output_key,
+            'kind': self.kind,
+            'schema': self.schema,
+            'payload': self.payload,
+            'inputs': list(self.inputs),
+            'parameters': self.parameters,
+        }
+
+    @classmethod
+    def from_dict(cls, payload: dict[str, Any]) -> ArtifactDraft:
+        if not isinstance(payload, dict):
+            raise ContractError('artifact draft must be an object')
+        allowed = {
+            'output_key',
+            'kind',
+            'schema',
+            'payload',
+            'inputs',
+            'parameters',
+        }
+        unknown = set(payload) - allowed
+        if unknown:
+            raise ContractError(
+                'artifact draft contains unknown fields: '
+                + ', '.join(sorted(unknown))
+            )
+        inputs = payload.get('inputs', [])
+        if not isinstance(inputs, list) or not all(
+            isinstance(item, str) for item in inputs
+        ):
+            raise ContractError('artifact draft inputs must be a string array')
+        parameters = payload.get('parameters', {})
+        if not isinstance(parameters, dict):
+            raise ContractError('artifact draft parameters must be an object')
+        return cls(
+            output_key=validate_id(
+                payload.get('output_key'), 'artifact draft output_key'
+            ),
+            kind=required_string(payload.get('kind'), 'artifact draft kind'),
+            schema=required_string(
+                payload.get('schema'), 'artifact draft schema'
+            ),
+            payload=payload.get('payload'),
+            inputs=tuple(inputs),
+            parameters=dict(parameters),
+        )
+
+
+@dataclass(frozen=True)
 class ScopeExpansion:
     path: str
     reason: str
@@ -374,6 +452,7 @@ class CapabilityResult:
     capability_id: str
     status: str
     artifacts: tuple[ArtifactRef, ...] = ()
+    drafts: tuple[ArtifactDraft, ...] = ()
     claims: tuple[Claim, ...] = ()
     gaps: tuple[Gap, ...] = ()
     mutations: tuple[ScopeExpansion, ...] = ()
@@ -386,6 +465,7 @@ class CapabilityResult:
             'capability_id': self.capability_id,
             'status': self.status,
             'artifacts': [item.to_dict() for item in self.artifacts],
+            'drafts': [item.to_dict() for item in self.drafts],
             'claims': [item.to_dict() for item in self.claims],
             'gaps': [item.to_dict() for item in self.gaps],
             'mutations': [item.to_dict() for item in self.mutations],

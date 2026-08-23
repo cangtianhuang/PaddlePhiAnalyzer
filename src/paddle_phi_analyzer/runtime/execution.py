@@ -7,6 +7,7 @@ does not choose capabilities or impose an analysis recipe.
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -23,6 +24,7 @@ from .artifacts import (
 from .capabilities import CapabilityDescriptor, CapabilityRegistry
 from .capability_api import CapabilityContext
 from .contracts import (
+    ArtifactDraft,
     ArtifactRef,
     CapabilityResult,
     SessionRecord,
@@ -38,6 +40,10 @@ class ExecutionError(RuntimeError):
 
 class ExecutionPersistenceError(ExecutionError):
     """Raised when a result cannot be safely committed to the graph."""
+
+
+class DraftMaterializationError(ExecutionError):
+    """Raised when an untrusted adapter draft cannot become an artifact."""
 
 
 @dataclass(frozen=True)
@@ -305,6 +311,29 @@ class ExplorerRuntime:
                 input_bindings=bindings,
             ),
         )
+        descriptor = self.registry.descriptor(request.capability_id)
+        if descriptor is not None and result.drafts:
+            try:
+                result = self._materialize_drafts(
+                    request,
+                    session,
+                    descriptor.version,
+                    result,
+                    staged,
+                    input_ids,
+                )
+            except DraftMaterializationError as error:
+                result = CapabilityResult(
+                    capability_id=request.capability_id,
+                    status='blocked',
+                    retryable=False,
+                    diagnostics=(
+                        {
+                            'code': 'artifact-draft-invalid',
+                            'message': str(error),
+                        },
+                    ),
+                )
         output_ids = tuple(
             dict.fromkeys(
                 input_id
@@ -324,6 +353,82 @@ class ExplorerRuntime:
             input_ids=tuple(dict.fromkeys((*input_ids, *output_ids))),
             materialize=materialize,
             verify_output=staged.verify,
+        )
+
+    @staticmethod
+    def _reject_path_leaks(value: object, field: str) -> None:
+        """Reject machine-specific paths before untrusted data enters the store."""
+        if isinstance(value, str):
+            normalized = value.replace('\\', '/')
+            if (
+                Path(value).is_absolute()
+                or re.match(r'^[A-Za-z]:/', normalized)
+                or normalized.startswith('//')
+                or normalized.startswith('/tmp/')
+                or normalized.startswith('/var/tmp/')
+            ):
+                raise DraftMaterializationError(
+                    f'{field} contains an absolute or temporary path'
+                )
+            return
+        if isinstance(value, dict):
+            for key, item in value.items():
+                ExplorerRuntime._reject_path_leaks(item, f'{field}.{key}')
+            return
+        if isinstance(value, (list, tuple)):
+            for index, item in enumerate(value):
+                ExplorerRuntime._reject_path_leaks(item, f'{field}[{index}]')
+
+    def _materialize_drafts(
+        self,
+        request: ExecutionRequest,
+        session: SessionRecord,
+        capability_version: str,
+        result: CapabilityResult,
+        staged: _StagedArtifactStore,
+        input_ids: tuple[str, ...],
+    ) -> CapabilityResult:
+        allowed_inputs = set(input_ids)
+        refs: list[ArtifactRef] = []
+        for draft in result.drafts:
+            if not isinstance(draft, ArtifactDraft):
+                raise DraftMaterializationError(
+                    'draft must be an ArtifactDraft'
+                )
+            unknown_inputs = sorted(set(draft.inputs) - allowed_inputs)
+            if unknown_inputs:
+                raise DraftMaterializationError(
+                    'draft inputs must reference this invocation inputs: '
+                    + ', '.join(unknown_inputs)
+                )
+            self._reject_path_leaks(draft.payload, f'draft {draft.output_key}')
+            self._reject_path_leaks(
+                draft.parameters, f'draft {draft.output_key}.parameters'
+            )
+            try:
+                refs.append(
+                    staged.put_json(
+                        draft.kind,
+                        draft.schema,
+                        draft.payload,
+                        tool_id=request.capability_id,
+                        tool_version=capability_version,
+                        environment_fingerprint=session.identity.environment_id,
+                        inputs=draft.inputs,
+                        parameters=draft.parameters,
+                    )
+                )
+            except (ArtifactError, TypeError, ValueError) as error:
+                raise DraftMaterializationError(str(error)) from error
+        return CapabilityResult(
+            capability_id=result.capability_id,
+            status=result.status,
+            artifacts=tuple(refs),
+            claims=result.claims,
+            gaps=result.gaps,
+            mutations=result.mutations,
+            diagnostics=result.diagnostics,
+            retryable=result.retryable,
         )
 
     def _prepare_payload(

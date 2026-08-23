@@ -8,10 +8,11 @@ from .capabilities import (
     CapabilityRegistry,
 )
 from .capability_api import CapabilityContext, CapabilityInputError
-from .contracts import ScopeExpansion
+from .contracts import ArtifactDraft, CapabilityResult, ScopeExpansion
 from .execution import (
     ArtifactBinding,
     CapabilityExecution,
+    DraftMaterializationError,
     ExecutionError,
     ExecutionPersistenceError,
     ExecutionReceipt,
@@ -19,6 +20,14 @@ from .execution import (
     ExplorerRuntime,
 )
 from .session import SessionConflictError
+from .subprocess import (
+    PROTOCOL_VERSION,
+    LocalProcessRunner,
+    LocalSubprocessAdapter,
+    ProcessResult,
+    ProcessRunner,
+    allowlisted_command,
+)
 
 __all__ = [
     'CapabilityContext',
@@ -27,9 +36,12 @@ __all__ = [
     'CapabilityLimits',
     'CapabilityOutputSpec',
     'CapabilityInputError',
+    'CapabilityResult',
     'CapabilityRegistry',
+    'ArtifactDraft',
     'ArtifactBinding',
     'CapabilityExecution',
+    'DraftMaterializationError',
     'ExecutionError',
     'ExecutionPersistenceError',
     'ExecutionReceipt',
@@ -37,4 +49,10 @@ __all__ = [
     'ExplorerRuntime',
     'ScopeExpansion',
     'SessionConflictError',
+    'LocalProcessRunner',
+    'LocalSubprocessAdapter',
+    'ProcessResult',
+    'ProcessRunner',
+    'allowlisted_command',
+    'PROTOCOL_VERSION',
 ]

@@ -80,6 +80,22 @@ scope mutation、事件和 session `revision`/`tip_event_id` 在同一锁保护�
 schema/cardinality 和 limits，执行后校验输出 schema/cardinality、mutation kind、内容 hash、
 工具版本、环境 fingerprint、scope 和 parent refs。
 
+## Local subprocess adapter
+
+可选的 local subprocess capability 使用 protocol version `1` 的 canonical JSON。父进程通过
+stdin 发送 capability id、parameters、显式 input bindings 和最小 session identity；子进程只
+返回一个 JSON envelope：`status`、`retryable`、`diagnostics` 和 `artifacts` draft 数组。
+draft 必须使用 `output_key`、`kind`、`schema`、`payload`、可选 `inputs` 和 `parameters`，
+不能带 `artifact_id`、tool/environment identity、绝对路径或临时路径。runtime 会校验 draft
+输入只能指向本次 execution 的 input bindings，使用 descriptor version、capability id 和
+session environment 物化正式 artifact，然后才追加 graph event。子进程不能写
+`.workspace/artifacts` 或 session graph，也不能让调用方自行伪造 artifact ref。
+
+adapter 使用 `shell=False`、显式 executable allowlist、timeout 和 stdout/stderr 总字节上限。
+超时、非零退出、超限或 malformed/non-canonical JSON 都返回结构化 `recoverable`；allowlist
+拒绝发生在 adapter 构造之前。descriptor 的 effects 仍由 session policy 执行，不能替代 OS
+sandbox。
+
 ## Artifact/claim/gap/event
 
 artifact 是不可变内容寻址节点。claim 必须带 authority、evidence refs 和源码位置。

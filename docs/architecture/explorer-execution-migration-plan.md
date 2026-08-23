@@ -274,13 +274,14 @@ Each phase is independently committed and must leave a clean worktree.
 - Gate: contract matrix across all registered capabilities and malformed draft tests.
 - Commit: `refactor: add versioned capability contracts`.
 
-### Phase 5: Local subprocess adapters
+### Phase 5: Local subprocess adapters (completed)
 
 - Add canonical JSON wire schema, process runner, allowlist, timeout and output caps.
-- Add fake process runner and fixture executable tests for success, timeout, nonzero exit,
-  malformed output, path leakage, and forbidden effects.
-- Gate: subprocess matrix plus fixed-target read-only smoke.
-- Commit: `refactor: add local subprocess capability adapters`.
+- Add fake process runner tests for success, timeout, nonzero exit, malformed output,
+  forged artifact identity, shell disabling and allowlist rejection. Drafts are staged by
+  `ExplorerRuntime` and cannot write the formal artifact store directly.
+- Gate: subprocess matrix, draft staging/lineage tests and fixed-target read-only smoke.
+- Commit: `refactor: add local subprocess adapter`.
 
 ### Phase 6: Acceptance results and evidence conflicts
 
