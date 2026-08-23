@@ -137,8 +137,9 @@ append-only review artifact，不是执行角色，也不阻塞 `UNKNOWN` finali
 
 acceptance artifact 还固定记录 obligation coverage、stable gap IDs、unknown blocker 分类、
 artifact provenance（ID 与 content SHA256）和结构化 recovery recommendations。report 只呈现
-同一组派生字段；acceptance 会校验 report 与 proof 的派生值一致，任何呈现差异都不能改变
-proof 结果或将 `UNKNOWN` 提升为支持结论。
+proof 拥有的同一组 projection 字段；acceptance 会校验 report 与 proof projection 一致，
+并只在 evidence conflict 时追加 acceptance blocker。任何呈现差异都不能改变 proof 结果或
+将 `UNKNOWN` 提升为支持结论。
 
 ## 7. 阶段迁移
 

@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Small, deterministic projections used by proof, report and acceptance."""
+"""Canonical proof evidence projections shared by proof, report and acceptance."""
 
 from __future__ import annotations
 
@@ -49,6 +49,10 @@ _UNKNOWN_CATEGORIES = (
         ),
     ),
 )
+
+
+class EvidenceProjectionError(ValueError):
+    """Raised when a proof evidence projection is missing or inconsistent."""
 
 
 def _ids(value: object) -> list[str]:
@@ -175,3 +179,157 @@ def provenance_reference(
 ) -> dict[str, str]:
     """Create the intentionally small provenance reference used in reports."""
     return {'role': role, 'artifact_id': artifact_id, 'sha256': sha256}
+
+
+def project_evidence_provenance(
+    references: Iterable[tuple[str, object, object | None]],
+) -> list[dict[str, str]]:
+    """Project artifact references into the stable provenance presentation."""
+    result: list[dict[str, str]] = []
+    for role, reference, fallback_id in references:
+        if not isinstance(reference, dict):
+            continue
+        identifier = (
+            reference.get('artifact_id')
+            or reference.get('contract_id')
+            or reference.get('path_id')
+            or reference.get('proof_id')
+            or fallback_id
+        )
+        sha256 = (
+            reference.get('sha256')
+            or reference.get('record_sha256')
+            or reference.get('manifest_sha256')
+        )
+        if isinstance(identifier, str) and isinstance(sha256, str):
+            result.append(
+                provenance_reference(
+                    role=role,
+                    artifact_id=identifier,
+                    sha256=sha256,
+                )
+            )
+    return result
+
+
+def project_proof_evidence(
+    *,
+    result: str,
+    obligations: object,
+    blockers: object,
+    gap_ids: object,
+) -> dict[str, object]:
+    """Build the canonical derived evidence fields owned by a proof record."""
+    return {
+        'gap_ids': _ids(gap_ids),
+        'obligation_coverage': obligation_coverage(obligations),
+        'unknown_classification': classify_unknown_blockers(result, blockers),
+        'recovery_recommendations': recovery_recommendations(blockers),
+    }
+
+
+def validate_proof_evidence(
+    proof: dict[str, object],
+) -> dict[str, object]:
+    """Validate and return the proof-owned projection without rewriting it."""
+    result = proof.get('result')
+    obligations = proof.get('obligations')
+    blockers = proof.get('blockers')
+    if not isinstance(result, str):
+        raise EvidenceProjectionError('proof result is missing')
+    if not isinstance(obligations, list) or not isinstance(blockers, list):
+        raise EvidenceProjectionError(
+            'proof obligations or blockers are invalid'
+        )
+    fields = (
+        'gap_ids',
+        'obligation_coverage',
+        'unknown_classification',
+        'recovery_recommendations',
+    )
+    if not any(field in proof for field in fields):
+        return {
+            **project_proof_evidence(
+                result=result,
+                obligations=obligations,
+                blockers=blockers,
+                gap_ids=(),
+            ),
+            'obligations': obligations,
+            'blockers': blockers,
+            'result': result,
+        }
+    if not all(field in proof for field in fields):
+        raise EvidenceProjectionError('proof evidence projection is incomplete')
+    projection = project_proof_evidence(
+        result=result,
+        obligations=obligations,
+        blockers=blockers,
+        gap_ids=proof.get('gap_ids'),
+    )
+    for field, expected in projection.items():
+        if proof.get(field) != expected:
+            raise EvidenceProjectionError(
+                f'proof evidence projection field is inconsistent: {field}'
+            )
+    evidence = proof.get('evidence')
+    evidence_provenance = proof.get('evidence_provenance')
+    if evidence_provenance is not None:
+        if not isinstance(evidence, dict) or not isinstance(
+            evidence_provenance, list
+        ):
+            raise EvidenceProjectionError(
+                'proof evidence provenance is invalid'
+            )
+        expected_provenance = project_evidence_provenance(
+            (
+                (
+                    'semantic',
+                    evidence.get('semantic'),
+                    evidence.get('semantic', {}).get('path')
+                    if isinstance(evidence.get('semantic'), dict)
+                    else None,
+                ),
+                (
+                    'contracts',
+                    evidence.get('contracts'),
+                    evidence.get('contracts', {}).get('contract_id')
+                    if isinstance(evidence.get('contracts'), dict)
+                    else None,
+                ),
+                (
+                    'paths',
+                    evidence.get('paths'),
+                    evidence.get('paths', {}).get('path_id')
+                    if isinstance(evidence.get('paths'), dict)
+                    else None,
+                ),
+            )
+        )
+        if evidence_provenance != expected_provenance:
+            raise EvidenceProjectionError(
+                'proof evidence provenance is inconsistent'
+            )
+    return {
+        **projection,
+        'obligations': obligations,
+        'blockers': blockers,
+        'result': result,
+        'evidence_provenance': evidence_provenance,
+    }
+
+
+def extend_proof_evidence(
+    projection: dict[str, object], *, result: str, blockers: object
+) -> dict[str, object]:
+    """Project acceptance-only blockers while preserving proof-owned fields."""
+    if not isinstance(projection.get('gap_ids'), list) or not isinstance(
+        projection.get('obligation_coverage'), dict
+    ):
+        raise EvidenceProjectionError('proof evidence projection is invalid')
+    return {
+        'gap_ids': list(projection['gap_ids']),
+        'obligation_coverage': dict(projection['obligation_coverage']),
+        'unknown_classification': classify_unknown_blockers(result, blockers),
+        'recovery_recommendations': recovery_recommendations(blockers),
+    }

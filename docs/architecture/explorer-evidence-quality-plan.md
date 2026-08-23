@@ -92,8 +92,13 @@ artifact 并由另一项 capability 校验 applicability、版本和完整 effec
 当前实现把这些字段作为确定性派生投影：`obligation_coverage` 只统计 obligation 状态和
 稳定 ID，`unknown_classification` 只依据 blocker code 分类，`evidence_provenance` 只引用
 artifact ID 与 content SHA256，`recovery_recommendations` 只携带
-`RecoveryObligation` contract，不包含执行顺序或自动重试动作。acceptance 会重新计算并校验
-report 的这些字段，report 不能通过改写摘要改变 proof 结果。
+`RecoveryObligation` contract，不包含执行顺序或自动重试动作。acceptance 会校验 report
+与 proof projection 的这些字段一致，report 不能通过改写摘要改变 proof 结果。
+
+proof record 是上述 projection 的唯一 source of truth：proof builder 生成并校验完整的
+projection，report 直接呈现 proof projection，acceptance 只验证 proof/report 一致性。未解决
+evidence conflict 产生的 acceptance blocker 只能在 proof projection 之上追加 acceptance
+增量，不会重算或覆盖 proof 的 gap ID 和 obligation coverage。
 
 上游已有 `gap_id` 时，boundary/path 保留该根 ID；本阶段新增的 gap 仍按其内容生成稳定 ID。
 proof、report 和 acceptance 传递 stable gap ID 集合，因此 Explorer 可以从呈现层回到原始

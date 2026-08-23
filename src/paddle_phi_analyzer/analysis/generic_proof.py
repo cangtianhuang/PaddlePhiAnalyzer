@@ -10,9 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 from .evidence_coverage import (
-    classify_unknown_blockers,
-    obligation_coverage,
-    recovery_recommendations,
+    project_proof_evidence,
 )
 
 GENERIC_PROOF_FORMAT = 'generic-static-proof-v1'
@@ -311,6 +309,12 @@ def _record(
     for item in blockers:
         if stable_gap_ids and 'gap_ids' not in item:
             item['gap_ids'] = stable_gap_ids
+    evidence_projection = project_proof_evidence(
+        result='supported_static' if eligible else 'unknown',
+        obligations=obligations,
+        blockers=blockers,
+        gap_ids=stable_gap_ids,
+    )
     return {
         'format': GENERIC_PROOF_FORMAT,
         'eligible': eligible,
@@ -321,12 +325,7 @@ def _record(
         ),
         'obligations': obligations,
         'blockers': blockers,
-        'gap_ids': stable_gap_ids,
-        'obligation_coverage': obligation_coverage(obligations),
-        'unknown_classification': classify_unknown_blockers(
-            'supported_static' if eligible else 'unknown', blockers
-        ),
-        'recovery_recommendations': recovery_recommendations(blockers),
+        **evidence_projection,
         'reason': (
             '所有通用证明义务已满足。'
             if eligible

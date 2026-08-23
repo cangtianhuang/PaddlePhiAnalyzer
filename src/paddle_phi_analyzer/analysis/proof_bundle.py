@@ -38,10 +38,9 @@ from .boundary_contracts import (
     _load_bundle as _load_contract_bundle,
 )
 from .evidence_coverage import (
-    classify_unknown_blockers,
     gap_ids_from_records,
-    obligation_coverage,
-    recovery_recommendations,
+    project_evidence_provenance,
+    project_proof_evidence,
 )
 from .symbolic_paths import (
     SymbolicPathBundle,
@@ -284,6 +283,23 @@ def build_proof_record(
         )
 
     eligible = not blockers
+    evidence_projection = project_proof_evidence(
+        result='supported_static' if eligible else 'unknown',
+        obligations=obligations,
+        blockers=blockers,
+        gap_ids=gap_ids,
+    )
+    evidence_provenance = project_evidence_provenance(
+        (
+            ('semantic', semantic_ref, semantic_ref.get('path')),
+            (
+                'contracts',
+                contract_reference,
+                contract_reference.get('contract_id'),
+            ),
+            ('paths', path_reference, path_reference.get('path_id')),
+        )
+    )
     return {
         'format': PROOF_FORMAT,
         'eligible': eligible,
@@ -294,12 +310,8 @@ def build_proof_record(
         ),
         'obligations': obligations,
         'blockers': blockers,
-        'gap_ids': gap_ids,
-        'obligation_coverage': obligation_coverage(obligations),
-        'unknown_classification': classify_unknown_blockers(
-            'supported_static' if eligible else 'unknown', blockers
-        ),
-        'recovery_recommendations': recovery_recommendations(blockers),
+        **evidence_projection,
+        'evidence_provenance': evidence_provenance,
         'evidence': {
             'semantic': semantic_ref,
             'contracts': contract_reference,

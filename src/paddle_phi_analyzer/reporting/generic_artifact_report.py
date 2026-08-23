@@ -29,11 +29,9 @@ from ..analysis.boundary_contracts import (
     _load_bundle as _load_contract_bundle,
 )
 from ..analysis.evidence_coverage import (
-    classify_unknown_blockers,
-    gap_ids_from_records,
-    obligation_coverage,
-    provenance_reference,
-    recovery_recommendations,
+    EvidenceProjectionError,
+    project_evidence_provenance,
+    validate_proof_evidence,
 )
 from ..analysis.proof_bundle import (
     GenericProofBundle,
@@ -166,61 +164,43 @@ def build_report_record(
     path_reference: dict[str, object],
     proof_reference: dict[str, object],
 ) -> dict[str, object]:
-    semantic = proof_record.get('evidence', {}).get('semantic')
+    try:
+        projection = validate_proof_evidence(proof_record)
+    except EvidenceProjectionError as error:
+        raise GenericReportError(str(error)) from error
+    evidence = proof_record.get('evidence')
+    semantic = evidence.get('semantic') if isinstance(evidence, dict) else None
     if not isinstance(semantic, dict):
         raise GenericReportError('通用证明缺少语义证据引用')
-    obligations = proof_record.get('obligations', [])
-    blockers = proof_record.get('blockers', [])
-    coverage = obligation_coverage(obligations)
-    unknown_classification = classify_unknown_blockers(
-        str(proof_record.get('result', 'unknown')), blockers
-    )
-    gap_ids = gap_ids_from_records(
-        contract_record,
-        path_record,
-        proof_record,
-    )
-    provenance: list[dict[str, str]] = []
-    for role, reference, fallback_id in (
-        ('semantic', semantic, semantic.get('path')),
-        (
-            'contracts',
-            proof_record.get('evidence', {}).get('contracts'),
-            contract_reference.get('contract_id'),
-        ),
-        (
-            'paths',
-            proof_record.get('evidence', {}).get('paths'),
-            path_reference.get('path_id'),
-        ),
-        (
-            'proof',
-            proof_reference,
-            proof_reference.get('proof_id'),
-        ),
-    ):
-        if not isinstance(reference, dict):
-            continue
-        identifier = (
-            reference.get('artifact_id')
-            or reference.get('contract_id')
-            or reference.get('path_id')
-            or reference.get('proof_id')
-            or fallback_id
-        )
-        sha256 = (
-            reference.get('sha256')
-            or reference.get('record_sha256')
-            or reference.get('manifest_sha256')
-        )
-        if isinstance(identifier, str) and isinstance(sha256, str):
-            provenance.append(
-                provenance_reference(
-                    role=role,
-                    artifact_id=identifier,
-                    sha256=sha256,
-                )
+    obligations = projection['obligations']
+    blockers = projection['blockers']
+    proof_provenance = proof_record.get('evidence_provenance')
+    if not isinstance(proof_provenance, list):
+        proof_provenance = project_evidence_provenance(
+            (
+                ('semantic', semantic, semantic.get('path')),
+                (
+                    'contracts',
+                    evidence.get('contracts')
+                    if isinstance(evidence, dict)
+                    else None,
+                    contract_reference.get('contract_id'),
+                ),
+                (
+                    'paths',
+                    evidence.get('paths')
+                    if isinstance(evidence, dict)
+                    else None,
+                    path_reference.get('path_id'),
+                ),
             )
+        )
+    provenance = [
+        *proof_provenance,
+        *project_evidence_provenance(
+            (('proof', proof_reference, proof_reference.get('proof_id')),)
+        ),
+    ]
     report = {
         'schema_version': REPORT_SCHEMA_VERSION,
         'format': REPORT_FORMAT,
@@ -245,7 +225,7 @@ def build_report_record(
                 'explored_branch_count', 0
             ),
             'obligation_count': len(proof_record.get('obligations', [])),
-            'blocker_count': len(proof_record.get('blockers', [])),
+            'blocker_count': len(blockers),
         },
         'paths': [
             {
@@ -260,13 +240,11 @@ def build_report_record(
         ],
         'obligations': obligations,
         'blockers': blockers,
-        'gap_ids': gap_ids,
-        'obligation_coverage': coverage,
+        'gap_ids': projection['gap_ids'],
+        'obligation_coverage': projection['obligation_coverage'],
         'evidence_provenance': provenance,
-        'unknown_classification': unknown_classification,
-        'recovery_recommendations': proof_record.get(
-            'recovery_recommendations', recovery_recommendations(blockers)
-        ),
+        'unknown_classification': projection['unknown_classification'],
+        'recovery_recommendations': projection['recovery_recommendations'],
     }
     return report
 
