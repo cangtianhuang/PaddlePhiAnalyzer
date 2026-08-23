@@ -49,7 +49,7 @@ plugins/paddle-phi-analyzer/scripts/phi-tool capability-invoke \
   --input execution.json --project-root .
 ```
 
-当前 registry 已注册 `frontend.inventory`、`frontend.kernel-discover`、
+当前 registry 已注册 `scope.expand`、`frontend.inventory`、`frontend.kernel-discover`、
 `frontend.ast-build`、`frontend.semantic`、`modeling.semantic-lower`、
 `modeling.dependency-graph`、`analysis.boundary-contracts`、`analysis.symbolic-paths`、
 `analysis.generic-proof`、`report.generic-analysis`、`analysis.acceptance`。依赖图能力从候选、函数模型和 Explorer 的选择 artifact 构造
@@ -94,14 +94,17 @@ session 固定 Paddle commit、target、profile 和环境。不得修改 Paddle 
 scope 扩展必须显式记录理由、来源和预算。完整性、scope 或安全策略错误会冻结 session；
 解析不足和工具失败可以产生 `blocked`/`recoverable`，由 Explorer 选择替代能力。
 
-源码 scope 扩展必须引用已有 artifact 或 event，例如：
+源码 scope 扩展也是一个 capability execution，必须引用已有 artifact 或 event，例如：
 
 ```bash
-plugins/paddle-phi-analyzer/scripts/phi-tool scope-expand \
-  --session-id <session-id> --path .workspace/paddle/paddle/foo.h \
-  --source-event <event-id> --reason "resolve shared template" \
-  --project-root .
+plugins/paddle-phi-analyzer/scripts/phi-tool capability-invoke \
+  --session-id <session-id> --capability-id scope.expand \
+  --input scope-expansion.json --project-root .
 ```
+
+其中 `scope-expansion.json` 的 `parameters` 至少包含 `path`、`reason` 和
+`source_event` 或显式 `inputs.source_artifact`；runtime 在同一 graph transaction 中校验并
+追加 scope、event 和 session revision。
 
 ## 目录
 

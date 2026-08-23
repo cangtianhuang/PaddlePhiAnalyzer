@@ -2,6 +2,7 @@
 
 from .capabilities import CapabilityDescriptor, CapabilityRegistry
 from .capability_api import CapabilityContext, CapabilityInputError
+from .contracts import ScopeExpansion
 from .execution import (
     ArtifactBinding,
     CapabilityExecution,
@@ -11,6 +12,7 @@ from .execution import (
     ExecutionRequest,
     ExplorerRuntime,
 )
+from .session import SessionConflictError
 
 __all__ = [
     'CapabilityContext',
@@ -24,4 +26,6 @@ __all__ = [
     'ExecutionReceipt',
     'ExecutionRequest',
     'ExplorerRuntime',
+    'ScopeExpansion',
+    'SessionConflictError',
 ]

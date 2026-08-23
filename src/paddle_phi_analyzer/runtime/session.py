@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-import json
+import fcntl
 import uuid
+from collections.abc import Callable
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -26,6 +28,7 @@ from .contracts import (
     ContractError,
     Event,
     Gap,
+    ScopeExpansion,
     SessionIdentity,
     SessionPolicy,
     SessionRecord,
@@ -38,6 +41,10 @@ from .contracts import (
 
 class SessionError(ContractError):
     """Raised when a session cannot be created or safely updated."""
+
+
+class SessionConflictError(SessionError):
+    """Raised when an execution was prepared from a stale session tip."""
 
 
 _STATUSES = {
@@ -146,6 +153,12 @@ def _record_from_dict(payload: dict[str, Any]) -> SessionRecord:
             claim_ids=_strings(payload.get('claim_ids', []), 'claim_ids'),
             gap_ids=_strings(payload.get('gap_ids', []), 'gap_ids'),
             event_ids=_strings(payload.get('event_ids', []), 'event_ids'),
+            revision=_revision(payload.get('revision', 0)),
+            tip_event_id=(
+                validate_id(payload['tip_event_id'], 'tip_event_id')
+                if payload.get('tip_event_id') is not None
+                else None
+            ),
             created_at=required_string(payload['created_at'], 'created_at'),
             updated_at=required_string(payload['updated_at'], 'updated_at'),
         )
@@ -153,6 +166,12 @@ def _record_from_dict(payload: dict[str, Any]) -> SessionRecord:
         if isinstance(error, (ContractError, SessionError)):
             raise
         raise SessionError('invalid session contract') from error
+
+
+def _revision(value: object) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise SessionError('session revision must be a non-negative integer')
+    return value
 
 
 def _event_identity(event: Event) -> dict[str, object]:
@@ -208,16 +227,8 @@ def _event(
     return Event(**{**candidate.__dict__, 'event_id': _event_id(candidate)})
 
 
-def _append_line(path: Path, payload: dict[str, object]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open('a', encoding='utf-8') as stream:
-        stream.write(json.dumps(payload, ensure_ascii=False, sort_keys=True))
-        stream.write('\n')
-        stream.flush()
-
-
 class SessionStore:
-    """Session identity plus append-only evidence graph persistence."""
+    """Session identity plus atomically committed evidence graph persistence."""
 
     def __init__(self, project_root: Path) -> None:
         self.project_root = project_root.resolve()
@@ -228,16 +239,90 @@ class SessionStore:
         return self.sessions_root / validate_id(session_id, 'session_id')
 
     def _record_path(self, session_id: str) -> Path:
-        return self._directory(session_id) / 'session.json'
+        return self._directory(session_id) / 'graph.json'
 
-    def _events_path(self, session_id: str) -> Path:
-        return self._directory(session_id) / 'events.jsonl'
+    def _lock_path(self, session_id: str) -> Path:
+        return self._directory(session_id) / '.lock'
 
-    def _claim_path(self, session_id: str, claim_id: str) -> Path:
-        return self._directory(session_id) / 'claims' / f'{claim_id}.json'
+    @contextmanager
+    def _locked(self, session_id: str):
+        directory = self._directory(session_id)
+        if not directory.is_dir():
+            raise SessionError(f'session does not exist: {session_id}')
+        with self._lock_path(session_id).open('a+', encoding='utf-8') as lock:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
 
-    def _gap_path(self, session_id: str, gap_id: str) -> Path:
-        return self._directory(session_id) / 'gaps' / f'{gap_id}.json'
+    def _graph_payload(
+        self,
+        record: SessionRecord,
+        events: tuple[Event, ...],
+        claims: dict[str, Claim],
+        gaps: dict[str, Gap],
+    ) -> dict[str, object]:
+        return {
+            'schema_version': CONTRACT_VERSION,
+            'session': record.to_dict(),
+            'events': [item.to_dict() for item in events],
+            'claims': [claims[key].to_dict() for key in sorted(claims)],
+            'gaps': [gaps[key].to_dict() for key in sorted(gaps)],
+        }
+
+    def _read_graph(
+        self, session_id: str
+    ) -> tuple[
+        SessionRecord, tuple[Event, ...], dict[str, Claim], dict[str, Gap]
+    ]:
+        payload = read_json_object(
+            self._record_path(session_id), 'session graph'
+        )
+        if payload.get('schema_version') != CONTRACT_VERSION:
+            raise SessionError('unsupported session graph schema version')
+        session_payload = payload.get('session')
+        event_payload = payload.get('events')
+        claim_payload = payload.get('claims')
+        gap_payload = payload.get('gaps')
+        if (
+            not isinstance(session_payload, dict)
+            or not isinstance(event_payload, list)
+            or not isinstance(claim_payload, list)
+            or not isinstance(gap_payload, list)
+        ):
+            raise SessionError('session graph fields are invalid')
+        record = _record_from_dict(session_payload)
+        if record.session_id != session_id:
+            raise SessionError('session path and id differ')
+        events = tuple(Event.from_dict(item) for item in event_payload)
+        claims = {}
+        for item in claim_payload:
+            claim = Claim.from_dict(item)
+            if claim.claim_id in claims:
+                raise SessionError('session graph contains duplicate claim')
+            claims[claim.claim_id] = claim
+        gaps = {}
+        for item in gap_payload:
+            gap = Gap.from_dict(item)
+            if gap.gap_id in gaps:
+                raise SessionError('session graph contains duplicate gap')
+            gaps[gap.gap_id] = gap
+        return record, events, claims, gaps
+
+    def _write_graph(
+        self,
+        session_id: str,
+        record: SessionRecord,
+        events: tuple[Event, ...],
+        claims: dict[str, Claim],
+        gaps: dict[str, Gap],
+    ) -> SessionRecord:
+        write_json(
+            self._record_path(session_id),
+            self._graph_payload(record, events, claims, gaps),
+        )
+        return record
 
     def create(
         self,
@@ -290,7 +375,6 @@ class SessionStore:
         )
         directory = self._directory(session_id)
         directory.mkdir(parents=True, exist_ok=False)
-        write_json(self._record_path(session_id), record.to_dict())
         event = _event(
             session_id=session_id,
             actor_id='system',
@@ -298,48 +382,89 @@ class SessionStore:
             status='ok',
             decision={'target': identity.target_id},
         )
-        _append_line(self._events_path(session_id), event.to_dict())
         updated = SessionRecord(
             **{
                 **record.__dict__,
                 'event_ids': (event.event_id,),
+                'revision': 1,
+                'tip_event_id': event.event_id,
                 'updated_at': event.timestamp,
             }
         )
-        write_json(self._record_path(session_id), updated.to_dict())
+        self._write_graph(session_id, updated, (event,), {}, {})
         return updated
 
     def load(self, session_id: str) -> SessionRecord:
-        path = self._record_path(session_id)
-        payload = read_json_object(path, 'session')
-        if payload.get('schema_version') != CONTRACT_VERSION:
-            raise SessionError('unsupported session schema version')
-        record = _record_from_dict(payload)
-        if record.session_id != session_id:
-            raise SessionError('session path and id differ')
-        return record
-
-    def _save(self, record: SessionRecord) -> SessionRecord:
-        write_json(self._record_path(record.session_id), record.to_dict())
-        return record
+        return self._read_graph(session_id)[0]
 
     def _require_open(self, record: SessionRecord) -> None:
         if record.status in {'FROZEN', 'FINALIZED', 'REVIEWED'}:
             raise SessionError(f'session is not mutable: {record.status}')
 
-    def _write_node(
-        self, path: Path, payload: dict[str, object], node_id: str
+    def _check_expected(
+        self,
+        record: SessionRecord,
+        *,
+        expected_revision: int | None,
+        expected_tip: str | None,
     ) -> None:
-        if path.exists():
-            existing = read_json_object(path, 'graph node')
-            if existing != payload:
-                raise ArtifactIntegrityError(
-                    f'graph node identity conflict: {node_id}'
-                )
-            return
-        write_json(path, payload)
+        if (
+            expected_revision is not None
+            and expected_revision != record.revision
+        ):
+            raise SessionConflictError(
+                f'session revision conflict: expected {expected_revision}, '
+                f'current {record.revision}'
+            )
+        if expected_tip is not None and expected_tip != record.tip_event_id:
+            raise SessionConflictError(
+                f'session tip conflict: expected {expected_tip}, '
+                f'current {record.tip_event_id}'
+            )
 
-    def _append_result_unchecked(
+    def _apply_scope_expansion(
+        self,
+        record: SessionRecord,
+        mutation: ScopeExpansion,
+        *,
+        input_artifacts: tuple[str, ...],
+    ) -> SessionRecord:
+        self._require_open(record)
+        if not record.policy.allow_scope_expansion:
+            raise SessionError('scope expansion is disabled by policy')
+        if mutation.source_artifact is not None:
+            if mutation.source_artifact not in input_artifacts:
+                raise SessionError(
+                    'scope expansion source artifact must be an input binding'
+                )
+            self.artifacts.load(mutation.source_artifact)
+        if (
+            mutation.source_event is not None
+            and mutation.source_event not in record.event_ids
+        ):
+            raise SessionError(
+                'scope expansion source event is not in this session'
+            )
+        candidate, relative = self._scope_path(Path(mutation.path))
+        if not any(
+            candidate == root or candidate.is_relative_to(root)
+            for root in (
+                self._scope_root(item) for item in record.policy.scope_roots
+            )
+        ):
+            raise SessionError('scope path is outside policy scope roots')
+        if relative in record.scope_paths:
+            return record
+        if len(record.scope_paths) + 1 > record.policy.max_scope_files:
+            raise SessionError('scope file budget exceeded')
+        return SessionRecord(
+            **{
+                **record.__dict__,
+                'scope_paths': (*record.scope_paths, relative),
+            }
+        )
+
+    def _append_result_locked(
         self,
         session_id: str,
         result: CapabilityResult,
@@ -348,9 +473,18 @@ class SessionStore:
         actor_id: str = 'explorer',
         decision: dict[str, object] | None = None,
         parent_events: tuple[str, ...] | None = None,
+        expected_revision: int | None = None,
+        expected_tip: str | None = None,
+        materialize: Callable[[], None] | None = None,
+        verify_output: Callable[[ArtifactRef], None] | None = None,
     ) -> SessionRecord:
-        """Append one capability result after validating every lineage edge."""
-        record = self.load(session_id)
+        """Append one result as one locked, atomically replaced graph state."""
+        record, events, claims, gaps = self._read_graph(session_id)
+        self._check_expected(
+            record,
+            expected_revision=expected_revision,
+            expected_tip=expected_tip,
+        )
         self._require_open(record)
         if result.status not in _STATUSES:
             raise SessionError(
@@ -361,9 +495,23 @@ class SessionStore:
             raise SessionError('input_artifacts must not contain duplicates')
         for artifact_id in inputs:
             self.artifacts.load(artifact_id)
+        if not isinstance(result.mutations, tuple) or not all(
+            isinstance(item, ScopeExpansion) for item in result.mutations
+        ):
+            raise SessionError('capability mutations are invalid')
+        mutation_record = record
+        for mutation in result.mutations:
+            mutation_record = self._apply_scope_expansion(
+                mutation_record,
+                mutation,
+                input_artifacts=inputs,
+            )
         outputs: list[ArtifactRef] = []
+        verify = (
+            self.artifacts.verify if verify_output is None else verify_output
+        )
         for ref in result.artifacts:
-            self.artifacts.verify(ref)
+            verify(ref)
             outputs.append(ref)
             for input_id in ref.inputs:
                 self.artifacts.load(input_id)
@@ -372,7 +520,7 @@ class SessionStore:
             raise SessionError('capability result contains duplicate artifacts')
         existing_artifacts = {
             artifact_id
-            for event in self._events(session_id)
+            for event in events
             for artifact_id in event.output_artifacts
         }
         if (
@@ -393,17 +541,19 @@ class SessionStore:
         for gap_id in gap_ids:
             validate_id(gap_id, 'gap_id')
         for item in result.claims:
-            self._write_node(
-                self._claim_path(session_id, item.claim_id),
-                item.to_dict(),
-                item.claim_id,
-            )
+            existing = claims.get(item.claim_id)
+            if existing is not None and existing != item:
+                raise ArtifactIntegrityError(
+                    f'graph node identity conflict: {item.claim_id}'
+                )
+            claims[item.claim_id] = item
         for item in result.gaps:
-            self._write_node(
-                self._gap_path(session_id, item.gap_id),
-                item.to_dict(),
-                item.gap_id,
-            )
+            existing = gaps.get(item.gap_id)
+            if existing is not None and existing != item:
+                raise ArtifactIntegrityError(
+                    f'graph node identity conflict: {item.gap_id}'
+                )
+            gaps[item.gap_id] = item
         parents = (
             tuple(parent_events)
             if parent_events is not None
@@ -411,6 +561,11 @@ class SessionStore:
         )
         if any(parent not in record.event_ids for parent in parents):
             raise SessionError('event parent is not in this session')
+        event_decision = {} if decision is None else dict(decision)
+        if result.mutations:
+            event_decision['mutations'] = [
+                item.to_dict() for item in result.mutations
+            ]
         event = _event(
             session_id=session_id,
             actor_id=actor_id,
@@ -421,27 +576,36 @@ class SessionStore:
             claims=claim_ids,
             gaps=gap_ids,
             parent_events=parents,
-            decision=decision,
+            decision=event_decision,
         )
-        _append_line(self._events_path(session_id), event.to_dict())
         heads = [item for item in record.artifact_heads if item not in inputs]
         heads.extend(item for item in output_ids if item not in heads)
         updated = SessionRecord(
             **{
-                **record.__dict__,
+                **mutation_record.__dict__,
                 'status': 'FROZEN'
                 if result.status == 'integrity_error'
-                else record.status,
+                else mutation_record.status,
                 'artifact_heads': tuple(heads),
                 'claim_ids': tuple(
                     dict.fromkeys((*record.claim_ids, *claim_ids))
                 ),
                 'gap_ids': tuple(dict.fromkeys((*record.gap_ids, *gap_ids))),
                 'event_ids': (*record.event_ids, event.event_id),
+                'revision': record.revision + 1,
+                'tip_event_id': event.event_id,
                 'updated_at': event.timestamp,
             }
         )
-        return self._save(updated)
+        if materialize is not None:
+            materialize()
+        return self._write_graph(
+            session_id,
+            updated,
+            (*events, event),
+            claims,
+            gaps,
+        )
 
     def append_result(
         self,
@@ -452,76 +616,107 @@ class SessionStore:
         actor_id: str = 'explorer',
         decision: dict[str, object] | None = None,
         parent_events: tuple[str, ...] | None = None,
+        expected_revision: int | None = None,
+        expected_tip: str | None = None,
+        materialize: Callable[[], None] | None = None,
+        verify_output: Callable[[ArtifactRef], None] | None = None,
     ) -> SessionRecord:
-        """Append a result and freeze the session on an integrity failure."""
-        record = self.load(session_id)
-        try:
-            return self._append_result_unchecked(
-                session_id,
-                result,
-                input_artifacts=input_artifacts,
-                actor_id=actor_id,
-                decision=decision,
-                parent_events=parent_events,
-            )
-        except ArtifactIntegrityError:
-            if record.status != 'FROZEN':
-                self._save(
-                    SessionRecord(
+        """Append a result under the session lock and freeze on integrity errors."""
+        with self._locked(session_id):
+            record = self.load(session_id)
+            try:
+                return self._append_result_locked(
+                    session_id,
+                    result,
+                    input_artifacts=input_artifacts,
+                    actor_id=actor_id,
+                    decision=decision,
+                    parent_events=parent_events,
+                    expected_revision=expected_revision,
+                    expected_tip=expected_tip,
+                    materialize=materialize,
+                    verify_output=verify_output,
+                )
+            except ArtifactIntegrityError:
+                if record.status != 'FROZEN':
+                    frozen = SessionRecord(
                         **{
                             **record.__dict__,
                             'status': 'FROZEN',
+                            'revision': record.revision + 1,
                             'updated_at': _now(),
                         }
                     )
-                )
-            raise
+                    self._write_graph(
+                        session_id,
+                        frozen,
+                        self._read_graph(session_id)[1],
+                        self._read_graph(session_id)[2],
+                        self._read_graph(session_id)[3],
+                    )
+                raise
 
     def finalize(
         self, session_id: str, acceptance_artifact: str
     ) -> SessionRecord:
         """Finalize from an explicit acceptance artifact, including UNKNOWN."""
-        record = self.load(session_id)
-        self._require_open(record)
-        audit = self.audit(session_id)
-        if audit['status'] != 'ok':
-            raise SessionError('session audit must pass before finalization')
-        ref = self.artifacts.ref(acceptance_artifact)
-        if ref.kind != 'acceptance':
-            raise SessionError('finalization requires an acceptance artifact')
-        payload = self.artifacts.load(acceptance_artifact)['payload']
-        if not isinstance(payload, dict) or payload.get('result') not in {
-            'SUPPORTED_STATIC',
-            'UNKNOWN',
-        }:
-            raise SessionError('acceptance artifact result is invalid')
-        events = self._events(session_id)
-        if not any(
-            acceptance_artifact in event.output_artifacts for event in events
-        ):
-            raise SessionError('acceptance artifact is not in this session')
-        status = (
-            'ok' if payload['result'] == 'SUPPORTED_STATIC' else 'incomplete'
-        )
-        event = _event(
-            session_id=session_id,
-            actor_id='explorer',
-            capability_id='session.finalize',
-            status=status,
-            input_artifacts=(acceptance_artifact,),
-            parent_events=record.event_ids[-1:],
-            decision={'result': payload['result']},
-        )
-        _append_line(self._events_path(session_id), event.to_dict())
-        updated = SessionRecord(
-            **{
-                **record.__dict__,
-                'status': 'FINALIZED',
-                'event_ids': (*record.event_ids, event.event_id),
-                'updated_at': event.timestamp,
-            }
-        )
-        return self._save(updated)
+        with self._locked(session_id):
+            record, events, claims, gaps = self._read_graph(session_id)
+            self._require_open(record)
+            audit = self._audit_unlocked(
+                session_id, record, events, claims, gaps, freeze=False
+            )
+            if audit['status'] != 'ok':
+                raise SessionError(
+                    'session audit must pass before finalization'
+                )
+            ref = self.artifacts.ref(acceptance_artifact)
+            if ref.kind != 'acceptance':
+                raise SessionError(
+                    'finalization requires an acceptance artifact'
+                )
+            payload = self.artifacts.load(acceptance_artifact)['payload']
+            if not isinstance(payload, dict) or payload.get('result') not in {
+                'SUPPORTED_STATIC',
+                'UNKNOWN',
+            }:
+                raise SessionError('acceptance artifact result is invalid')
+            if not any(
+                acceptance_artifact in event.output_artifacts
+                for event in events
+            ):
+                raise SessionError('acceptance artifact is not in this session')
+            status = (
+                'ok'
+                if payload['result'] == 'SUPPORTED_STATIC'
+                else 'incomplete'
+            )
+            event = _event(
+                session_id=session_id,
+                actor_id='explorer',
+                capability_id='session.finalize',
+                status=status,
+                input_artifacts=(acceptance_artifact,),
+                parent_events=record.event_ids[-1:],
+                decision={'result': payload['result']},
+            )
+            updated = SessionRecord(
+                **{
+                    **record.__dict__,
+                    'status': 'FINALIZED',
+                    'event_ids': (*record.event_ids, event.event_id),
+                    'revision': record.revision + 1,
+                    'tip_event_id': event.event_id,
+                    'updated_at': event.timestamp,
+                }
+            )
+            return self._write_graph(
+                session_id,
+                updated,
+                (*events, event),
+                claims,
+                gaps,
+            )
 
     def _scope_root(self, value: str) -> Path:
         root = self.project_root / value
@@ -538,96 +733,20 @@ class SessionStore:
             raise SessionError('scope path must be a regular file')
         return candidate, candidate.relative_to(self.project_root).as_posix()
 
-    def expand_scope(
+    def _events(self, session_id: str) -> tuple[Event, ...]:
+        return self._read_graph(session_id)[1]
+
+    def _audit_unlocked(
         self,
         session_id: str,
-        path: Path,
+        record: SessionRecord,
+        events: tuple[Event, ...],
+        claims: dict[str, Claim],
+        gaps: dict[str, Gap],
         *,
-        reason: str,
-        source_artifact: str | None = None,
-        source_event: str | None = None,
-        budget: int = 1,
-        actor_id: str = 'explorer',
-    ) -> SessionRecord:
-        """Add one verified source file and record why it became necessary."""
-        record = self.load(session_id)
-        self._require_open(record)
-        if not record.policy.allow_scope_expansion:
-            raise SessionError('scope expansion is disabled by policy')
-        if not isinstance(reason, str) or not reason.strip():
-            raise SessionError('scope expansion reason is required')
-        if not isinstance(budget, int) or budget <= 0:
-            raise SessionError('scope expansion budget must be positive')
-        if source_artifact is None and source_event is None:
-            raise SessionError(
-                'scope expansion needs an artifact or event source'
-            )
-        if source_artifact is not None:
-            self.artifacts.load(source_artifact)
-        if source_event is not None and source_event not in record.event_ids:
-            raise SessionError(
-                'scope expansion source event is not in this session'
-            )
-        candidate, relative = self._scope_path(path)
-        if not any(
-            candidate == root or candidate.is_relative_to(root)
-            for root in (
-                self._scope_root(item) for item in record.policy.scope_roots
-            )
-        ):
-            raise SessionError('scope path is outside policy scope roots')
-        if relative in record.scope_paths:
-            return record
-        if len(record.scope_paths) + 1 > record.policy.max_scope_files:
-            raise SessionError('scope file budget exceeded')
-        if budget < 1:
-            raise SessionError('scope expansion budget is too small')
-        input_artifacts = () if source_artifact is None else (source_artifact,)
-        event = _event(
-            session_id=session_id,
-            actor_id=actor_id,
-            capability_id='scope.expand',
-            status='ok',
-            input_artifacts=input_artifacts,
-            parent_events=record.event_ids[-1:],
-            decision={
-                'path': relative,
-                'reason': reason.strip(),
-                'source_event': source_event,
-                'budget': budget,
-            },
-        )
-        _append_line(self._events_path(session_id), event.to_dict())
-        updated = SessionRecord(
-            **{
-                **record.__dict__,
-                'scope_paths': (*record.scope_paths, relative),
-                'event_ids': (*record.event_ids, event.event_id),
-                'updated_at': event.timestamp,
-            }
-        )
-        return self._save(updated)
-
-    def _events(self, session_id: str) -> tuple[Event, ...]:
-        path = self._events_path(session_id)
-        if not path.is_file():
-            raise SessionError('session event log is missing')
-        events: list[Event] = []
-        for line_number, line in enumerate(
-            path.read_text(encoding='utf-8').splitlines(), 1
-        ):
-            try:
-                event = Event.from_dict(json.loads(line))
-            except (json.JSONDecodeError, ContractError) as error:
-                raise SessionError(
-                    f'invalid event at line {line_number}'
-                ) from error
-            events.append(event)
-        return tuple(events)
-
-    def audit(self, session_id: str) -> dict[str, object]:
-        """Verify all graph references and freeze the session on integrity errors."""
-        record = self.load(session_id)
+        freeze: bool,
+    ) -> dict[str, object]:
+        """Verify graph state; caller holds the session lock when freezing."""
         errors: list[dict[str, str]] = []
         for field, relative, expected in (
             (
@@ -663,11 +782,6 @@ class SessionStore:
                         'message': str(error),
                     }
                 )
-        try:
-            events = self._events(session_id)
-        except SessionError as error:
-            events = ()
-            errors.append({'code': 'event-log-invalid', 'message': str(error)})
         event_ids: list[str] = []
         known_artifacts: set[str] = set()
         known_claims: set[str] = set()
@@ -706,8 +820,8 @@ class SessionStore:
                     )
             known_claims.update(event.claims)
             known_gaps.update(event.gaps)
-        all_claim_ids = set(record.claim_ids) | known_claims
-        all_gap_ids = set(record.gap_ids) | known_gaps
+        all_claim_ids = set(record.claim_ids) | known_claims | set(claims)
+        all_gap_ids = set(record.gap_ids) | known_gaps | set(gaps)
         for claim_id in sorted(all_claim_ids):
             try:
                 validate_id(claim_id, 'claim_id')
@@ -717,11 +831,7 @@ class SessionStore:
                 )
                 continue
             try:
-                claim = Claim.from_dict(
-                    read_json_object(
-                        self._claim_path(session_id, claim_id), 'claim'
-                    )
-                )
+                claim = claims[claim_id]
                 if claim.claim_id != claim_id:
                     errors.append(
                         {
@@ -737,7 +847,7 @@ class SessionStore:
                     errors.append(
                         {'code': 'claim-evidence-missing', 'message': claim_id}
                     )
-            except (OSError, ContractError, ValueError) as error:
+            except (KeyError, OSError, ContractError, ValueError) as error:
                 errors.append(
                     {'code': 'claim-invalid', 'message': f'{claim_id}: {error}'}
                 )
@@ -748,14 +858,12 @@ class SessionStore:
                 errors.append({'code': 'gap-id-invalid', 'message': str(error)})
                 continue
             try:
-                gap = Gap.from_dict(
-                    read_json_object(self._gap_path(session_id, gap_id), 'gap')
-                )
+                gap = gaps[gap_id]
                 if gap.gap_id != gap_id:
                     errors.append(
                         {'code': 'gap-id-mismatch', 'message': gap_id}
                     )
-            except (OSError, ContractError, ValueError) as error:
+            except (KeyError, OSError, ContractError, ValueError) as error:
                 errors.append(
                     {'code': 'gap-invalid', 'message': f'{gap_id}: {error}'}
                 )
@@ -763,21 +871,21 @@ class SessionStore:
             errors.append(
                 {
                     'code': 'event-index-mismatch',
-                    'message': 'session event_ids differ from log',
+                    'message': 'session event_ids differ from graph',
                 }
             )
         if not set(record.claim_ids).issubset(known_claims):
             errors.append(
                 {
                     'code': 'claim-index-mismatch',
-                    'message': 'session claim_ids differ from log',
+                    'message': 'session claim_ids differ from graph',
                 }
             )
         if not set(record.gap_ids).issubset(known_gaps):
             errors.append(
                 {
                     'code': 'gap-index-mismatch',
-                    'message': 'session gap_ids differ from log',
+                    'message': 'session gap_ids differ from graph',
                 }
             )
         if not set(record.artifact_heads).issubset(known_artifacts):
@@ -787,22 +895,44 @@ class SessionStore:
                     'message': 'session artifact head is absent',
                 }
             )
-        if errors and record.status != 'FROZEN':
-            record = self._save(
-                SessionRecord(
-                    **{
-                        **record.__dict__,
-                        'status': 'FROZEN',
-                        'updated_at': _now(),
-                    }
-                )
+        if record.tip_event_id != (event_ids[-1] if event_ids else None):
+            errors.append(
+                {
+                    'code': 'tip-index-mismatch',
+                    'message': 'session tip differs from graph',
+                }
             )
+        if record.revision < len(events):
+            errors.append(
+                {
+                    'code': 'revision-index-mismatch',
+                    'message': 'session revision is behind graph events',
+                }
+            )
+        if errors and freeze and record.status != 'FROZEN':
+            frozen = SessionRecord(
+                **{
+                    **record.__dict__,
+                    'status': 'FROZEN',
+                    'revision': record.revision + 1,
+                    'updated_at': _now(),
+                }
+            )
+            self._write_graph(session_id, frozen, events, claims, gaps)
         return {
             'session_id': session_id,
             'status': 'integrity_error' if errors else 'ok',
             'errors': errors,
             'event_count': len(events),
         }
+
+    def audit(self, session_id: str) -> dict[str, object]:
+        """Verify graph references and freeze the session on integrity errors."""
+        with self._locked(session_id):
+            record, events, claims, gaps = self._read_graph(session_id)
+            return self._audit_unlocked(
+                session_id, record, events, claims, gaps, freeze=True
+            )
 
     def snapshot(self, session_id: str) -> dict[str, object]:
         audit = self.audit(session_id)
@@ -822,6 +952,6 @@ class SessionStore:
             return ()
         result = []
         for path in sorted(self.sessions_root.iterdir()):
-            if path.is_dir() and (path / 'session.json').is_file():
+            if path.is_dir() and (path / 'graph.json').is_file():
                 result.append(self.load(path.name))
         return tuple(result)

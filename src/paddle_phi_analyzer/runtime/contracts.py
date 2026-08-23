@@ -333,12 +333,50 @@ class Event:
 
 
 @dataclass(frozen=True)
+class ScopeExpansion:
+    path: str
+    reason: str
+    source_artifact: str | None = None
+    source_event: str | None = None
+    budget: int = 1
+
+    def __post_init__(self) -> None:
+        required_string(self.path, 'scope expansion path')
+        required_string(self.reason, 'scope expansion reason')
+        if self.source_artifact is None and self.source_event is None:
+            raise ContractError(
+                'scope expansion needs an artifact or event source'
+            )
+        if self.source_artifact is not None:
+            validate_id(self.source_artifact, 'scope expansion source_artifact')
+        if self.source_event is not None:
+            validate_id(self.source_event, 'scope expansion source_event')
+        if (
+            isinstance(self.budget, bool)
+            or not isinstance(self.budget, int)
+            or self.budget <= 0
+        ):
+            raise ContractError('scope expansion budget must be positive')
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            'kind': 'scope.expand',
+            'path': self.path,
+            'reason': self.reason,
+            'source_artifact': self.source_artifact,
+            'source_event': self.source_event,
+            'budget': self.budget,
+        }
+
+
+@dataclass(frozen=True)
 class CapabilityResult:
     capability_id: str
     status: str
     artifacts: tuple[ArtifactRef, ...] = ()
     claims: tuple[Claim, ...] = ()
     gaps: tuple[Gap, ...] = ()
+    mutations: tuple[ScopeExpansion, ...] = ()
     diagnostics: tuple[dict[str, object], ...] = ()
     retryable: bool = False
 
@@ -350,6 +388,7 @@ class CapabilityResult:
             'artifacts': [item.to_dict() for item in self.artifacts],
             'claims': [item.to_dict() for item in self.claims],
             'gaps': [item.to_dict() for item in self.gaps],
+            'mutations': [item.to_dict() for item in self.mutations],
             'diagnostics': list(self.diagnostics),
             'retryable': self.retryable,
         }
@@ -366,6 +405,8 @@ class SessionRecord:
     claim_ids: tuple[str, ...] = ()
     gap_ids: tuple[str, ...] = ()
     event_ids: tuple[str, ...] = ()
+    revision: int = 0
+    tip_event_id: str | None = None
     created_at: str = ''
     updated_at: str = ''
 
@@ -381,6 +422,8 @@ class SessionRecord:
             'claim_ids': list(self.claim_ids),
             'gap_ids': list(self.gap_ids),
             'event_ids': list(self.event_ids),
+            'revision': self.revision,
+            'tip_event_id': self.tip_event_id,
             'created_at': self.created_at,
             'updated_at': self.updated_at,
         }

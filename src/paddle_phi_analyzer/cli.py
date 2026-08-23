@@ -90,17 +90,6 @@ def build_parser() -> argparse.ArgumentParser:
     audit.add_argument('--session-id', required=True)
     _project(audit)
 
-    scope = sub.add_parser(
-        'scope-expand', help='追加一个经过理由和来源验证的源码文件'
-    )
-    scope.add_argument('--session-id', required=True)
-    scope.add_argument('--path', required=True, type=Path)
-    scope.add_argument('--reason', required=True)
-    scope.add_argument('--source-artifact')
-    scope.add_argument('--source-event')
-    scope.add_argument('--budget', type=int, default=1)
-    _project(scope)
-
     capabilities = sub.add_parser(
         'capabilities', help='列出已注册的 Explorer capabilities'
     )
@@ -241,19 +230,6 @@ def _session_audit(args: argparse.Namespace) -> int:
     return _print(_envelope('session-audit', audit['status'], audit))
 
 
-def _scope_expand(args: argparse.Namespace) -> int:
-    store = SessionStore(args.project_root)
-    record = store.expand_scope(
-        args.session_id,
-        args.path,
-        reason=args.reason,
-        source_artifact=args.source_artifact,
-        source_event=args.source_event,
-        budget=args.budget,
-    )
-    return _print(_envelope('scope-expand', 'ok', record.to_dict()))
-
-
 def _capabilities(args: argparse.Namespace) -> int:
     runtime = ExplorerRuntime(args.project_root)
     return _print(
@@ -290,6 +266,8 @@ def _execution_document(
         'parent_events',
         'decision',
         'attempt_id',
+        'expected_revision',
+        'expected_tip',
     }
     unknown = sorted(set(document) - allowed)
     if unknown:
@@ -317,6 +295,18 @@ def _execution_document(
     attempt_id = document.get('attempt_id')
     if attempt_id is not None and not isinstance(attempt_id, str):
         raise ValueError('execution input attempt_id must be a string')
+    expected_revision = document.get('expected_revision')
+    if expected_revision is not None and (
+        isinstance(expected_revision, bool)
+        or not isinstance(expected_revision, int)
+        or expected_revision < 0
+    ):
+        raise ValueError(
+            'execution input expected_revision must be a non-negative integer'
+        )
+    expected_tip = document.get('expected_tip')
+    if expected_tip is not None and not isinstance(expected_tip, str):
+        raise ValueError('execution input expected_tip must be a string')
     normalized_inputs: dict[str, object] = {}
     for name, value in inputs.items():
         if (isinstance(value, str) and value) or (
@@ -337,6 +327,8 @@ def _execution_document(
         'parent_events': parent_events,
         'decision': decision,
         'attempt_id': attempt_id,
+        'expected_revision': expected_revision,
+        'expected_tip': expected_tip,
     }
 
 
@@ -384,6 +376,8 @@ def _capability_invoke(args: argparse.Namespace) -> int:
             'input': str(args.input) if args.input else None,
         },
         attempt_id=document['attempt_id'],
+        expected_revision=document['expected_revision'],
+        expected_tip=document['expected_tip'],
     )
     receipt = ExplorerRuntime(args.project_root).execute(request)
     return _print(
@@ -754,7 +748,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         'session-status': _session_status,
         'session-snapshot': _session_snapshot,
         'session-audit': _session_audit,
-        'scope-expand': _scope_expand,
         'capabilities': _capabilities,
         'capability-invoke': _capability_invoke,
         'session-finalize': _session_finalize,

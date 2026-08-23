@@ -32,7 +32,7 @@ plugins/paddle-phi-analyzer/scripts/phi-tool capabilities
 ```
 
 根据当前 artifact heads、claims 和 gaps 选择 capability。当前可用能力包括
-`frontend.inventory`、`frontend.kernel-discover`、`frontend.ast-build`、
+`scope.expand`、`frontend.inventory`、`frontend.kernel-discover`、`frontend.ast-build`、
 `frontend.semantic`、`modeling.semantic-lower`、`modeling.dependency-graph`、
 `analysis.boundary-contracts`、`analysis.symbolic-paths`、`analysis.generic-proof`、
 `report.generic-analysis` 和 `analysis.acceptance`。通过 `capability-invoke --input execution.json`
@@ -69,6 +69,10 @@ obligations 和 blocker 的 immutable report artifact。报告只是证据呈现
 
 未注册 capability 的 `capability-invoke` 返回 `blocked`；不要用旧命令或直接 Python
 调用绕过 registry。
+
+源码扩展使用 `scope.expand`，不能调用独立的 scope mutation 命令。参数中必须提供路径、理由
+以及 `source_event` 或 `inputs.source_artifact`；scope mutation、event 和 revision 由同一次
+execution transaction 提交。
 
 ## 证据和结果
 

@@ -67,6 +67,7 @@ def test_help_lists_current_commands_in_chinese():
     assert 'session-status' in result.stdout
     assert 'session-snapshot' in result.stdout
     assert 'capability-invoke' in result.stdout
+    assert 'scope-expand' not in result.stdout
     assert 'run-create' not in result.stdout
     assert 'Executor' not in result.stdout
     assert 'Reviewer' not in result.stdout

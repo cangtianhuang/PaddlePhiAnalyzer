@@ -55,6 +55,23 @@ session 身份由 target/source lock/profile 的 hash 和 Paddle commit 固定�
 校验名称绑定、kind、hash 和 lineage。CLI 输出 receipt，而不是由调用方自行 `invoke`、推断
 输入 lineage 或调用 `append_result`。
 
+源码扩展调用 `scope.expand` capability；不存在独立的 `scope-expand` 命令：
+
+```json
+{
+  "parameters": {
+    "path": ".workspace/paddle/paddle/foo.h",
+    "reason": "resolve shared template",
+    "source_event": "event-...",
+    "budget": 1
+  },
+  "inputs": {}
+}
+```
+
+scope mutation、事件和 session `revision`/`tip_event_id` 在同一锁保护的 graph transaction
+中提交；使用过期 revision 或 tip 的 execution 会被拒绝且不会追加事件。
+
 ## Capability descriptor
 
 每个 capability 必须声明 `requires`、`consumes`、`produces`、`effects`、`failure_modes`

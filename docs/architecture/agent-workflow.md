@@ -62,14 +62,16 @@ artifact_id 由 kind、输入 refs、schema、工具 id/version、环境 fingerp
 
 图允许分支、重试、替代 adapter、局部失效和重新计算，不要求全局线性状态。
 
-runtime graph 的持久化入口是 `SessionStore.append_result()`。它要求输入和输出 artifact
-都能在全局 store 中通过 hash 校验，claim/gap 以 session 内节点文件追加，随后再追加 event
-并更新 artifact heads。`session-audit` 会重放事件父关系、节点索引和 artifact payload
-完整性；发现篡改、缺失或 lineage 不一致时把 session 置为 `FROZEN`，不删除任何证据。
+runtime graph 的持久化入口是 `SessionStore.append_result()`。每次提交先取得 session 锁并
+检查 optimistic `revision`/`tip_event_id`，然后在同一个原子 graph state 中提交输入/输出
+artifact refs、claim、gap、mutation、event 和 session 索引。artifact payload 仍是全局不可变
+对象；提交失败不会留下半个 session event。`session-audit` 会重放事件父关系、节点索引和
+artifact payload 完整性；发现篡改、缺失或 lineage 不一致时把 session 置为 `FROZEN`，不删除
+任何证据。
 
-源码扩展通过 `scope-expand` 进入同一事件图。扩展路径必须是项目内的普通文件、位于
-policy scope root 下，并带有来源 artifact/event、理由和正整数预算；scope 集合是 session
-状态的一部分，policy 本身保持不变。
+源码扩展通过 `scope.expand` capability 进入同一事件图。扩展路径必须是项目内的普通文件、
+位于 policy scope root 下，并带有来源 artifact/event、理由和正整数预算；scope 集合是
+session 状态的一部分，policy 本身保持不变。
 
 ## 4. Capability interface
 

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
@@ -66,6 +67,8 @@ class ExecutionRequest:
     parent_events: tuple[str, ...] | None = None
     decision: dict[str, object] = field(default_factory=dict)
     attempt_id: str | None = None
+    expected_revision: int | None = None
+    expected_tip: str | None = None
 
     def __post_init__(self) -> None:
         validate_id(self.session_id, 'session_id')
@@ -80,6 +83,16 @@ class ExecutionRequest:
             raise ExecutionError('parent events must be unique')
         if self.attempt_id is not None:
             validate_id(self.attempt_id, 'attempt_id')
+        if self.expected_revision is not None and (
+            isinstance(self.expected_revision, bool)
+            or not isinstance(self.expected_revision, int)
+            or self.expected_revision < 0
+        ):
+            raise ExecutionError(
+                'expected_revision must be a non-negative integer'
+            )
+        if self.expected_tip is not None:
+            validate_id(self.expected_tip, 'expected_tip')
         for field_name, value in (
             ('parameters', self.parameters),
             ('decision', self.decision),
@@ -299,18 +312,18 @@ class ExplorerRuntime:
                 for input_id in artifact.inputs
             )
         )
-        try:
+
+        def materialize() -> None:
             staged.commit(tuple(item.artifact_id for item in result.artifacts))
-        except (ArtifactError, OSError) as error:
-            raise ExecutionPersistenceError(
-                f'cannot commit capability artifacts: {error}'
-            ) from error
+
         return self._commit_result(
             request,
             attempt_id,
             session,
             result,
             input_ids=tuple(dict.fromkeys((*input_ids, *output_ids))),
+            materialize=materialize,
+            verify_output=staged.verify,
         )
 
     def _prepare_payload(
@@ -346,6 +359,8 @@ class ExplorerRuntime:
         result: CapabilityResult,
         *,
         input_ids: tuple[str, ...],
+        materialize: Callable[[], None] | None = None,
+        verify_output: Callable[[ArtifactRef], None] | None = None,
     ) -> ExecutionReceipt:
         try:
             updated = self.store.append_result(
@@ -358,6 +373,14 @@ class ExplorerRuntime:
                     'attempt_id': attempt_id,
                 },
                 parent_events=request.parent_events,
+                expected_revision=request.expected_revision
+                if request.expected_revision is not None
+                else session.revision,
+                expected_tip=request.expected_tip
+                if request.expected_tip is not None
+                else session.tip_event_id,
+                materialize=materialize,
+                verify_output=verify_output,
             )
         except (ArtifactError, SessionError, OSError) as error:
             raise ExecutionPersistenceError(

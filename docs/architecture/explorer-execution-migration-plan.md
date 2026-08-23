@@ -64,6 +64,8 @@ class ExecutionRequest:
     parent_events: tuple[str, ...] | None = None
     decision: dict[str, object] = field(default_factory=dict)
     attempt_id: str | None = None
+    expected_revision: int | None = None
+    expected_tip: str | None = None
 
 
 @dataclass(frozen=True)
@@ -167,6 +169,13 @@ Claims and gaps use the same output-key/evidence-token convention. The runtime c
 content hashes and artifact IDs, fills tool/version/environment metadata, resolves evidence
 tokens, rejects absolute/temp paths, and only then persists immutable nodes. No adapter can
 fabricate an `ArtifactRef` or write the session graph.
+
+The session graph is stored as one atomically replaced `graph.json` state. A per-session
+exclusive lock protects each commit; `revision` and `tip_event_id` are checked before a
+prepared execution can materialize artifacts or append its event. A stale execution raises a
+typed conflict and leaves the graph unchanged. `scope.expand` is a runtime-native capability
+whose `ScopeExpansion` mutation is validated and applied in the same graph transaction as its
+event and session update.
 
 ## 8. Local Subprocess Protocol
 

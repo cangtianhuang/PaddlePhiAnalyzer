@@ -17,6 +17,10 @@ from paddle_phi_analyzer.runtime.contracts import (
     SessionPolicy,
     content_id,
 )
+from paddle_phi_analyzer.runtime.execution import (
+    ExecutionRequest,
+    ExplorerRuntime,
+)
 from paddle_phi_analyzer.runtime.session import SessionStore
 
 COMMIT = 'a' * 40
@@ -197,26 +201,42 @@ def test_scope_expansion_requires_source_and_stays_inside_root(tmp_path):
     shared.write_text('shared\n', encoding='utf-8')
     store = SessionStore(tmp_path)
     record = store.create(source_lock, target, profile)
-    with pytest.raises(ContractError, match='artifact or event source'):
-        store.expand_scope(
-            record.session_id, shared, reason='need shared helper'
+    runtime = ExplorerRuntime(tmp_path, store=store)
+    blocked = runtime.execute(
+        ExecutionRequest(
+            session_id=record.session_id,
+            capability_id='scope.expand',
+            parameters={'path': 'paddle/shared.cuh', 'reason': 'need helper'},
         )
-    expanded = store.expand_scope(
-        record.session_id,
-        shared,
-        reason='need shared helper',
-        source_event=record.event_ids[0],
     )
+    assert blocked.status == 'blocked'
+    expanded = runtime.execute(
+        ExecutionRequest(
+            session_id=record.session_id,
+            capability_id='scope.expand',
+            parameters={
+                'path': 'paddle/shared.cuh',
+                'reason': 'need shared helper',
+                'source_event': record.event_ids[0],
+            },
+        )
+    ).session
+    assert expanded is not None
     assert 'paddle/shared.cuh' in expanded.scope_paths
     outside = tmp_path / 'other.cuh'
     outside.write_text('outside\n', encoding='utf-8')
-    with pytest.raises(ContractError, match='outside policy'):
-        store.expand_scope(
-            record.session_id,
-            outside,
-            reason='invalid boundary',
-            source_event=record.event_ids[0],
+    rejected = runtime.execute(
+        ExecutionRequest(
+            session_id=record.session_id,
+            capability_id='scope.expand',
+            parameters={
+                'path': 'other.cuh',
+                'reason': 'invalid boundary',
+                'source_event': record.event_ids[0],
+            },
         )
+    )
+    assert rejected.status == 'blocked'
 
 
 def test_audit_freezes_session_when_claim_is_tampered(tmp_path):
@@ -232,15 +252,12 @@ def test_audit_freezes_session_when_claim_is_tampered(tmp_path):
         claims=(Claim('claim-1', 'entry', 'observed', 'valid'),),
     )
     store.append_result(record.session_id, result)
-    claim_path = (
-        tmp_path
-        / '.workspace'
-        / 'sessions'
-        / record.session_id
-        / 'claims'
-        / 'claim-1.json'
+    graph_path = (
+        tmp_path / '.workspace' / 'sessions' / record.session_id / 'graph.json'
     )
-    claim_path.write_text('{"claim_id":"claim-1"}\n', encoding='utf-8')
+    graph = json.loads(graph_path.read_text(encoding='utf-8'))
+    graph['session']['event_ids'] = []
+    graph_path.write_text(json.dumps(graph), encoding='utf-8')
     audit = store.audit(record.session_id)
     assert audit['status'] == 'integrity_error'
     assert store.load(record.session_id).status == 'FROZEN'

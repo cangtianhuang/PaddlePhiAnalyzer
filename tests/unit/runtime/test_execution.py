@@ -1,5 +1,8 @@
 import json
+import multiprocessing
 from pathlib import Path
+
+import pytest
 
 from paddle_phi_analyzer.runtime.capabilities import (
     CapabilityDescriptor,
@@ -9,12 +12,33 @@ from paddle_phi_analyzer.runtime.capability_api import CapabilityContext
 from paddle_phi_analyzer.runtime.contracts import CapabilityResult
 from paddle_phi_analyzer.runtime.execution import (
     ArtifactBinding,
+    ExecutionPersistenceError,
     ExecutionRequest,
     ExplorerRuntime,
 )
 from paddle_phi_analyzer.runtime.session import SessionStore
 
 COMMIT = 'a' * 40
+
+
+def _run_concurrent_attempt(
+    values: tuple[str, str, int, str | None],
+) -> str:
+    root, session_id, revision, tip = values
+    runtime = ExplorerRuntime(Path(root))
+    try:
+        runtime.execute(
+            ExecutionRequest(
+                session_id=session_id,
+                capability_id='frontend.inventory',
+                parameters={'path': 'paddle/kernel.cu'},
+                expected_revision=revision,
+                expected_tip=tip,
+            )
+        )
+    except ExecutionPersistenceError:
+        return 'conflict'
+    return 'ok'
 
 
 def _session_root(root: Path) -> tuple[Path, Path, Path]:
@@ -255,3 +279,97 @@ def test_execution_preserves_explicit_branch_parent(tmp_path):
         right.result.artifacts[0].artifact_id,
     }
     assert store.audit(session.session_id)['status'] == 'ok'
+
+
+def test_execution_rejects_stale_revision_without_appending_event(tmp_path):
+    source_lock, target, profile = _session_root(tmp_path)
+    store = SessionStore(tmp_path)
+    session = store.create(source_lock, target, profile)
+    registry = CapabilityRegistry(register_defaults=False)
+
+    def handler(context: CapabilityContext) -> CapabilityResult:
+        return CapabilityResult(capability_id='probe.stale', status='ok')
+
+    registry.register(
+        CapabilityDescriptor(
+            capability_id='probe.stale',
+            version='1',
+            description='stale revision fixture',
+        ),
+        handler,
+    )
+    runtime = ExplorerRuntime(tmp_path, store=store, registry=registry)
+    request = ExecutionRequest(
+        session_id=session.session_id,
+        capability_id='probe.stale',
+        expected_revision=session.revision,
+        expected_tip=session.tip_event_id,
+    )
+    first = runtime.execute(request)
+    assert first.committed is True
+    with pytest.raises(ExecutionPersistenceError, match='conflict'):
+        runtime.execute(request)
+    assert len(store.load(session.session_id).event_ids) == 2
+
+
+def test_execution_graph_commit_failure_does_not_append_partial_event(
+    tmp_path, monkeypatch
+):
+    source_lock, target, profile = _session_root(tmp_path)
+    store = SessionStore(tmp_path)
+    session = store.create(source_lock, target, profile)
+    registry = CapabilityRegistry(register_defaults=False)
+
+    def handler(context: CapabilityContext) -> CapabilityResult:
+        ref = context.artifacts.put_json(
+            'probe.atomic',
+            'probe-atomic-v1',
+            {'value': 'staged'},
+            tool_id='fixture.atomic',
+            tool_version='1',
+            environment_fingerprint=context.session.identity.environment_id,
+        )
+        return CapabilityResult(
+            capability_id='probe.atomic', status='ok', artifacts=(ref,)
+        )
+
+    registry.register(
+        CapabilityDescriptor(
+            capability_id='probe.atomic',
+            version='1',
+            description='atomic graph fixture',
+            produces=('probe.atomic',),
+        ),
+        handler,
+    )
+    runtime = ExplorerRuntime(tmp_path, store=store, registry=registry)
+    monkeypatch.setattr(
+        store,
+        '_write_graph',
+        lambda *args, **kwargs: (_ for _ in ()).throw(OSError('disk full')),
+    )
+    with pytest.raises(ExecutionPersistenceError, match='disk full'):
+        runtime.execute(
+            ExecutionRequest(
+                session_id=session.session_id,
+                capability_id='probe.atomic',
+            )
+        )
+    assert store.load(session.session_id).event_ids == session.event_ids
+
+
+def test_concurrent_processes_serialize_session_commit(tmp_path):
+    source_lock, target, profile = _session_root(tmp_path)
+    store = SessionStore(tmp_path)
+    session = store.create(source_lock, target, profile)
+    values = (
+        str(tmp_path),
+        session.session_id,
+        session.revision,
+        session.tip_event_id,
+    )
+    context = multiprocessing.get_context('fork')
+    with context.Pool(2) as pool:
+        results = pool.map(_run_concurrent_attempt, (values, values))
+    assert sorted(results) == ['conflict', 'ok']
+    assert len(store.load(session.session_id).event_ids) == 2

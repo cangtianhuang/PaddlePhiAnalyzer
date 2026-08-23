@@ -13,6 +13,7 @@ from .capability_api import (
 from .contracts import (
     ArtifactRef,
     CapabilityResult,
+    ScopeExpansion,
     required_string,
     validate_id,
 )
@@ -74,8 +75,10 @@ class CapabilityRegistry:
 
     def _register_defaults(self) -> None:
         from .adapters import register_frontend_capabilities
+        from .native_capabilities import register_native_capabilities
 
         register_frontend_capabilities(self)
+        register_native_capabilities(self)
 
     def register(
         self,
@@ -329,6 +332,21 @@ class CapabilityRegistry:
                     {
                         'code': 'capability-contract-invalid',
                         'message': 'handler artifacts must be an ArtifactRef tuple',
+                    },
+                ),
+            )
+        if not isinstance(result.mutations, tuple) or not all(
+            isinstance(mutation, ScopeExpansion)
+            for mutation in result.mutations
+        ):
+            return CapabilityResult(
+                capability_id=capability_id,
+                status='recoverable',
+                retryable=False,
+                diagnostics=(
+                    {
+                        'code': 'capability-contract-invalid',
+                        'message': 'handler mutations must be a ScopeExpansion tuple',
                     },
                 ),
             )
