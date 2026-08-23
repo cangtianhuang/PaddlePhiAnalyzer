@@ -434,6 +434,7 @@ def prepare_ast_artifact(
     entry: str | None = None,
     compile_database: Path | None = None,
     normalized_command: Path | None = None,
+    artifact_root: Path | None = None,
 ) -> AstArtifactBundle:
     root = project_root.resolve()
     source = _project_path(root, source, 'source')
@@ -459,7 +460,9 @@ def prepare_ast_artifact(
         )
     except AstParseError as error:
         raise AstArtifactError(str(error)) from error
-    artifacts = root / '.workspace' / 'ast-artifacts'
+    artifacts = (
+        artifact_root or root / '.workspace' / 'ast-artifacts'
+    ).resolve()
     artifacts.mkdir(parents=True, exist_ok=True)
     temporary = Path(tempfile.mkdtemp(prefix='.ast-artifact.', dir=artifacts))
     try:

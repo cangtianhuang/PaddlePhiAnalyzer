@@ -107,8 +107,8 @@ def test_registry_exposes_frontend_adapters_and_unknown_is_blocked():
         'frontend.semantic',
         'analysis.boundary-contracts',
         'analysis.symbolic-paths',
-        'analysis.generic-proof',
-        'report.generic-analysis',
+        'analysis.proof',
+        'report.analysis',
         'analysis.acceptance',
         'modeling.semantic-lower',
         'evidence.inspect',
@@ -851,7 +851,7 @@ def test_generic_proof_consumes_evidence_artifacts_and_preserves_unknown(
         ),
     )
     proof = CapabilityRegistry().invoke(
-        'analysis.generic-proof',
+        'analysis.proof',
         {
             'semantic_artifact': semantic.artifact_id,
             'contracts_artifact': contracts.artifacts[0].artifact_id,
@@ -935,7 +935,7 @@ def test_generic_report_consumes_proof_lineage_without_temp_paths(tmp_path):
         ),
     )
     proof = registry.invoke(
-        'analysis.generic-proof',
+        'analysis.proof',
         {
             'semantic_artifact': semantic.artifact_id,
             'contracts_artifact': contracts.artifacts[0].artifact_id,
@@ -949,7 +949,7 @@ def test_generic_report_consumes_proof_lineage_without_temp_paths(tmp_path):
         ),
     )
     report = registry.invoke(
-        'report.generic-analysis',
+        'report.analysis',
         {
             'contracts_artifact': contracts.artifacts[0].artifact_id,
             'paths_artifact': paths.artifacts[0].artifact_id,
@@ -1051,8 +1051,8 @@ def test_acceptance_evaluates_proof_and_allows_unknown_result(tmp_path):
         environment_fingerprint=session.identity.environment_id,
     )
     proof = store.artifacts.put_json(
-        'generic-proof',
-        'generic-proof-manifest-v1',
+        'proof',
+        'proof-manifest-v1',
         {
             'format': 'generic-static-proof-v1',
             'result': 'unknown',
@@ -1122,8 +1122,8 @@ def test_acceptance_evaluates_proof_and_allows_unknown_result(tmp_path):
     semantic_binding['sha256'] = '0' * 64
     tampered_payload['semantic'] = semantic_binding
     tampered_proof = store.artifacts.put_json(
-        'generic-proof',
-        'generic-proof-manifest-v1',
+        'proof',
+        'proof-manifest-v1',
         tampered_payload,
         tool_id='fixture.proof-tampered-binding',
         tool_version='1',
@@ -1171,8 +1171,8 @@ def _minimal_proof(store, session, result: str):
             'sha256': artifact.content_sha256,
         }
     return store.artifacts.put_json(
-        'generic-proof',
-        'generic-proof-manifest-v1',
+        'proof',
+        'proof-manifest-v1',
         {
             'result': result,
             'eligible': result != 'unknown',

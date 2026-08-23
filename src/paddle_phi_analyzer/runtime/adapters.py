@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -578,24 +580,33 @@ def _ast_build(context: CapabilityContext) -> AdapterResult:
     entry = context.parameters.get('entry')
     if entry is not None and not isinstance(entry, str):
         raise ValueError('entry must be a string when provided')
-    bundle = prepare_ast_artifact(
-        project_root=context.project_root,
-        source=source,
-        profile=profile,
-        entry=entry,
-        compile_database=compile_path,
-        normalized_command=command_path,
+    cache_root = context.project_root / '.workspace' / 'cache'
+    cache_root.mkdir(parents=True, exist_ok=True)
+    temporary_root = Path(
+        tempfile.mkdtemp(prefix='.ast-draft.', dir=cache_root)
     )
-    manifest = json.loads(bundle.manifest.read_text(encoding='utf-8'))
-    ast_payload = json.loads(bundle.ast.read_text(encoding='utf-8'))
-    command_payload = json.loads(
-        (bundle.directory / 'normalized-command.json').read_text(
-            encoding='utf-8'
+    try:
+        bundle = prepare_ast_artifact(
+            project_root=context.project_root,
+            source=source,
+            profile=profile,
+            entry=entry,
+            compile_database=compile_path,
+            normalized_command=command_path,
+            artifact_root=temporary_root,
         )
-    )
-    diagnostics = bundle.directory.joinpath('clang-diagnostics.txt').read_text(
-        encoding='utf-8'
-    )
+        manifest = json.loads(bundle.manifest.read_text(encoding='utf-8'))
+        ast_payload = json.loads(bundle.ast.read_text(encoding='utf-8'))
+        command_payload = json.loads(
+            (bundle.directory / 'normalized-command.json').read_text(
+                encoding='utf-8'
+            )
+        )
+        diagnostics = bundle.directory.joinpath(
+            'clang-diagnostics.txt'
+        ).read_text(encoding='utf-8')
+    finally:
+        shutil.rmtree(temporary_root, ignore_errors=True)
     payload = {
         'manifest': manifest,
         'ast': ast_payload,
@@ -1013,7 +1024,7 @@ def _symbolic_paths(context: CapabilityContext) -> AdapterResult:
 
 
 def _generic_proof(context: CapabilityContext) -> AdapterResult:
-    capability_id = 'analysis.generic-proof'
+    capability_id = 'analysis.proof'
     semantic_id = context.artifact_id('semantic_artifact')
     contract_id = context.artifact_id('contracts_artifact')
     paths_id = context.artifact_id('paths_artifact')
@@ -1080,8 +1091,8 @@ def _generic_proof(context: CapabilityContext) -> AdapterResult:
         **proof,
     }
     ref = context.draft_json(
-        'generic-proof',
-        'generic-proof-manifest-v1',
+        'proof',
+        'proof-manifest-v1',
         payload,
         tool_id=capability_id,
         tool_version=_TOOL_VERSION,
@@ -1126,7 +1137,7 @@ def _generic_proof(context: CapabilityContext) -> AdapterResult:
 
 
 def _generic_report(context: CapabilityContext) -> AdapterResult:
-    capability_id = 'report.generic-analysis'
+    capability_id = 'report.analysis'
     contract_id = context.artifact_id('contracts_artifact')
     paths_id = context.artifact_id('paths_artifact')
     proof_id = context.artifact_id('proof_artifact')
@@ -1200,7 +1211,7 @@ def _generic_report(context: CapabilityContext) -> AdapterResult:
     markdown = render_markdown(report)
     payload = {
         'schema_version': 1,
-        'format': 'generic-kernel-analysis-report-v1',
+        'format': 'analysis-report-v1',
         'report': report,
         'markdown': markdown,
         'inputs': {
@@ -1222,8 +1233,8 @@ def _generic_report(context: CapabilityContext) -> AdapterResult:
         },
     }
     ref = context.draft_json(
-        'generic-report',
-        'generic-kernel-analysis-report-v1',
+        'analysis-report',
+        'analysis-report-v1',
         payload,
         tool_id=capability_id,
         tool_version=_TOOL_VERSION,
@@ -2067,11 +2078,11 @@ def register_frontend_capabilities(registry: Any) -> None:
     )
     registry.register(
         CapabilityDescriptor(
-            capability_id='analysis.generic-proof',
+            capability_id='analysis.proof',
             version='1',
             description='Assess generic static proof obligations from evidence artifacts',
             consumes=('semantic-model', 'boundary-contracts', 'symbolic-paths'),
-            produces=('generic-proof',),
+            produces=('proof',),
             inputs=(
                 CapabilityInputSpec(
                     'semantic_artifact',
@@ -2089,22 +2100,18 @@ def register_frontend_capabilities(registry: Any) -> None:
                     ('symbolic-paths-manifest-v1',),
                 ),
             ),
-            outputs=(
-                CapabilityOutputSpec(
-                    'generic-proof', ('generic-proof-manifest-v1',)
-                ),
-            ),
+            outputs=(CapabilityOutputSpec('proof', ('proof-manifest-v1',)),),
             failure_modes=('blocked', 'incomplete', 'recoverable'),
         ),
         _generic_proof,
     )
     registry.register(
         CapabilityDescriptor(
-            capability_id='report.generic-analysis',
+            capability_id='report.analysis',
             version='1',
             description='Render deterministic JSON and Markdown evidence report',
-            consumes=('boundary-contracts', 'symbolic-paths', 'generic-proof'),
-            produces=('generic-report',),
+            consumes=('boundary-contracts', 'symbolic-paths', 'proof'),
+            produces=('analysis-report',),
             inputs=(
                 CapabilityInputSpec(
                     'contracts_artifact',
@@ -2118,13 +2125,13 @@ def register_frontend_capabilities(registry: Any) -> None:
                 ),
                 CapabilityInputSpec(
                     'proof_artifact',
-                    ('generic-proof',),
-                    ('generic-proof-manifest-v1',),
+                    ('proof',),
+                    ('proof-manifest-v1',),
                 ),
             ),
             outputs=(
                 CapabilityOutputSpec(
-                    'generic-report', ('generic-kernel-analysis-report-v1',)
+                    'analysis-report', ('analysis-report-v1',)
                 ),
             ),
             failure_modes=('blocked', 'incomplete', 'recoverable'),
@@ -2137,8 +2144,8 @@ def register_frontend_capabilities(registry: Any) -> None:
             version='1',
             description='Evaluate objective proof obligations without ordering assumptions',
             consumes=(
-                'generic-proof',
-                'generic-report',
+                'proof',
+                'analysis-report',
                 'evidence-conflict',
                 'evidence-reconciliation',
             ),
@@ -2146,13 +2153,13 @@ def register_frontend_capabilities(registry: Any) -> None:
             inputs=(
                 CapabilityInputSpec(
                     'proof_artifact',
-                    ('generic-proof',),
-                    ('generic-proof-manifest-v1',),
+                    ('proof',),
+                    ('proof-manifest-v1',),
                 ),
                 CapabilityInputSpec(
                     'report_artifact',
-                    ('generic-report',),
-                    ('generic-kernel-analysis-report-v1',),
+                    ('analysis-report',),
+                    ('analysis-report-v1',),
                     cardinality='optional',
                     required=False,
                 ),
