@@ -26,6 +26,8 @@ class CapabilityContext:
     session: SessionRecord
     artifacts: ArtifactStore
     input_payload: dict[str, object]
+    input_artifacts: tuple[str, ...] = ()
+    input_bindings: tuple[tuple[str, tuple[str, ...]], ...] = ()
 
     def required(self, field: str) -> object:
         value = self.input_payload.get(field)

@@ -249,6 +249,8 @@ def test_registry_rejects_undeclared_input_artifact_kind(tmp_path):
             session=session,
             artifacts=store.artifacts,
             input_payload={},
+            input_artifacts=(input_ref.artifact_id,),
+            input_bindings=(('input_artifact', (input_ref.artifact_id,)),),
         ),
     )
     assert result.status == 'blocked'

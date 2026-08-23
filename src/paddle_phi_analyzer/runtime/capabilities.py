@@ -96,19 +96,6 @@ class CapabilityRegistry:
             for key in sorted(self._capabilities)
         )
 
-    @staticmethod
-    def _input_artifact_ids(payload: dict[str, object]) -> tuple[str, ...]:
-        values: list[str] = []
-        for field, value in payload.items():
-            if field.endswith('_artifact'):
-                if isinstance(value, str) and value:
-                    values.append(value)
-            elif field.endswith('_artifacts') and isinstance(value, list):
-                values.extend(
-                    item for item in value if isinstance(item, str) and item
-                )
-        return tuple(dict.fromkeys(values))
-
     def invoke(
         self,
         capability_id: str,
@@ -194,7 +181,7 @@ class CapabilityRegistry:
                 ),
             )
         input_refs = []
-        for artifact_id in self._input_artifact_ids(payload):
+        for artifact_id in context.input_artifacts:
             try:
                 input_refs.append(context.artifacts.ref(artifact_id))
             except ArtifactIntegrityError as error:

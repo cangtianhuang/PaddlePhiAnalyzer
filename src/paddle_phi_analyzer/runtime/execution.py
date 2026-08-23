@@ -1,0 +1,395 @@
+"""Deep execution seam for Explorer capability invocations.
+
+The execution module owns invocation validation, draft staging, and graph append. It
+does not choose capabilities or impose an analysis recipe.
+"""
+
+from __future__ import annotations
+
+import json
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Protocol
+
+from .artifacts import (
+    ArtifactError,
+    ArtifactIntegrityError,
+    ArtifactStore,
+    canonical_json,
+    prepare_json_artifact,
+)
+from .capabilities import CapabilityDescriptor, CapabilityRegistry
+from .capability_api import CapabilityContext
+from .contracts import (
+    ArtifactRef,
+    CapabilityResult,
+    SessionRecord,
+    required_string,
+    validate_id,
+)
+from .session import SessionError, SessionStore
+
+
+class ExecutionError(RuntimeError):
+    """Base error for execution infrastructure failures."""
+
+
+class ExecutionPersistenceError(ExecutionError):
+    """Raised when a result cannot be safely committed to the graph."""
+
+
+@dataclass(frozen=True)
+class ArtifactBinding:
+    name: str
+    artifact_ids: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        validate_id(self.name, 'artifact binding name')
+        if not self.artifact_ids or len(self.artifact_ids) != len(
+            set(self.artifact_ids)
+        ):
+            raise ExecutionError(
+                'artifact binding IDs must be unique and non-empty'
+            )
+        for artifact_id in self.artifact_ids:
+            validate_id(artifact_id, 'artifact binding artifact_id')
+
+
+@dataclass(frozen=True)
+class ExecutionRequest:
+    session_id: str
+    capability_id: str
+    inputs: tuple[ArtifactBinding, ...] = ()
+    parameters: dict[str, object] = field(default_factory=dict)
+    actor_id: str = 'explorer'
+    parent_events: tuple[str, ...] | None = None
+    decision: dict[str, object] = field(default_factory=dict)
+    attempt_id: str | None = None
+
+    def __post_init__(self) -> None:
+        validate_id(self.session_id, 'session_id')
+        validate_id(self.capability_id, 'capability_id')
+        required_string(self.actor_id, 'actor_id')
+        names = tuple(item.name for item in self.inputs)
+        if len(names) != len(set(names)):
+            raise ExecutionError('artifact binding names must be unique')
+        if self.parent_events is not None and len(self.parent_events) != len(
+            set(self.parent_events)
+        ):
+            raise ExecutionError('parent events must be unique')
+        if self.attempt_id is not None:
+            validate_id(self.attempt_id, 'attempt_id')
+        for field_name, value in (
+            ('parameters', self.parameters),
+            ('decision', self.decision),
+        ):
+            if not isinstance(value, dict):
+                raise ExecutionError(f'{field_name} must be a JSON object')
+            try:
+                json.loads(canonical_json(value).decode('utf-8'))
+            except (TypeError, ValueError) as error:
+                raise ExecutionError(
+                    f'{field_name} must be JSON data'
+                ) from error
+
+
+@dataclass(frozen=True)
+class ExecutionReceipt:
+    capability_id: str
+    status: str
+    result: CapabilityResult | None
+    session: SessionRecord | None
+    event_id: str | None
+    committed: bool
+    retryable: bool
+    diagnostics: tuple[dict[str, object], ...]
+    backend: str
+    attempt_id: str
+
+
+class CapabilityExecution(Protocol):
+    def catalog(self) -> tuple[CapabilityDescriptor, ...]: ...
+
+    def execute(self, request: ExecutionRequest) -> ExecutionReceipt: ...
+
+
+@dataclass(frozen=True)
+class _StagedArtifact:
+    ref: ArtifactRef
+    manifest: dict[str, object]
+    payload: object
+
+
+class _StagedArtifactStore:
+    """ArtifactStore facade that captures writes until execution commits."""
+
+    def __init__(self, base: ArtifactStore) -> None:
+        self._base = base
+        self._staged: dict[str, _StagedArtifact] = {}
+
+    def put_json(
+        self,
+        kind: str,
+        schema: str,
+        payload: object,
+        *,
+        tool_id: str,
+        tool_version: str,
+        environment_fingerprint: str,
+        inputs: tuple[str, ...] = (),
+        parameters: dict[str, object] | None = None,
+    ) -> ArtifactRef:
+        for input_id in inputs:
+            self.load(input_id)
+        ref, manifest, _ = prepare_json_artifact(
+            kind,
+            schema,
+            payload,
+            tool_id=tool_id,
+            tool_version=tool_version,
+            environment_fingerprint=environment_fingerprint,
+            inputs=inputs,
+            parameters=parameters,
+        )
+        existing = self._staged.get(ref.artifact_id)
+        candidate = _StagedArtifact(ref, manifest, payload)
+        if existing is not None and existing != candidate:
+            raise ArtifactIntegrityError(
+                f'staged artifact identity conflict: {ref.artifact_id}'
+            )
+        self._staged[ref.artifact_id] = candidate
+        return ref
+
+    def load(
+        self,
+        artifact_id: str,
+        *,
+        _seen: frozenset[str] = frozenset(),
+    ) -> dict[str, object]:
+        staged = self._staged.get(artifact_id)
+        if staged is not None:
+            if artifact_id in _seen:
+                raise ArtifactIntegrityError(
+                    f'artifact input cycle detected: {artifact_id}'
+                )
+            for input_id in staged.ref.inputs:
+                self.load(input_id, _seen=_seen | {artifact_id})
+            return {'manifest': staged.manifest, 'payload': staged.payload}
+        return self._base.load(artifact_id, _seen=_seen)
+
+    def ref(self, artifact_id: str) -> ArtifactRef:
+        staged = self._staged.get(artifact_id)
+        return staged.ref if staged is not None else self._base.ref(artifact_id)
+
+    def verify(self, ref: ArtifactRef) -> None:
+        actual = self.ref(ref.artifact_id)
+        if actual != ref:
+            raise ArtifactIntegrityError(
+                f'artifact reference mismatch: {ref.artifact_id}'
+            )
+
+    def commit(self, roots: tuple[str, ...]) -> None:
+        committed: set[str] = set()
+        visiting: set[str] = set()
+
+        def commit_one(artifact_id: str) -> None:
+            if artifact_id in committed:
+                return
+            if artifact_id in visiting:
+                raise ArtifactIntegrityError(
+                    f'staged artifact input cycle detected: {artifact_id}'
+                )
+            staged = self._staged.get(artifact_id)
+            if staged is None:
+                self._base.load(artifact_id)
+                committed.add(artifact_id)
+                return
+            visiting.add(artifact_id)
+            for input_id in staged.ref.inputs:
+                commit_one(input_id)
+            self._base.put_json(
+                staged.ref.kind,
+                staged.ref.schema,
+                staged.payload,
+                tool_id=staged.ref.tool_id,
+                tool_version=staged.ref.tool_version,
+                environment_fingerprint=staged.ref.environment_fingerprint,
+                inputs=staged.ref.inputs,
+                parameters=staged.manifest.get('parameters', {}),
+            )
+            visiting.remove(artifact_id)
+            committed.add(artifact_id)
+
+        for root in roots:
+            commit_one(root)
+
+
+class ExplorerRuntime:
+    """Deep execution module for one dynamic Explorer capability invocation."""
+
+    def __init__(
+        self,
+        project_root: Path,
+        *,
+        store: SessionStore | None = None,
+        registry: CapabilityRegistry | None = None,
+    ) -> None:
+        self.project_root = project_root.resolve()
+        self.store = store or SessionStore(self.project_root)
+        self.registry = registry or CapabilityRegistry()
+
+    def catalog(self) -> tuple[CapabilityDescriptor, ...]:
+        return self.registry.descriptors()
+
+    def execute(self, request: ExecutionRequest) -> ExecutionReceipt:
+        attempt_id = request.attempt_id or f'attempt-{uuid.uuid4().hex[:16]}'
+        try:
+            session = self.store.load(request.session_id)
+        except (OSError, ValueError, SessionError) as error:
+            raise ExecutionPersistenceError(
+                f'cannot load session {request.session_id}: {error}'
+            ) from error
+        if session.status != 'OPEN':
+            result = CapabilityResult(
+                capability_id=request.capability_id,
+                status='blocked',
+                diagnostics=(
+                    {
+                        'code': 'session-not-open',
+                        'message': f'session is not open: {session.status}',
+                    },
+                ),
+            )
+            return self._receipt(
+                request, attempt_id, result, session, None, False
+            )
+        try:
+            payload, input_ids, bindings = self._prepare_payload(request)
+        except ExecutionError as error:
+            result = CapabilityResult(
+                capability_id=request.capability_id,
+                status='blocked',
+                diagnostics=({'code': 'input-invalid', 'message': str(error)},),
+            )
+            return self._commit_result(
+                request,
+                attempt_id,
+                session,
+                result,
+                input_ids=(),
+            )
+        staged = _StagedArtifactStore(self.store.artifacts)
+        result = self.registry.invoke(
+            request.capability_id,
+            payload,
+            context=CapabilityContext(
+                project_root=self.project_root,
+                session=session,
+                artifacts=staged,  # type: ignore[arg-type]
+                input_payload=payload,
+                input_artifacts=input_ids,
+                input_bindings=bindings,
+            ),
+        )
+        output_ids = tuple(
+            dict.fromkeys(
+                input_id
+                for artifact in result.artifacts
+                for input_id in artifact.inputs
+            )
+        )
+        try:
+            staged.commit(tuple(item.artifact_id for item in result.artifacts))
+        except (ArtifactError, OSError) as error:
+            raise ExecutionPersistenceError(
+                f'cannot commit capability artifacts: {error}'
+            ) from error
+        return self._commit_result(
+            request,
+            attempt_id,
+            session,
+            result,
+            input_ids=tuple(dict.fromkeys((*input_ids, *output_ids))),
+        )
+
+    def _prepare_payload(
+        self, request: ExecutionRequest
+    ) -> tuple[
+        dict[str, object],
+        tuple[str, ...],
+        tuple[tuple[str, tuple[str, ...]], ...],
+    ]:
+        payload = dict(request.parameters)
+        input_ids: list[str] = []
+        bindings: list[tuple[str, tuple[str, ...]]] = []
+        for binding in request.inputs:
+            if binding.name in payload:
+                raise ExecutionError(
+                    f'input binding conflicts with parameter: {binding.name}'
+                )
+            value: object = (
+                binding.artifact_ids[0]
+                if len(binding.artifact_ids) == 1
+                else list(binding.artifact_ids)
+            )
+            payload[binding.name] = value
+            input_ids.extend(binding.artifact_ids)
+            bindings.append((binding.name, binding.artifact_ids))
+        return payload, tuple(dict.fromkeys(input_ids)), tuple(bindings)
+
+    def _commit_result(
+        self,
+        request: ExecutionRequest,
+        attempt_id: str,
+        session: SessionRecord,
+        result: CapabilityResult,
+        *,
+        input_ids: tuple[str, ...],
+    ) -> ExecutionReceipt:
+        try:
+            updated = self.store.append_result(
+                request.session_id,
+                result,
+                input_artifacts=input_ids,
+                actor_id=request.actor_id,
+                decision={
+                    **request.decision,
+                    'attempt_id': attempt_id,
+                },
+                parent_events=request.parent_events,
+            )
+        except (ArtifactError, SessionError, OSError) as error:
+            raise ExecutionPersistenceError(
+                f'cannot commit capability result: {error}'
+            ) from error
+        return self._receipt(
+            request,
+            attempt_id,
+            result,
+            updated,
+            updated.event_ids[-1],
+            True,
+        )
+
+    @staticmethod
+    def _receipt(
+        request: ExecutionRequest,
+        attempt_id: str,
+        result: CapabilityResult,
+        session: SessionRecord | None,
+        event_id: str | None,
+        committed: bool,
+    ) -> ExecutionReceipt:
+        return ExecutionReceipt(
+            capability_id=request.capability_id,
+            status=result.status,
+            result=result,
+            session=session,
+            event_id=event_id,
+            committed=committed,
+            retryable=result.retryable,
+            diagnostics=result.diagnostics,
+            backend='python',
+            attempt_id=attempt_id,
+        )

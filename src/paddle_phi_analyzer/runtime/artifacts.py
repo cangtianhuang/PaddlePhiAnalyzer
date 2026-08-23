@@ -96,6 +96,66 @@ def _component(value: str, field: str) -> str:
     return value
 
 
+def prepare_json_artifact(
+    kind: str,
+    schema: str,
+    payload: object,
+    *,
+    tool_id: str,
+    tool_version: str,
+    environment_fingerprint: str,
+    inputs: tuple[str, ...] = (),
+    parameters: dict[str, object] | None = None,
+) -> tuple[ArtifactRef, dict[str, object], dict[str, object]]:
+    """Prepare an immutable artifact identity without writing it to disk."""
+    from .contracts import ArtifactRef, content_id, required_string
+
+    kind = _component(required_string(kind, 'kind'), 'kind')
+    schema = required_string(schema, 'schema')
+    tool_id = required_string(tool_id, 'tool_id')
+    tool_version = required_string(tool_version, 'tool_version')
+    environment_fingerprint = required_string(
+        environment_fingerprint, 'environment_fingerprint'
+    )
+    if not isinstance(inputs, tuple) or not all(
+        isinstance(item, str) and item for item in inputs
+    ):
+        raise ArtifactError('inputs must be a string tuple')
+    if len(inputs) != len(set(inputs)):
+        raise ArtifactError('inputs must not contain duplicates')
+    normalized_parameters = _parameters(parameters)
+    try:
+        content_sha256 = hashlib.sha256(canonical_json(payload)).hexdigest()
+    except (TypeError, ValueError) as error:
+        raise ArtifactError('artifact payload must be JSON data') from error
+    identity = {
+        'kind': kind,
+        'schema': schema,
+        'content_sha256': content_sha256,
+        'tool_id': tool_id,
+        'tool_version': tool_version,
+        'environment_fingerprint': environment_fingerprint,
+        'inputs': list(inputs),
+        'parameters': normalized_parameters,
+    }
+    ref = ArtifactRef(
+        artifact_id=content_id('artifact', identity),
+        kind=kind,
+        schema=schema,
+        content_sha256=content_sha256,
+        tool_id=tool_id,
+        tool_version=tool_version,
+        environment_fingerprint=environment_fingerprint,
+        inputs=inputs,
+    )
+    manifest = {
+        'schema_version': 1,
+        'artifact': ref.to_dict(),
+        'parameters': normalized_parameters,
+    }
+    return ref, manifest, normalized_parameters
+
+
 class ArtifactStore:
     """Global immutable JSON artifact store shared by all sessions."""
 
@@ -125,53 +185,18 @@ class ArtifactStore:
         parameters: dict[str, object] | None = None,
     ) -> ArtifactRef:
         """Store a JSON payload, refusing every mutation after first write."""
-        from .contracts import ArtifactRef, content_id, required_string
-
-        kind = _component(required_string(kind, 'kind'), 'kind')
-        schema = required_string(schema, 'schema')
-        tool_id = required_string(tool_id, 'tool_id')
-        tool_version = required_string(tool_version, 'tool_version')
-        environment_fingerprint = required_string(
-            environment_fingerprint, 'environment_fingerprint'
-        )
-        if not isinstance(inputs, tuple) or not all(
-            isinstance(item, str) and item for item in inputs
-        ):
-            raise ArtifactError('inputs must be a string tuple')
-        if len(inputs) != len(set(inputs)):
-            raise ArtifactError('inputs must not contain duplicates')
         for input_id in inputs:
             self.load(input_id)
-        normalized_parameters = _parameters(parameters)
-        try:
-            content_sha256 = hashlib.sha256(canonical_json(payload)).hexdigest()
-        except (TypeError, ValueError) as error:
-            raise ArtifactError('artifact payload must be JSON data') from error
-        identity = {
-            'kind': kind,
-            'schema': schema,
-            'content_sha256': content_sha256,
-            'tool_id': tool_id,
-            'tool_version': tool_version,
-            'environment_fingerprint': environment_fingerprint,
-            'inputs': list(inputs),
-            'parameters': normalized_parameters,
-        }
-        ref = ArtifactRef(
-            artifact_id=content_id('artifact', identity),
-            kind=kind,
-            schema=schema,
-            content_sha256=content_sha256,
+        ref, manifest, _ = prepare_json_artifact(
+            kind,
+            schema,
+            payload,
             tool_id=tool_id,
             tool_version=tool_version,
             environment_fingerprint=environment_fingerprint,
             inputs=inputs,
+            parameters=parameters,
         )
-        manifest = {
-            'schema_version': 1,
-            'artifact': ref.to_dict(),
-            'parameters': normalized_parameters,
-        }
         directory = self._directory(ref)
         if directory.exists():
             existing = self.load(ref.artifact_id)
