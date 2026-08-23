@@ -19,6 +19,7 @@ Runtime 只校验 capability 的输入、输出、scope、版本、effects 和 l
 - [Explorer 工作流](agent-workflow.md)
 - [核心分析](core-analysis.md)
 - [通用 Kernel 路线图](generic-kernel-roadmap.md)
+- [Explorer evidence quality plan](explorer-evidence-quality-plan.md)
 - [开发环境](development-environment.md)
 - [术语表](glossary.md)
 - [通用目标](generic-targets.md)

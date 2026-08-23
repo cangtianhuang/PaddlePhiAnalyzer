@@ -1,0 +1,87 @@
+# Explorer Evidence Quality Plan
+
+## 目标
+
+7.1-7.7 已把注册变体、跨函数类型、整数范围、循环、内存、launch 和依赖闭包的未知事实
+纳入 semantic/boundary/path artifact。下一阶段的重点不是再增加一个固定步骤，而是让
+Explorer 能用小接口读取证据、定位缺口、补充证据并解释选择。
+
+外部 seam 仍然是 Explorer session。runtime 只验证 capability interface、policy、lineage、
+artifact identity 和状态迁移；它不创建 Planner、Executor、Reviewer 或隐藏 retry loop。
+
+## 设计树
+
+### 已确定的根决策
+
+1. **谁决定下一步**：Explorer。任何 capability 可以被跳过、重试、替换或并行选择；运行时
+   不按名称推导下一步。
+2. **什么可以改变 session**：只有显式 capability result 通过 runtime transaction 才能追加
+   artifact、claim、gap、event 或 scope mutation；证据查询只能读。
+3. **什么算作未知**：缺少输入、动态范围、冲突、未解析调用、外部契约缺失和预算截断都
+   保留为 gap。解释文本不能覆盖 gap，也不能把 `resolved` direct call 解释成闭合闭包。
+4. **如何验收**：每阶段必须有 focused fixture、全仓门禁、固定 Paddle target smoke、
+   acceptance artifact 绑定和干净工作区；`UNKNOWN` 是有效终态。
+
+### 后续阶段
+
+#### 8.1 Evidence inspection seam
+
+新增只读 evidence query capability：按 artifact kind、claim/gap code、source location、
+lineage 和 session event 查询已提交资料。结果必须引用原 artifact hash，不复制或改写证据。
+验收重点是查询过滤的确定性、越权 artifact 阻断、空结果仍可解释，以及一次 capability
+invocation 内不产生 mutation。
+
+#### 8.2 Gap recovery contracts
+
+把 gap 统一扩展为结构化 recovery obligation：缺口原因、所需证据形态、可尝试的 capability
+契约和不可接受的猜测。runtime 只校验字段；Explorer 决定是否满足 obligation、调用哪项
+能力以及何时停止。验收要求 unknown gap 在 semantic、boundary、path、proof、report 和
+acceptance 全链路保持稳定 ID。
+
+#### 8.3 Explicit external-boundary adapters
+
+把 public contract、header/API 摘要和人工提供的受限事实作为独立 evidence capability，
+明确标记 `external` provenance、适用参数/返回类型和缺失效果。它只能追加不可变证据，不能
+覆盖 source model；dependency closure 只有在 internal model 与 external contract 都完整
+时才可 observed。
+
+#### 8.4 Conflict and reconciliation expansion
+
+扩展现有 conflict/reconcile 能力到范围、循环、memory、launch 和 dependency facts。冲突
+双方保留 source artifact、claim 和 location；未解决冲突继续 blocking，reconcile 结果不能
+删除原始观察。
+
+#### 8.5 Acceptance and report coverage
+
+让 acceptance/report 显示 obligation coverage、evidence provenance、unknown 分类和恢复
+建议，而不是只显示 gap 数量。报告是呈现 adapter，不得改变 proof 或 acceptance 结果。
+
+## 通用验收协议
+
+每个阶段独立 commit，提交前后工作区必须干净：
+
+```bash
+source /root/.venv-lihaoyang08/bin/activate
+export PROJECT_ROOT=$PWD
+source scripts/workspace-env.sh
+python -m pytest -q tests
+python -m ruff check src/paddle_phi_analyzer tests
+python -m ruff format --check src/paddle_phi_analyzer tests
+python -m compileall -q src/paddle_phi_analyzer tests
+git diff --check
+```
+
+固定 Paddle smoke 只允许 `session-create/status/snapshot/audit` 和无 artifact finalize 的
+`blocked` 检查；不编译、链接、运行 NVCC/GPU，不修改 `.workspace/paddle`。任何阶段如果
+证据接口自身失败，Explorer 必须能保留失败 gap 并切换另一个 capability，而不是让全流程
+直接结束。
+
+## 设计风险
+
+- 查询能力如果返回了未经 lineage 校验的工作区文件，会把临时资料伪装成正式证据。
+- recovery contract 如果包含自动选择字段，会重新引入隐含 Planner；候选只能是声明，不是
+  执行动作。
+- external adapter 如果省略适用范围、版本或效果，会使 dependency closure 产生错误的
+  observed 状态。
+- 报告层聚合未知状态时必须按稳定 gap ID 去重，不能通过计数变化隐藏原始缺口。
+
