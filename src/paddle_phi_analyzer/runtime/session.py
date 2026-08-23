@@ -11,7 +11,12 @@ from pathlib import Path
 from typing import Any
 
 from ..frontend.profile import load_header_profile_lock
-from ..frontend.workspace import load_analysis_target, load_source_lock
+from ..frontend.workspace import (
+    WorkspaceConfigError,
+    load_kernel_target,
+    load_source_lock,
+    resolve_kernel_target,
+)
 from .artifacts import (
     ArtifactError,
     ArtifactIntegrityError,
@@ -339,12 +344,22 @@ class SessionStore:
         target_path = _path(self.project_root, target_path, 'target')
         profile_path = _path(self.project_root, profile_path, 'profile lock')
         source_lock = load_source_lock(source_lock_path)
-        target = load_analysis_target(target_path)
+        target = load_kernel_target(target_path)
         profile = load_header_profile_lock(profile_path)
-        if target.paddle_commit != source_lock.commit:
-            raise SessionError('target and source lock commits differ')
         if profile.paddle_commit != source_lock.commit:
             raise SessionError('profile and source lock commits differ')
+        try:
+            resolved_target = resolve_kernel_target(
+                source_lock, target, project_root=self.project_root
+            )
+        except WorkspaceConfigError as error:
+            raise SessionError(str(error)) from error
+        source_relative = (
+            resolved_target.source.resolve()
+            .relative_to(self.project_root.resolve())
+            .as_posix()
+        )
+        scope_root = Path(source_relative).parent.as_posix()
         identity = SessionIdentity(
             target_id=target.target_id,
             target_path=target_path.relative_to(self.project_root).as_posix(),
@@ -360,7 +375,7 @@ class SessionStore:
         )
         policy = SessionPolicy(
             objective_ids=objective_ids,
-            scope_roots=(target.source.parent.as_posix(),),
+            scope_roots=(scope_root,),
         )
         stamp = datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ')
         session_id = f'{target.target_id}-{stamp}-{uuid.uuid4().hex[:8]}'
@@ -370,7 +385,7 @@ class SessionStore:
             status='OPEN',
             identity=identity,
             policy=policy,
-            scope_paths=(target.source.as_posix(),),
+            scope_paths=(source_relative,),
             created_at=created_at,
             updated_at=created_at,
         )

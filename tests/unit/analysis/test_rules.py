@@ -9,13 +9,12 @@ from paddle_phi_analyzer.analysis.rules import (
     rule_pack_metadata,
 )
 from paddle_phi_analyzer.frontend.target import descriptor_from_path
-from paddle_phi_analyzer.frontend.workspace import AnalysisTarget
+from paddle_phi_analyzer.frontend.workspace import KernelTarget
 
 
-def _kernel() -> AnalysisTarget:
-    return AnalysisTarget(
+def _kernel() -> KernelTarget:
+    return KernelTarget(
         target_id='load-gpu-float',
-        paddle_commit='1' * 40,
         kernel_name='load',
         backend='GPU',
         layout='ALL_LAYOUT',
@@ -43,9 +42,8 @@ def test_generic_rule_pack_is_selected_for_file_target(tmp_path):
 
 def test_other_kernel_uses_the_same_generic_rule():
     target = _kernel()
-    target = AnalysisTarget(
+    target = KernelTarget(
         target_id=target.target_id,
-        paddle_commit=target.paddle_commit,
         kernel_name='other',
         backend=target.backend,
         layout=target.layout,

@@ -1,8 +1,5 @@
 {
-  "schema_version": 1,
-  "repository": "https://github.com/PaddlePaddle/Paddle.git",
-  "branch": "develop",
+  "schema_version": 2,
   "commit": "7b50774466bd4325e3e3bb77484c28fa898902ed",
-  "workspace": ".workspace/paddle",
-  "shallow": true
+  "workspace": ".workspace/paddle"
 }

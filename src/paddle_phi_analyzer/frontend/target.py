@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .workspace import AnalysisTarget
+from .workspace import KernelTarget
 
 TARGET_SCHEMA_VERSION = 1
 _SAFE_ID = re.compile(r'^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$')
@@ -56,7 +56,7 @@ class TargetDescriptor:
 
     @classmethod
     def from_kernel(
-        cls, target: AnalysisTarget, *, project_root: Path
+        cls, target: KernelTarget, *, project_root: Path
     ) -> TargetDescriptor:
         return cls(
             target_id=target.target_id,
@@ -68,7 +68,7 @@ class TargetDescriptor:
             backend=target.backend,
             layout=target.layout,
             dtype=target.dtype,
-            paddle_commit=target.paddle_commit,
+            paddle_commit=None,
             rule_set='generic-kernel-v1',
         )
 

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from ..frontend.target import TargetDescriptor
-from ..frontend.workspace import AnalysisTarget
+from ..frontend.workspace import KernelTarget
 
 
 class RulePackError(ValueError):
@@ -17,11 +17,11 @@ class RulePack(Protocol):
     rule_set: str
     classification_rule_set: str
 
-    def supports_kernel(self, target: AnalysisTarget) -> bool: ...
+    def supports_kernel(self, target: KernelTarget) -> bool: ...
 
     def supports_target(self, target: TargetDescriptor) -> bool: ...
 
-    def validate_kernel(self, target: AnalysisTarget) -> None: ...
+    def validate_kernel(self, target: KernelTarget) -> None: ...
 
     def metadata(self) -> dict[str, object]: ...
 
@@ -32,7 +32,7 @@ class GenericFileRulePack:
     classification_rule_set: str = 'generic-classification-v1'
     description: str = '记录文件事实和解析缺口，不推断 Kernel 安全结论。'
 
-    def supports_kernel(self, target: AnalysisTarget) -> bool:
+    def supports_kernel(self, target: KernelTarget) -> bool:
         return False
 
     def supports_target(self, target: TargetDescriptor) -> bool:
@@ -41,7 +41,7 @@ class GenericFileRulePack:
             and target.rule_set == self.rule_set
         )
 
-    def validate_kernel(self, target: AnalysisTarget) -> None:
+    def validate_kernel(self, target: KernelTarget) -> None:
         raise RulePackError('generic-file-v1 不接受 Kernel 目标')
 
     def metadata(self) -> dict[str, object]:
@@ -63,7 +63,7 @@ class GenericKernelRulePack:
         '证明门给出有限范围结论。'
     )
 
-    def supports_kernel(self, target: AnalysisTarget) -> bool:
+    def supports_kernel(self, target: KernelTarget) -> bool:
         return all(
             isinstance(value, str) and bool(value)
             for value in (
@@ -84,7 +84,7 @@ class GenericKernelRulePack:
             and target.rule_set == self.rule_set
         )
 
-    def validate_kernel(self, target: AnalysisTarget) -> None:
+    def validate_kernel(self, target: KernelTarget) -> None:
         if not self.supports_kernel(target):
             raise RulePackError('generic-kernel-v1 目标字段不完整')
 
@@ -121,7 +121,7 @@ def get_rule_pack(rule_set: str) -> RulePack:
         raise RulePackError(f'未注册的规则包：{rule_set}') from error
 
 
-def rule_pack_for_kernel(target: AnalysisTarget) -> RulePack:
+def rule_pack_for_kernel(target: KernelTarget) -> RulePack:
     matches = [
         pack for pack in _RULE_PACKS.values() if pack.supports_kernel(target)
     ]

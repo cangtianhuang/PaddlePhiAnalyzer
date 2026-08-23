@@ -20,9 +20,9 @@ import pytest
 
 from paddle_phi_analyzer.frontend.workspace import (
     WorkspaceConfigError,
-    load_analysis_target,
+    load_kernel_target,
     load_source_lock,
-    verify_analysis_target,
+    resolve_kernel_target,
 )
 
 
@@ -72,12 +72,9 @@ def _prepare_workspace(tmp_path: Path) -> tuple[Path, Path, Path, str]:
     lock_path.write_text(
         json.dumps(
             {
-                'schema_version': 1,
-                'repository': 'https://github.com/PaddlePaddle/Paddle.git',
-                'branch': 'develop',
+                'schema_version': 2,
                 'commit': commit,
                 'workspace': '.workspace/paddle',
-                'shallow': False,
             }
         ),
         encoding='utf-8',
@@ -86,9 +83,8 @@ def _prepare_workspace(tmp_path: Path) -> tuple[Path, Path, Path, str]:
     target_path.write_text(
         json.dumps(
             {
-                'schema_version': 1,
+                'schema_version': 2,
                 'target_id': 'load-gpu-float',
-                'paddle_commit': commit,
                 'kernel_name': 'load',
                 'backend': 'GPU',
                 'layout': 'ALL_LAYOUT',
@@ -103,35 +99,35 @@ def _prepare_workspace(tmp_path: Path) -> tuple[Path, Path, Path, str]:
     return paddle, lock_path, target_path, commit
 
 
-def test_verify_analysis_target_accepts_locked_single_kernel(tmp_path):
-    _, lock_path, target_path, commit = _prepare_workspace(tmp_path)
+def test_resolve_kernel_target_accepts_locked_single_kernel(tmp_path):
+    paddle, lock_path, target_path, commit = _prepare_workspace(tmp_path)
 
     lock = load_source_lock(lock_path)
-    target = load_analysis_target(target_path)
-    result = verify_analysis_target(lock, target, project_root=tmp_path)
+    target = load_kernel_target(target_path)
+    result = resolve_kernel_target(lock, target, project_root=tmp_path)
 
-    assert result.commit == commit
+    assert result.paddle_commit == commit
     assert result.kernel_name == 'load'
     assert result.entry == 'phi::LoadKernel'
     assert result.entry_type == 'void ()'
-    assert result.inventory_id.startswith('load/GPU/ALL_LAYOUT/float/')
+    assert result.source == paddle / 'paddle/phi/kernels/gpu/load_kernel.cu'
 
 
-def test_verify_analysis_target_rejects_commit_mismatch(tmp_path):
+def test_resolve_kernel_target_rejects_commit_mismatch(tmp_path):
     _, lock_path, target_path, _ = _prepare_workspace(tmp_path)
-    payload = json.loads(target_path.read_text(encoding='utf-8'))
-    payload['paddle_commit'] = '0' * 40
-    target_path.write_text(json.dumps(payload), encoding='utf-8')
+    payload = json.loads(lock_path.read_text(encoding='utf-8'))
+    payload['commit'] = '0' * 40
+    lock_path.write_text(json.dumps(payload), encoding='utf-8')
 
-    with pytest.raises(WorkspaceConfigError, match='目标与 Paddle 版本不一致'):
-        verify_analysis_target(
+    with pytest.raises(WorkspaceConfigError, match='Paddle commit 不一致'):
+        resolve_kernel_target(
             load_source_lock(lock_path),
-            load_analysis_target(target_path),
+            load_kernel_target(target_path),
             project_root=tmp_path,
         )
 
 
-def test_verify_analysis_target_rejects_dirty_source(tmp_path):
+def test_resolve_kernel_target_rejects_dirty_source(tmp_path):
     paddle, lock_path, target_path, _ = _prepare_workspace(tmp_path)
     (paddle / 'paddle/phi/kernels/gpu/load_kernel.cu').write_text(
         '// changed\n',
@@ -139,8 +135,8 @@ def test_verify_analysis_target_rejects_dirty_source(tmp_path):
     )
 
     with pytest.raises(WorkspaceConfigError, match='Paddle 工作区存在修改'):
-        verify_analysis_target(
+        resolve_kernel_target(
             load_source_lock(lock_path),
-            load_analysis_target(target_path),
+            load_kernel_target(target_path),
             project_root=tmp_path,
         )

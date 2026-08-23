@@ -1,4 +1,5 @@
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -25,22 +26,49 @@ from paddle_phi_analyzer.runtime.execution import (
 )
 from paddle_phi_analyzer.runtime.session import SessionStore
 
-COMMIT = 'a' * 40
-
 
 def _config(root: Path) -> tuple[Path, Path, Path]:
+    paddle = root / '.workspace' / 'paddle'
+    source = paddle / 'paddle' / 'kernel.cu'
+    source.parent.mkdir(parents=True)
+    source.write_text(
+        'PD_REGISTER_KERNEL(fixture, GPU, ALL_LAYOUT, Kernel, float) {}\n',
+        encoding='utf-8',
+    )
+    (source.parent / 'shared.cuh').write_text('shared\n', encoding='utf-8')
+    subprocess.run(['git', '-C', str(paddle), 'init'], check=True)
+    subprocess.run(['git', '-C', str(paddle), 'add', '.'], check=True)
+    subprocess.run(
+        [
+            'git',
+            '-C',
+            str(paddle),
+            '-c',
+            'user.name=Test',
+            '-c',
+            'user.email=test@example.com',
+            'commit',
+            '-m',
+            'fixture',
+        ],
+        check=True,
+        capture_output=True,
+    )
+    commit = subprocess.run(
+        ['git', '-C', str(paddle), 'rev-parse', 'HEAD'],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
     configs = root / 'configs'
     configs.mkdir()
     source_lock = configs / 'source.json'
     source_lock.write_text(
         json.dumps(
             {
-                'schema_version': 1,
-                'repository': 'https://example.invalid/Paddle.git',
-                'branch': 'develop',
-                'commit': COMMIT,
+                'schema_version': 2,
                 'workspace': '.workspace/paddle',
-                'shallow': True,
+                'commit': commit,
             }
         ),
         encoding='utf-8',
@@ -49,9 +77,8 @@ def _config(root: Path) -> tuple[Path, Path, Path]:
     target.write_text(
         json.dumps(
             {
-                'schema_version': 1,
+                'schema_version': 2,
                 'target_id': 'fixture-target',
-                'paddle_commit': COMMIT,
                 'kernel_name': 'fixture',
                 'backend': 'GPU',
                 'layout': 'ALL_LAYOUT',
@@ -68,7 +95,7 @@ def _config(root: Path) -> tuple[Path, Path, Path]:
             {
                 'schema_version': 1,
                 'profile_id': 'fixture-profile',
-                'paddle_commit': COMMIT,
+                'paddle_commit': commit,
                 'manifest': 'environment.json',
                 'fingerprint': 'b' * 64,
             }
@@ -94,11 +121,13 @@ def test_session_create_persists_identity_policy_and_event(tmp_path):
 
 def test_session_create_rejects_commit_mismatch(tmp_path):
     source_lock, target, profile = _config(tmp_path)
-    target_payload = json.loads(target.read_text(encoding='utf-8'))
-    target_payload['paddle_commit'] = 'c' * 40
-    target.write_text(json.dumps(target_payload), encoding='utf-8')
+    profile_payload = json.loads(profile.read_text(encoding='utf-8'))
+    profile_payload['paddle_commit'] = 'c' * 40
+    profile.write_text(json.dumps(profile_payload), encoding='utf-8')
 
-    with pytest.raises(ContractError, match='commits differ'):
+    with pytest.raises(
+        ContractError, match='profile and source lock commits differ'
+    ):
         SessionStore(tmp_path).create(source_lock, target, profile)
 
 
@@ -185,9 +214,11 @@ def test_artifact_store_is_content_addressed_and_immutable(tmp_path):
 
 def test_session_append_updates_graph_and_audit(tmp_path):
     source_lock, target, profile = _config(tmp_path)
-    source = tmp_path / 'paddle' / 'kernel.cu'
-    source.parent.mkdir()
-    source.write_text('__global__ void Kernel() {}\n', encoding='utf-8')
+    source = tmp_path / '.workspace' / 'paddle' / 'paddle' / 'kernel.cu'
+    source.write_text(
+        'PD_REGISTER_KERNEL(fixture, GPU, ALL_LAYOUT, Kernel, float) {}\n',
+        encoding='utf-8',
+    )
     record = SessionStore(tmp_path).create(source_lock, target, profile)
     artifacts = ArtifactStore(tmp_path)
     ref = artifacts.put_json(
@@ -225,10 +256,12 @@ def test_session_append_updates_graph_and_audit(tmp_path):
 
 def test_scope_expansion_requires_source_and_stays_inside_root(tmp_path):
     source_lock, target, profile = _config(tmp_path)
-    source = tmp_path / 'paddle' / 'kernel.cu'
-    shared = tmp_path / 'paddle' / 'shared.cuh'
-    source.parent.mkdir()
-    source.write_text('kernel\n', encoding='utf-8')
+    source = tmp_path / '.workspace' / 'paddle' / 'paddle' / 'kernel.cu'
+    shared = tmp_path / '.workspace' / 'paddle' / 'paddle' / 'shared.cuh'
+    source.write_text(
+        'PD_REGISTER_KERNEL(fixture, GPU, ALL_LAYOUT, Kernel, float) {}\n',
+        encoding='utf-8',
+    )
     shared.write_text('shared\n', encoding='utf-8')
     store = SessionStore(tmp_path)
     record = store.create(source_lock, target, profile)
@@ -237,7 +270,10 @@ def test_scope_expansion_requires_source_and_stays_inside_root(tmp_path):
         ExecutionRequest(
             session_id=record.session_id,
             capability_id='scope.expand',
-            parameters={'path': 'paddle/shared.cuh', 'reason': 'need helper'},
+            parameters={
+                'path': '.workspace/paddle/paddle/shared.cuh',
+                'reason': 'need helper',
+            },
         )
     )
     assert blocked.status == 'blocked'
@@ -246,14 +282,14 @@ def test_scope_expansion_requires_source_and_stays_inside_root(tmp_path):
             session_id=record.session_id,
             capability_id='scope.expand',
             parameters={
-                'path': 'paddle/shared.cuh',
+                'path': '.workspace/paddle/paddle/shared.cuh',
                 'reason': 'need shared helper',
                 'source_event': record.event_ids[0],
             },
         )
     ).session
     assert expanded is not None
-    assert 'paddle/shared.cuh' in expanded.scope_paths
+    assert '.workspace/paddle/paddle/shared.cuh' in expanded.scope_paths
     outside = tmp_path / 'other.cuh'
     outside.write_text('outside\n', encoding='utf-8')
     rejected = runtime.execute(
@@ -272,9 +308,11 @@ def test_scope_expansion_requires_source_and_stays_inside_root(tmp_path):
 
 def test_audit_freezes_session_when_claim_is_tampered(tmp_path):
     source_lock, target, profile = _config(tmp_path)
-    source = tmp_path / 'paddle' / 'kernel.cu'
-    source.parent.mkdir()
-    source.write_text('kernel\n', encoding='utf-8')
+    source = tmp_path / '.workspace' / 'paddle' / 'paddle' / 'kernel.cu'
+    source.write_text(
+        'PD_REGISTER_KERNEL(fixture, GPU, ALL_LAYOUT, Kernel, float) {}\n',
+        encoding='utf-8',
+    )
     store = SessionStore(tmp_path)
     record = store.create(source_lock, target, profile)
     result = CapabilityResult(

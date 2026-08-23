@@ -1,4 +1,5 @@
 import json
+import subprocess
 from pathlib import Path
 
 from jsonschema import Draft202012Validator
@@ -18,22 +19,48 @@ from paddle_phi_analyzer.runtime.execution import (
 )
 from paddle_phi_analyzer.runtime.session import SessionStore
 
-COMMIT = 'a' * 40
-
 
 def _session_root(root: Path) -> tuple[Path, Path, Path]:
+    paddle = root / '.workspace' / 'paddle'
+    source = paddle / 'paddle' / 'kernel.cu'
+    source.parent.mkdir(parents=True)
+    source.write_text(
+        'PD_REGISTER_KERNEL(fixture, GPU, ALL_LAYOUT, Kernel, float) {}\n',
+        encoding='utf-8',
+    )
+    subprocess.run(['git', '-C', str(paddle), 'init'], check=True)
+    subprocess.run(['git', '-C', str(paddle), 'add', '.'], check=True)
+    subprocess.run(
+        [
+            'git',
+            '-C',
+            str(paddle),
+            '-c',
+            'user.name=Test',
+            '-c',
+            'user.email=test@example.com',
+            'commit',
+            '-m',
+            'fixture',
+        ],
+        check=True,
+        capture_output=True,
+    )
+    commit = subprocess.run(
+        ['git', '-C', str(paddle), 'rev-parse', 'HEAD'],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
     configs = root / 'configs'
     configs.mkdir()
     source_lock = configs / 'source.json'
     source_lock.write_text(
         json.dumps(
             {
-                'schema_version': 1,
-                'repository': 'https://example.invalid/Paddle.git',
-                'branch': 'develop',
-                'commit': COMMIT,
+                'schema_version': 2,
+                'commit': commit,
                 'workspace': '.workspace/paddle',
-                'shallow': True,
             }
         ),
         encoding='utf-8',
@@ -42,9 +69,8 @@ def _session_root(root: Path) -> tuple[Path, Path, Path]:
     target.write_text(
         json.dumps(
             {
-                'schema_version': 1,
+                'schema_version': 2,
                 'target_id': 'fixture-target',
-                'paddle_commit': COMMIT,
                 'kernel_name': 'fixture',
                 'backend': 'GPU',
                 'layout': 'ALL_LAYOUT',
@@ -61,16 +87,13 @@ def _session_root(root: Path) -> tuple[Path, Path, Path]:
             {
                 'schema_version': 1,
                 'profile_id': 'fixture-profile',
-                'paddle_commit': COMMIT,
+                'paddle_commit': commit,
                 'manifest': 'environment.json',
                 'fingerprint': 'b' * 64,
             }
         ),
         encoding='utf-8',
     )
-    source = root / 'paddle' / 'kernel.cu'
-    source.parent.mkdir()
-    source.write_text('void Kernel() {}\n', encoding='utf-8')
     return source_lock, target, profile
 
 
@@ -369,7 +392,7 @@ def test_inventory_capability_writes_artifact_and_session_graph(tmp_path):
     )
     result = CapabilityRegistry().invoke(
         'frontend.inventory',
-        {'path': 'paddle/kernel.cu'},
+        {'path': '.workspace/paddle/paddle/kernel.cu'},
         context=context,
     )
     assert result.status == 'ok'
@@ -393,7 +416,7 @@ def test_kernel_discovery_consumes_inventory_lineage(tmp_path):
     )
     inventory = CapabilityRegistry().invoke(
         'frontend.inventory',
-        {'path': 'paddle/kernel.cu'},
+        {'path': '.workspace/paddle/paddle/kernel.cu'},
         context=context,
     )
     store.append_result(session.session_id, inventory)
@@ -431,7 +454,7 @@ def test_changed_inventory_source_becomes_integrity_error_and_freezes(tmp_path):
     session = store.create(source_lock, target, profile)
     inventory = CapabilityRegistry().invoke(
         'frontend.inventory',
-        {'path': 'paddle/kernel.cu'},
+        {'path': '.workspace/paddle/paddle/kernel.cu'},
         context=CapabilityContext(
             project_root=tmp_path,
             session=session,
@@ -440,7 +463,7 @@ def test_changed_inventory_source_becomes_integrity_error_and_freezes(tmp_path):
         ),
     )
     store.append_result(session.session_id, inventory)
-    (tmp_path / 'paddle' / 'kernel.cu').write_text(
+    (tmp_path / '.workspace' / 'paddle' / 'paddle' / 'kernel.cu').write_text(
         'void Kernel() { changed(); }\n', encoding='utf-8'
     )
     result = CapabilityRegistry().invoke(
@@ -472,7 +495,9 @@ def test_semantic_lower_consumes_ast_artifact_and_keeps_gaps(tmp_path):
     session = store.create(source_lock, target, profile)
     ast_payload = {
         'ast': {
-            'source': str(tmp_path / 'paddle' / 'kernel.cu'),
+            'source': str(
+                tmp_path / '.workspace' / 'paddle' / 'paddle' / 'kernel.cu'
+            ),
             'command': ['clang++', '-x', 'cuda', 'kernel.cu'],
             'root': {
                 'kind': 'TranslationUnitDecl',
@@ -704,7 +729,7 @@ def test_symbolic_paths_bind_semantic_and_contract_artifacts(tmp_path):
                             'right': {'kind': 'integer', 'value': 0},
                         },
                         'location': {
-                            'path': 'paddle/kernel.cu',
+                            'path': '.workspace/paddle/paddle/kernel.cu',
                             'line': 1,
                             'column': 1,
                         },
@@ -1197,7 +1222,11 @@ def test_evidence_conflict_reconciliation_and_acceptance(tmp_path):
                 'domain': 'memory',
                 'statement': 'two adapters observed different values',
                 'locations': [
-                    {'path': 'paddle/kernel.cu', 'line': 12, 'column': 4}
+                    {
+                        'path': '.workspace/paddle/paddle/kernel.cu',
+                        'line': 12,
+                        'column': 4,
+                    }
                 ],
                 'observations': [
                     {'source': 'left', 'value': 'left'},

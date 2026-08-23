@@ -43,6 +43,40 @@ def run_cli(*arguments: str) -> subprocess.CompletedProcess[str]:
     )
 
 
+def prepare_paddle_workspace(root: Path) -> str:
+    paddle = root / '.workspace' / 'paddle'
+    source = paddle / 'paddle' / 'kernel.cu'
+    source.parent.mkdir(parents=True)
+    source.write_text(
+        'PD_REGISTER_KERNEL(fixture, GPU, ALL_LAYOUT, Kernel, float) {}\n',
+        encoding='utf-8',
+    )
+    subprocess.run(['git', '-C', str(paddle), 'init'], check=True)
+    subprocess.run(['git', '-C', str(paddle), 'add', '.'], check=True)
+    subprocess.run(
+        [
+            'git',
+            '-C',
+            str(paddle),
+            '-c',
+            'user.name=Test',
+            '-c',
+            'user.email=test@example.com',
+            'commit',
+            '-m',
+            'fixture',
+        ],
+        check=True,
+        capture_output=True,
+    )
+    return subprocess.run(
+        ['git', '-C', str(paddle), 'rev-parse', 'HEAD'],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+
+
 def test_help_lists_current_commands_in_chinese():
     result = run_cli('--help')
 
@@ -122,16 +156,13 @@ def test_frontends_command_lists_deterministic_language_registry():
 def test_capability_invoke_uses_execution_receipt_and_commits_event(tmp_path):
     configs = tmp_path / 'configs'
     configs.mkdir()
-    commit = 'a' * 40
+    commit = prepare_paddle_workspace(tmp_path)
     (configs / 'source.json').write_text(
         json.dumps(
             {
-                'schema_version': 1,
-                'repository': 'https://example.invalid/Paddle.git',
-                'branch': 'develop',
+                'schema_version': 2,
                 'commit': commit,
                 'workspace': '.workspace/paddle',
-                'shallow': True,
             }
         ),
         encoding='utf-8',
@@ -139,9 +170,8 @@ def test_capability_invoke_uses_execution_receipt_and_commits_event(tmp_path):
     (configs / 'target.json').write_text(
         json.dumps(
             {
-                'schema_version': 1,
+                'schema_version': 2,
                 'target_id': 'fixture-target',
-                'paddle_commit': commit,
                 'kernel_name': 'fixture',
                 'backend': 'GPU',
                 'layout': 'ALL_LAYOUT',
@@ -164,9 +194,6 @@ def test_capability_invoke_uses_execution_receipt_and_commits_event(tmp_path):
         ),
         encoding='utf-8',
     )
-    source = tmp_path / 'paddle' / 'kernel.cu'
-    source.parent.mkdir()
-    source.write_text('__global__ void Kernel() {}\n', encoding='utf-8')
     created = run_cli(
         'session-create',
         '--project-root',
@@ -185,7 +212,7 @@ def test_capability_invoke_uses_execution_receipt_and_commits_event(tmp_path):
         json.dumps(
             {
                 'parameters': {
-                    'path': 'paddle/kernel.cu',
+                    'path': '.workspace/paddle/paddle/kernel.cu',
                     'max_files': 10,
                     'max_bytes': 10000,
                 },
@@ -483,19 +510,16 @@ def test_unknown_command_returns_nonzero():
 
 
 def test_session_finalize_cli_accepts_unknown_acceptance_artifact(tmp_path):
-    commit = 'a' * 40
+    commit = prepare_paddle_workspace(tmp_path)
     configs = tmp_path / 'configs'
     configs.mkdir()
     source_lock = configs / 'source.json'
     source_lock.write_text(
         json.dumps(
             {
-                'schema_version': 1,
-                'repository': 'https://example.invalid/Paddle.git',
-                'branch': 'develop',
+                'schema_version': 2,
                 'commit': commit,
                 'workspace': '.workspace/paddle',
-                'shallow': True,
             }
         ),
         encoding='utf-8',
@@ -504,9 +528,8 @@ def test_session_finalize_cli_accepts_unknown_acceptance_artifact(tmp_path):
     target.write_text(
         json.dumps(
             {
-                'schema_version': 1,
+                'schema_version': 2,
                 'target_id': 'fixture-target',
-                'paddle_commit': commit,
                 'kernel_name': 'fixture',
                 'backend': 'GPU',
                 'layout': 'ALL_LAYOUT',
@@ -530,9 +553,6 @@ def test_session_finalize_cli_accepts_unknown_acceptance_artifact(tmp_path):
         ),
         encoding='utf-8',
     )
-    source = tmp_path / 'paddle' / 'kernel.cu'
-    source.parent.mkdir()
-    source.write_text('void Kernel() {}\n', encoding='utf-8')
 
     created = run_cli(
         'session-create',

@@ -1,4 +1,5 @@
 import json
+import subprocess
 from pathlib import Path
 
 from paddle_phi_analyzer.runtime.artifacts import ArtifactStore
@@ -12,22 +13,48 @@ from paddle_phi_analyzer.runtime.subprocess import (
     allowlisted_command,
 )
 
-COMMIT = 'a' * 40
-
 
 def _session(root: Path):
+    paddle = root / '.workspace' / 'paddle'
+    source = paddle / 'paddle' / 'kernel.cu'
+    source.parent.mkdir(parents=True)
+    source.write_text(
+        'PD_REGISTER_KERNEL(fixture, GPU, ALL_LAYOUT, Kernel, float) {}\n',
+        encoding='utf-8',
+    )
+    subprocess.run(['git', '-C', str(paddle), 'init'], check=True)
+    subprocess.run(['git', '-C', str(paddle), 'add', '.'], check=True)
+    subprocess.run(
+        [
+            'git',
+            '-C',
+            str(paddle),
+            '-c',
+            'user.name=Test',
+            '-c',
+            'user.email=test@example.com',
+            'commit',
+            '-m',
+            'fixture',
+        ],
+        check=True,
+        capture_output=True,
+    )
+    commit = subprocess.run(
+        ['git', '-C', str(paddle), 'rev-parse', 'HEAD'],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
     configs = root / 'configs'
     configs.mkdir()
     source_lock = configs / 'source.json'
     source_lock.write_text(
         json.dumps(
             {
-                'schema_version': 1,
-                'repository': 'https://example.invalid/Paddle.git',
-                'branch': 'develop',
-                'commit': COMMIT,
+                'schema_version': 2,
+                'commit': commit,
                 'workspace': '.workspace/paddle',
-                'shallow': True,
             }
         ),
         encoding='utf-8',
@@ -36,9 +63,8 @@ def _session(root: Path):
     target.write_text(
         json.dumps(
             {
-                'schema_version': 1,
+                'schema_version': 2,
                 'target_id': 'fixture-target',
-                'paddle_commit': COMMIT,
                 'kernel_name': 'fixture',
                 'backend': 'GPU',
                 'layout': 'ALL_LAYOUT',
@@ -55,16 +81,13 @@ def _session(root: Path):
             {
                 'schema_version': 1,
                 'profile_id': 'fixture-profile',
-                'paddle_commit': COMMIT,
+                'paddle_commit': commit,
                 'manifest': 'environment.json',
                 'fingerprint': 'b' * 64,
             }
         ),
         encoding='utf-8',
     )
-    source = root / 'paddle' / 'kernel.cu'
-    source.parent.mkdir()
-    source.write_text('void Kernel() {}\n', encoding='utf-8')
     store = SessionStore(root)
     return store, store.create(source_lock, target, profile)
 
