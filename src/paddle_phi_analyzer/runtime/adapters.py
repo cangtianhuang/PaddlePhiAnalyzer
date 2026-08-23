@@ -216,6 +216,7 @@ def _claim(
     capability_id: str,
     statement: str,
     evidence: tuple[str, ...],
+    authority: str = 'observed',
 ) -> Claim:
     return Claim(
         claim_id=content_id(
@@ -230,6 +231,7 @@ def _claim(
         disposition='observed',
         statement=statement,
         evidence=evidence,
+        authority=authority,
     )
 
 
@@ -273,6 +275,123 @@ def _string_list(
     if len(value) != len(set(value)):
         raise CapabilityInputError(f'{field} must not contain duplicates')
     return tuple(value)
+
+
+def _required_object(
+    context: CapabilityContext, field: str
+) -> dict[str, object]:
+    value = context.input_payload.get(field)
+    if not isinstance(value, dict) or not value:
+        raise CapabilityInputError(f'{field} must be a non-empty object')
+    return dict(value)
+
+
+def _external_contract(context: CapabilityContext) -> CapabilityResult:
+    capability_id = 'evidence.external-contract'
+    allowed = {
+        'contract_kind',
+        'subject',
+        'version',
+        'source',
+        'applicability',
+        'facts',
+        'effects',
+        'missing_effects',
+    }
+    unknown = sorted(set(context.input_payload) - allowed)
+    if unknown:
+        raise CapabilityInputError(
+            'external contract contains unknown fields: ' + ', '.join(unknown)
+        )
+    contract_kind = context.text('contract_kind')
+    if contract_kind not in {'public-api', 'header-summary', 'manual-fact'}:
+        raise CapabilityInputError(
+            'contract_kind must be public-api, header-summary or manual-fact'
+        )
+    subject = context.text('subject')
+    version = context.text('version')
+    source = _required_object(context, 'source')
+    source_type = source.get('type')
+    source_reference = source.get('reference')
+    if source_type not in {'public-api', 'header', 'manual'}:
+        raise CapabilityInputError(
+            'external source type must be public-api, header or manual'
+        )
+    if not isinstance(source_reference, str) or not source_reference:
+        raise CapabilityInputError('external source reference is required')
+    applicability = _required_object(context, 'applicability')
+    target = applicability.get('target')
+    if not isinstance(target, str) or not target:
+        raise CapabilityInputError('external applicability target is required')
+    facts = _required_object(context, 'facts')
+    effects = _required_object(context, 'effects')
+    raw_missing = context.input_payload.get('missing_effects')
+    if raw_missing is None:
+        raise CapabilityInputError(
+            'missing_effects must be explicitly provided, including when empty'
+        )
+    missing_effects = _string_list(
+        raw_missing, 'missing_effects', required=False
+    )
+    payload = {
+        'schema_version': 1,
+        'kind': 'external-contract',
+        'provenance': 'external',
+        'status': 'observed' if not missing_effects else 'unknown',
+        'contract_kind': contract_kind,
+        'subject': subject,
+        'version': version,
+        'source': {
+            'type': source_type,
+            'reference': source_reference,
+        },
+        'applicability': applicability,
+        'facts': facts,
+        'effects': effects,
+        'missing_effects': list(missing_effects),
+    }
+    ref = context.artifacts.put_json(
+        'external-contract',
+        'external-contract-v1',
+        payload,
+        tool_id=capability_id,
+        tool_version=_TOOL_VERSION,
+        environment_fingerprint=context.session.identity.environment_id,
+        parameters={
+            'contract_kind': contract_kind,
+            'subject': subject,
+            'version': version,
+            'applicability_target': target,
+        },
+    )
+    gaps = ()
+    if missing_effects:
+        gaps = (
+            _gap(
+                capability_id=capability_id,
+                code='external-contract-effects-missing',
+                statement=(
+                    'External contract does not declare all effects: '
+                    + ', '.join(missing_effects)
+                ),
+                evidence=(ref.artifact_id,),
+                required_for=context.session.policy.objective_ids,
+            ),
+        )
+    return CapabilityResult(
+        capability_id=capability_id,
+        status='incomplete' if gaps else 'ok',
+        artifacts=(ref,),
+        claims=(
+            _claim(
+                capability_id=capability_id,
+                statement=f'external contract supplied for {subject}@{version}',
+                evidence=(ref.artifact_id,),
+                authority='agent_assertion',
+            ),
+        ),
+        gaps=gaps,
+    )
 
 
 def _inventory(context: CapabilityContext) -> CapabilityResult:
@@ -1724,6 +1843,22 @@ def _acceptance(context: CapabilityContext) -> CapabilityResult:
 
 
 def register_frontend_capabilities(registry: Any) -> None:
+    registry.register(
+        CapabilityDescriptor(
+            capability_id='evidence.external-contract',
+            version='1',
+            description='Record an explicitly supplied external API contract',
+            produces=('external-contract',),
+            outputs=(
+                CapabilityOutputSpec(
+                    'external-contract', ('external-contract-v1',)
+                ),
+            ),
+            effects=('accept-external-evidence',),
+            failure_modes=('blocked', 'incomplete', 'recoverable'),
+        ),
+        _external_contract,
+    )
     registry.register(
         CapabilityDescriptor(
             capability_id='frontend.inventory',

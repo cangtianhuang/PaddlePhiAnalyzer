@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://paddlephi.example/schemas/runtime/external-contract-v1.schema.json",
+  "title": "Explicit external contract evidence",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "kind", "provenance", "status", "contract_kind", "subject", "version", "source", "applicability", "facts", "effects", "missing_effects"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "kind": {"const": "external-contract"},
+    "provenance": {"const": "external"},
+    "status": {"enum": ["observed", "unknown"]},
+    "contract_kind": {"enum": ["public-api", "header-summary", "manual-fact"]},
+    "subject": {"type": "string", "minLength": 1},
+    "version": {"type": "string", "minLength": 1},
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "reference"],
+      "properties": {
+        "type": {"enum": ["public-api", "header", "manual"]},
+        "reference": {"type": "string", "minLength": 1}
+      }
+    },
+    "applicability": {"type": "object", "minProperties": 1},
+    "facts": {"type": "object", "minProperties": 1},
+    "effects": {"type": "object", "minProperties": 1},
+    "missing_effects": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true}
+  }
+}

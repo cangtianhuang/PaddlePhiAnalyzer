@@ -87,6 +87,7 @@ def test_registry_exposes_frontend_adapters_and_unknown_is_blocked():
         'analysis.acceptance',
         'modeling.semantic-lower',
         'evidence.inspect',
+        'evidence.external-contract',
     } <= ids
     result = registry.invoke('frontend.inventory', {})
     assert result.status == 'blocked'
@@ -107,6 +108,41 @@ def test_descriptor_exposes_versioned_contract_projection():
     assert projected['inputs'][0]['name'] == 'source'
     assert projected['outputs'][0]['schemas'] == ['derived-v1']
     assert projected['acceptance_obligations'] == ['objective-v1']
+
+
+def test_external_contract_is_explicit_and_preserves_unknown_effects(tmp_path):
+    source_lock, target, profile = _session_root(tmp_path)
+    store = SessionStore(tmp_path)
+    session = store.create(source_lock, target, profile)
+    runtime = ExplorerRuntime(tmp_path, store=store)
+    parameters = {
+        'contract_kind': 'public-api',
+        'subject': 'library::lookup',
+        'version': 'paddle-7b507744',
+        'source': {'type': 'public-api', 'reference': 'docs/api/lookup.md'},
+        'applicability': {'target': 'load-gpu-float', 'dtype': 'float'},
+        'facts': {'return_type': 'DenseTensor *', 'throws': False},
+        'effects': {'memory': 'read-only', 'synchronization': 'unknown'},
+        'missing_effects': ['synchronization-order'],
+    }
+    receipt = runtime.execute(
+        ExecutionRequest(
+            session_id=session.session_id,
+            capability_id='evidence.external-contract',
+            parameters=parameters,
+        )
+    )
+
+    assert receipt.status == 'incomplete'
+    ref = receipt.result.artifacts[0]
+    assert ref.kind == 'external-contract'
+    assert ref.inputs == ()
+    payload = store.artifacts.load(ref.artifact_id)['payload']
+    assert payload['provenance'] == 'external'
+    assert payload['status'] == 'unknown'
+    assert receipt.result.claims[0].authority == 'agent_assertion'
+    assert receipt.result.gaps[0].code == 'external-contract-effects-missing'
+    assert store.audit(session.session_id)['status'] == 'ok'
 
 
 def test_registry_rejects_declared_output_schema_mismatch(tmp_path):
