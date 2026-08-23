@@ -12,6 +12,7 @@ from .capability_api import (
     CapabilityInputError,
 )
 from .contracts import (
+    AdapterResult,
     ArtifactDraft,
     ArtifactRef,
     CapabilityResult,
@@ -144,8 +145,6 @@ class CapabilityDescriptor:
             'version': self.version,
             'description': self.description,
             'requires': list(self.requires),
-            'consumes': list(self.consumes),
-            'produces': list(self.produces),
             'effects': list(self.effects),
             'failure_modes': list(self.failure_modes),
             'contract_version': self.contract_version,
@@ -264,7 +263,7 @@ class CapabilityRegistry:
             )
         if not descriptor.inputs:
             return None
-        bindings = dict(context.input_bindings)
+        bindings = dict(context.artifact_bindings)
         allowed = {item.name for item in descriptor.inputs}
         unexpected = sorted(set(bindings) - allowed)
         if unexpected:
@@ -312,10 +311,11 @@ class CapabilityRegistry:
     @staticmethod
     def _validate_output_specs(
         descriptor: CapabilityDescriptor,
-        result: CapabilityResult,
+        result: AdapterResult | CapabilityResult,
     ) -> CapabilityResult | None:
+        drafts = getattr(result, 'drafts', ())
         if (
-            len(result.artifacts) + len(result.drafts)
+            len(result.artifacts) + len(drafts)
             > descriptor.limits.max_output_artifacts
         ):
             return CapabilityRegistry._blocked(
@@ -361,7 +361,7 @@ class CapabilityRegistry:
             )
         if descriptor.persistence == 'receipt' and (
             result.artifacts
-            or result.drafts
+            or drafts
             or result.claims
             or result.gaps
             or result.mutations
@@ -379,7 +379,7 @@ class CapabilityRegistry:
             )
         outputs = tuple(
             (artifact.kind, artifact.schema) for artifact in result.artifacts
-        ) + tuple((draft.kind, draft.schema) for draft in result.drafts)
+        ) + tuple((draft.kind, draft.schema) for draft in drafts)
         if not descriptor.outputs or result.status not in {'ok', 'incomplete'}:
             return None
         counts = {
@@ -466,7 +466,20 @@ class CapabilityRegistry:
                     },
                 ),
             )
-        payload = input_payload or {}
+        payload = dict(context.parameters)
+        if input_payload is not None:
+            if not isinstance(input_payload, dict):
+                return CapabilityResult(
+                    capability_id=capability_id,
+                    status='blocked',
+                    diagnostics=(
+                        {
+                            'code': 'input-invalid',
+                            'message': 'capability input must be a JSON object',
+                        },
+                    ),
+                )
+            payload.update(input_payload)
         if not isinstance(payload, dict):
             return CapabilityResult(
                 capability_id=capability_id,
@@ -479,11 +492,17 @@ class CapabilityRegistry:
                 ),
             )
         registered = self._capabilities[capability_id]
-        input_bindings = context.input_bindings
-        input_artifacts = context.input_artifacts
-        if not input_bindings and registered.descriptor.inputs:
+        input_bindings = context.artifact_bindings
+        if (
+            input_payload is not None
+            and not input_bindings
+            and context._draft_writer is None
+            and registered.descriptor.inputs
+        ):
+            # Standalone registry callers from the pre-Runtime API may still
+            # pass artifact IDs in the payload. ExplorerRuntime never enters
+            # this branch: it always supplies explicit bindings.
             derived_bindings: list[tuple[str, tuple[str, ...]]] = []
-            derived_artifacts: list[str] = []
             for spec in registered.descriptor.inputs:
                 value = payload.get(spec.name)
                 if isinstance(value, str) and value:
@@ -495,20 +514,17 @@ class CapabilityRegistry:
                 else:
                     continue
                 derived_bindings.append((spec.name, artifact_ids))
-                derived_artifacts.extend(artifact_ids)
             input_bindings = tuple(derived_bindings)
-            input_artifacts = tuple(dict.fromkeys(derived_artifacts))
         invocation = CapabilityContext(
             project_root=context.project_root.resolve(),
             session=context.session,
             artifacts=context.artifacts,
-            input_payload=dict(payload),
-            input_artifacts=input_artifacts,
-            input_bindings=input_bindings,
+            parameters=dict(payload),
+            artifact_bindings=input_bindings,
             evidence=context.evidence,
+            draft_writer=context._draft_writer,
         )
-        if input_bindings != context.input_bindings:
-            context = invocation
+        context = invocation
         requirement_error = self._preflight_requires(
             registered.descriptor, context
         )
@@ -557,28 +573,6 @@ class CapabilityRegistry:
                         {'code': 'input-invalid', 'message': str(error)},
                     ),
                 )
-        unexpected_inputs = sorted(
-            {
-                ref.kind
-                for ref in input_refs
-                if registered.descriptor.consumes
-                and ref.kind not in registered.descriptor.consumes
-            }
-        )
-        if unexpected_inputs:
-            return CapabilityResult(
-                capability_id=capability_id,
-                status='blocked',
-                diagnostics=(
-                    {
-                        'code': 'input-artifact-kind-invalid',
-                        'message': (
-                            'handler received undeclared artifact kinds: '
-                            + ', '.join(unexpected_inputs)
-                        ),
-                    },
-                ),
-            )
         input_contract_error = self._validate_input_specs(
             registered.descriptor,
             context,
@@ -586,6 +580,28 @@ class CapabilityRegistry:
         )
         if input_contract_error is not None:
             return input_contract_error
+        if not registered.descriptor.inputs and registered.descriptor.consumes:
+            unexpected_inputs = sorted(
+                {
+                    ref.kind
+                    for ref in input_refs
+                    if ref.kind not in registered.descriptor.consumes
+                }
+            )
+            if unexpected_inputs:
+                return CapabilityResult(
+                    capability_id=capability_id,
+                    status='blocked',
+                    diagnostics=(
+                        {
+                            'code': 'input-artifact-kind-invalid',
+                            'message': (
+                                'handler received undeclared artifact kinds: '
+                                + ', '.join(unexpected_inputs)
+                            ),
+                        },
+                    ),
+                )
         try:
             result = registered.handler(invocation)
         except CapabilityInputError as error:
@@ -624,7 +640,7 @@ class CapabilityRegistry:
                     },
                 ),
             )
-        if not isinstance(result, CapabilityResult):
+        if not isinstance(result, (AdapterResult, CapabilityResult)):
             return CapabilityResult(
                 capability_id=capability_id,
                 status='recoverable',
@@ -632,9 +648,25 @@ class CapabilityRegistry:
                 diagnostics=(
                     {
                         'code': 'capability-contract-invalid',
-                        'message': 'handler did not return CapabilityResult',
+                        'message': 'handler did not return AdapterResult',
                     },
                 ),
+            )
+        if (
+            isinstance(result, AdapterResult)
+            and context._draft_writer is not None
+            and context._drafts
+        ):
+            result = AdapterResult(
+                capability_id=result.capability_id,
+                status=result.status,
+                drafts=tuple(context._drafts),
+                claims=result.claims,
+                gaps=result.gaps,
+                mutations=result.mutations,
+                observations=result.observations,
+                diagnostics=result.diagnostics,
+                retryable=result.retryable,
             )
         if result.capability_id != capability_id:
             return CapabilityResult(
@@ -691,8 +723,9 @@ class CapabilityRegistry:
                     },
                 ),
             )
-        if not isinstance(result.drafts, tuple) or not all(
-            isinstance(draft, ArtifactDraft) for draft in result.drafts
+        drafts = getattr(result, 'drafts', ())
+        if not isinstance(drafts, tuple) or not all(
+            isinstance(draft, ArtifactDraft) for draft in drafts
         ):
             return CapabilityResult(
                 capability_id=capability_id,
@@ -705,7 +738,7 @@ class CapabilityRegistry:
                     },
                 ),
             )
-        if result.artifacts and result.drafts:
+        if result.artifacts and drafts:
             return CapabilityResult(
                 capability_id=capability_id,
                 status='recoverable',
@@ -717,7 +750,7 @@ class CapabilityRegistry:
                     },
                 ),
             )
-        output_keys = tuple(draft.output_key for draft in result.drafts)
+        output_keys = tuple(draft.output_key for draft in drafts)
         if len(output_keys) != len(set(output_keys)):
             return CapabilityResult(
                 capability_id=capability_id,
@@ -750,11 +783,16 @@ class CapabilityRegistry:
         )
         if output_contract_error is not None:
             return output_contract_error
+        declared_kinds = {
+            output.kind for output in registered.descriptor.outputs
+        }
+        if not declared_kinds:
+            declared_kinds = set(registered.descriptor.produces)
         unexpected_kinds = sorted(
             {
                 artifact.kind
                 for artifact in result.artifacts
-                if artifact.kind not in registered.descriptor.produces
+                if artifact.kind not in declared_kinds
             }
         )
         if unexpected_kinds:

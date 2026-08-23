@@ -6,21 +6,19 @@ from typing import Any
 
 from .capabilities import CapabilityDescriptor, CapabilityInputSpec
 from .capability_api import CapabilityContext, CapabilityInputError
-from .contracts import CapabilityResult, ScopeExpansion
+from .contracts import AdapterResult, ScopeExpansion
 from .evidence import inspect_evidence
 
 
-def _scope_expand(context: CapabilityContext) -> CapabilityResult:
+def _scope_expand(context: CapabilityContext) -> AdapterResult:
     capability_id = 'scope.expand'
     raw_path = context.text('path')
     reason = context.text('reason')
-    source_artifact = context.input_payload.get('source_artifact')
-    source_event = context.input_payload.get('source_event')
-    if source_artifact is not None and not isinstance(source_artifact, str):
-        raise CapabilityInputError('source_artifact must be an artifact ID')
+    source_artifact = context.artifact_id('source_artifact', required=False)
+    source_event = context.parameters.get('source_event')
     if source_event is not None and not isinstance(source_event, str):
         raise CapabilityInputError('source_event must be an event ID')
-    binding_ids = dict(context.input_bindings).get('source_artifact', ())
+    binding_ids = dict(context.artifact_bindings).get('source_artifact', ())
     if source_artifact is not None and binding_ids != (source_artifact,):
         raise CapabilityInputError(
             'source_artifact must be supplied through the named input binding'
@@ -64,7 +62,7 @@ def _scope_expand(context: CapabilityContext) -> CapabilityResult:
         source_event=source_event,
         budget=budget,
     )
-    return CapabilityResult(
+    return AdapterResult(
         capability_id=capability_id,
         status='ok',
         mutations=(mutation,),

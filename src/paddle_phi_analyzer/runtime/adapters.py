@@ -44,7 +44,7 @@ from .capabilities import (
 )
 from .capability_api import CapabilityContext, CapabilityInputError
 from .contracts import (
-    CapabilityResult,
+    AdapterResult,
     Claim,
     ContractError,
     EvidenceConflict,
@@ -298,18 +298,7 @@ def _claim(
 
 
 def _bound_ids(context: CapabilityContext, name: str) -> tuple[str, ...]:
-    bindings = dict(context.input_bindings)
-    ids = bindings.get(name)
-    if ids is not None:
-        return ids
-    value = context.input_payload.get(name)
-    if isinstance(value, str) and value:
-        return (value,)
-    if isinstance(value, list) and all(
-        isinstance(item, str) and item for item in value
-    ):
-        return tuple(value)
-    return ()
+    return context.artifact_ids(name, required=False)
 
 
 def _artifact_reference(
@@ -342,13 +331,13 @@ def _string_list(
 def _required_object(
     context: CapabilityContext, field: str
 ) -> dict[str, object]:
-    value = context.input_payload.get(field)
+    value = context.parameters.get(field)
     if not isinstance(value, dict) or not value:
         raise CapabilityInputError(f'{field} must be a non-empty object')
     return dict(value)
 
 
-def _external_contract(context: CapabilityContext) -> CapabilityResult:
+def _external_contract(context: CapabilityContext) -> AdapterResult:
     capability_id = 'evidence.external-contract'
     allowed = {
         'contract_kind',
@@ -360,7 +349,7 @@ def _external_contract(context: CapabilityContext) -> CapabilityResult:
         'effects',
         'missing_effects',
     }
-    unknown = sorted(set(context.input_payload) - allowed)
+    unknown = sorted(set(context.parameters) - allowed)
     if unknown:
         raise CapabilityInputError(
             'external contract contains unknown fields: ' + ', '.join(unknown)
@@ -387,7 +376,7 @@ def _external_contract(context: CapabilityContext) -> CapabilityResult:
         raise CapabilityInputError('external applicability target is required')
     facts = _required_object(context, 'facts')
     effects = _required_object(context, 'effects')
-    raw_missing = context.input_payload.get('missing_effects')
+    raw_missing = context.parameters.get('missing_effects')
     if raw_missing is None:
         raise CapabilityInputError(
             'missing_effects must be explicitly provided, including when empty'
@@ -412,7 +401,7 @@ def _external_contract(context: CapabilityContext) -> CapabilityResult:
         'effects': effects,
         'missing_effects': list(missing_effects),
     }
-    ref = context.artifacts.put_json(
+    ref = context.draft_json(
         'external-contract',
         'external-contract-v1',
         payload,
@@ -440,7 +429,7 @@ def _external_contract(context: CapabilityContext) -> CapabilityResult:
                 required_for=context.session.policy.objective_ids,
             ),
         )
-    return CapabilityResult(
+    return AdapterResult(
         capability_id=capability_id,
         status='incomplete' if gaps else 'ok',
         artifacts=(ref,),
@@ -456,9 +445,9 @@ def _external_contract(context: CapabilityContext) -> CapabilityResult:
     )
 
 
-def _inventory(context: CapabilityContext) -> CapabilityResult:
+def _inventory(context: CapabilityContext) -> AdapterResult:
     capability_id = 'frontend.inventory'
-    raw_path = context.input_payload.get('path')
+    raw_path = context.parameters.get('path')
     if raw_path is None:
         raw_path = context.session.scope_paths[0]
     if not isinstance(raw_path, str) or not raw_path:
@@ -467,8 +456,8 @@ def _inventory(context: CapabilityContext) -> CapabilityResult:
     target = descriptor_from_path(
         path,
         project_root=context.project_root,
-        target_id=context.input_payload.get('target_id'),
-        language=str(context.input_payload.get('language') or 'auto'),
+        target_id=context.parameters.get('target_id'),
+        language=str(context.parameters.get('language') or 'auto'),
     )
     inventory = build_inventory(
         target,
@@ -477,7 +466,7 @@ def _inventory(context: CapabilityContext) -> CapabilityResult:
         max_bytes=context.integer('max_bytes', default=128 * 1024 * 1024),
     )
     payload = inventory.to_dict(context.project_root)
-    ref = context.artifacts.put_json(
+    ref = context.draft_json(
         'inventory',
         'inventory-v1',
         payload,
@@ -502,7 +491,7 @@ def _inventory(context: CapabilityContext) -> CapabilityResult:
                 evidence=(ref.artifact_id,),
             ),
         )
-    return CapabilityResult(
+    return AdapterResult(
         capability_id=capability_id,
         status='incomplete' if gaps else 'ok',
         artifacts=(ref,),
@@ -518,15 +507,15 @@ def _inventory(context: CapabilityContext) -> CapabilityResult:
     )
 
 
-def _kernel_discover(context: CapabilityContext) -> CapabilityResult:
+def _kernel_discover(context: CapabilityContext) -> AdapterResult:
     capability_id = 'frontend.kernel-discover'
-    inventory_id = context.text('inventory_artifact')
+    inventory_id = context.artifact_id('inventory_artifact')
     inventory = _inventory_from_payload(
         _payload(context, inventory_id), project_root=context.project_root
     )
     discovery = discover_kernels(inventory, project_root=context.project_root)
     payload = discovery.to_dict(context.project_root)
-    ref = context.artifacts.put_json(
+    ref = context.draft_json(
         'kernel-discovery',
         'kernel-discovery-v1',
         payload,
@@ -547,7 +536,7 @@ def _kernel_discover(context: CapabilityContext) -> CapabilityResult:
         for item in payload['diagnostics']
         if isinstance(item, dict)
     )
-    return CapabilityResult(
+    return AdapterResult(
         capability_id=capability_id,
         status='incomplete' if gaps else 'ok',
         artifacts=(ref,),
@@ -563,9 +552,9 @@ def _kernel_discover(context: CapabilityContext) -> CapabilityResult:
     )
 
 
-def _ast_build(context: CapabilityContext) -> CapabilityResult:
+def _ast_build(context: CapabilityContext) -> AdapterResult:
     capability_id = 'frontend.ast-build'
-    raw_source = context.input_payload.get('source')
+    raw_source = context.parameters.get('source')
     if raw_source is None:
         raw_source = context.session.scope_paths[0]
     if not isinstance(raw_source, str) or not raw_source:
@@ -574,8 +563,8 @@ def _ast_build(context: CapabilityContext) -> CapabilityResult:
     profile = load_locked_header_profile(
         context.project_root / context.session.identity.profile_path
     )
-    compile_database = context.input_payload.get('compile_database')
-    normalized_command = context.input_payload.get('normalized_command')
+    compile_database = context.parameters.get('compile_database')
+    normalized_command = context.parameters.get('normalized_command')
     compile_path = (
         context.path(compile_database, require_scope=False)
         if isinstance(compile_database, str)
@@ -586,7 +575,7 @@ def _ast_build(context: CapabilityContext) -> CapabilityResult:
         if isinstance(normalized_command, str)
         else None
     )
-    entry = context.input_payload.get('entry')
+    entry = context.parameters.get('entry')
     if entry is not None and not isinstance(entry, str):
         raise ValueError('entry must be a string when provided')
     bundle = prepare_ast_artifact(
@@ -613,7 +602,7 @@ def _ast_build(context: CapabilityContext) -> CapabilityResult:
         'normalized_command': command_payload,
         'diagnostics': diagnostics,
     }
-    ref = context.artifacts.put_json(
+    ref = context.draft_json(
         'ast',
         'generic-ast-manifest-v1',
         payload,
@@ -636,7 +625,7 @@ def _ast_build(context: CapabilityContext) -> CapabilityResult:
                 severity='warning',
             ),
         )
-    return CapabilityResult(
+    return AdapterResult(
         capability_id=capability_id,
         status='incomplete' if gaps else 'ok',
         artifacts=(ref,),
@@ -651,15 +640,15 @@ def _ast_build(context: CapabilityContext) -> CapabilityResult:
     )
 
 
-def _semantic(context: CapabilityContext) -> CapabilityResult:
+def _semantic(context: CapabilityContext) -> AdapterResult:
     capability_id = 'frontend.semantic'
-    ast_id = context.text('ast_artifact')
+    ast_id = context.artifact_id('ast_artifact')
     payload = _payload(context, ast_id)
     ast_payload = payload.get('ast')
     if not isinstance(ast_payload, dict):
         raise ValueError('AST artifact payload is missing ast')
     unit = AstUnit.from_dict(ast_payload)
-    entry = context.input_payload.get('entry')
+    entry = context.parameters.get('entry')
     if entry is not None and not isinstance(entry, str):
         raise ValueError('entry must be a string when provided')
     semantic = analyze_ast_unit(
@@ -667,7 +656,7 @@ def _semantic(context: CapabilityContext) -> CapabilityResult:
         project_root=context.project_root,
         entry=entry,
     )
-    ref = context.artifacts.put_json(
+    ref = context.draft_json(
         'semantic',
         'clang-semantic-facts-v1',
         semantic,
@@ -689,7 +678,7 @@ def _semantic(context: CapabilityContext) -> CapabilityResult:
         for item in semantic.get('gaps', [])
         if isinstance(item, dict)
     )
-    return CapabilityResult(
+    return AdapterResult(
         capability_id=capability_id,
         status='incomplete' if gaps else 'ok',
         artifacts=(ref,),
@@ -709,16 +698,16 @@ def _semantic(context: CapabilityContext) -> CapabilityResult:
     )
 
 
-def _semantic_lower(context: CapabilityContext) -> CapabilityResult:
+def _semantic_lower(context: CapabilityContext) -> AdapterResult:
     capability_id = 'modeling.semantic-lower'
-    ast_id = context.text('ast_artifact')
+    ast_id = context.artifact_id('ast_artifact')
     payload = _payload(context, ast_id)
     ast_payload = payload.get('ast')
     if not isinstance(ast_payload, dict):
         raise ValueError('AST artifact payload is missing ast')
     entry = context.text('entry')
-    entry_type = context.input_payload.get('entry_type')
-    target_dtype = context.input_payload.get('target_dtype')
+    entry_type = context.parameters.get('entry_type')
+    target_dtype = context.parameters.get('target_dtype')
     if entry_type is not None and not isinstance(entry_type, str):
         raise ValueError('entry_type must be a string when provided')
     if target_dtype is not None and not isinstance(target_dtype, str):
@@ -731,7 +720,7 @@ def _semantic_lower(context: CapabilityContext) -> CapabilityResult:
         entry_type=entry_type,
         target_dtype=target_dtype,
     )
-    ref = context.artifacts.put_json(
+    ref = context.draft_json(
         'semantic-model',
         'generic-kernel-semantic-model-v1',
         semantic,
@@ -758,7 +747,7 @@ def _semantic_lower(context: CapabilityContext) -> CapabilityResult:
         for item in semantic.get('gaps', [])
         if isinstance(item, dict)
     )
-    return CapabilityResult(
+    return AdapterResult(
         capability_id=capability_id,
         status='incomplete' if gaps else 'ok',
         artifacts=(ref,),
@@ -778,19 +767,11 @@ def _semantic_lower(context: CapabilityContext) -> CapabilityResult:
     )
 
 
-def _dependency_graph(context: CapabilityContext) -> CapabilityResult:
+def _dependency_graph(context: CapabilityContext) -> AdapterResult:
     capability_id = 'modeling.dependency-graph'
-    candidate_id = context.text('candidate_artifact')
-    model_ids = context.input_payload.get('model_artifacts', [])
-    selection_ids = context.input_payload.get('selection_artifacts', [])
-    if not isinstance(model_ids, list) or not all(
-        isinstance(item, str) and item for item in model_ids
-    ):
-        raise CapabilityInputError('model_artifacts must be a string array')
-    if not isinstance(selection_ids, list) or not all(
-        isinstance(item, str) and item for item in selection_ids
-    ):
-        raise CapabilityInputError('selection_artifacts must be a string array')
+    candidate_id = context.artifact_id('candidate_artifact')
+    model_ids = context.artifact_ids('model_artifacts')
+    selection_ids = context.artifact_ids('selection_artifacts')
     candidate_payload = _payload(context, candidate_id)
     if not isinstance(candidate_payload.get('candidates'), list):
         raise CapabilityInputError(
@@ -817,7 +798,7 @@ def _dependency_graph(context: CapabilityContext) -> CapabilityResult:
             artifact_refs[item] for item in selection_ids
         ),
     )
-    ref = context.artifacts.put_json(
+    ref = context.draft_json(
         'dependency-graph',
         'dependency-graph-manifest-v1',
         graph,
@@ -843,7 +824,7 @@ def _dependency_graph(context: CapabilityContext) -> CapabilityResult:
         for item in graph.get('gaps', [])
         if isinstance(item, dict)
     )
-    return CapabilityResult(
+    return AdapterResult(
         capability_id=capability_id,
         status='incomplete' if gaps else 'ok',
         artifacts=(ref,),
@@ -858,9 +839,9 @@ def _dependency_graph(context: CapabilityContext) -> CapabilityResult:
     )
 
 
-def _boundary_contracts(context: CapabilityContext) -> CapabilityResult:
+def _boundary_contracts(context: CapabilityContext) -> AdapterResult:
     capability_id = 'analysis.boundary-contracts'
-    semantic_id = context.text('semantic_artifact')
+    semantic_id = context.artifact_id('semantic_artifact')
     semantic_payload = _payload(context, semantic_id)
     if not isinstance(
         semantic_payload.get('analysis_format'), str
@@ -883,7 +864,7 @@ def _boundary_contracts(context: CapabilityContext) -> CapabilityResult:
         'gaps': graph_gaps,
         'readiness': 'with_gaps' if graph_gaps else 'complete',
     }
-    ref = context.artifacts.put_json(
+    ref = context.draft_json(
         'boundary-contracts',
         'boundary-contracts-manifest-v1',
         payload,
@@ -906,7 +887,7 @@ def _boundary_contracts(context: CapabilityContext) -> CapabilityResult:
         for item in graph_gaps
         if isinstance(item, dict)
     )
-    return CapabilityResult(
+    return AdapterResult(
         capability_id=capability_id,
         status='incomplete' if gaps else 'ok',
         artifacts=(ref,),
@@ -921,10 +902,10 @@ def _boundary_contracts(context: CapabilityContext) -> CapabilityResult:
     )
 
 
-def _symbolic_paths(context: CapabilityContext) -> CapabilityResult:
+def _symbolic_paths(context: CapabilityContext) -> AdapterResult:
     capability_id = 'analysis.symbolic-paths'
-    semantic_id = context.text('semantic_artifact')
-    contract_id = context.text('contracts_artifact')
+    semantic_id = context.artifact_id('semantic_artifact')
+    contract_id = context.artifact_id('contracts_artifact')
     semantic_payload = _payload(context, semantic_id)
     contract_payload = _payload(context, contract_id)
     _require_artifact_binding(contract_payload, 'semantic', semantic_id)
@@ -991,7 +972,7 @@ def _symbolic_paths(context: CapabilityContext) -> CapabilityResult:
         'coverage': coverage,
         'readiness': 'complete' if not gaps else 'with_gaps',
     }
-    ref = context.artifacts.put_json(
+    ref = context.draft_json(
         'symbolic-paths',
         'symbolic-paths-manifest-v1',
         payload,
@@ -1016,7 +997,7 @@ def _symbolic_paths(context: CapabilityContext) -> CapabilityResult:
         for item in gaps
         if isinstance(item, dict)
     )
-    return CapabilityResult(
+    return AdapterResult(
         capability_id=capability_id,
         status='incomplete' if result_gaps else 'ok',
         artifacts=(ref,),
@@ -1031,11 +1012,11 @@ def _symbolic_paths(context: CapabilityContext) -> CapabilityResult:
     )
 
 
-def _generic_proof(context: CapabilityContext) -> CapabilityResult:
+def _generic_proof(context: CapabilityContext) -> AdapterResult:
     capability_id = 'analysis.generic-proof'
-    semantic_id = context.text('semantic_artifact')
-    contract_id = context.text('contracts_artifact')
-    paths_id = context.text('paths_artifact')
+    semantic_id = context.artifact_id('semantic_artifact')
+    contract_id = context.artifact_id('contracts_artifact')
+    paths_id = context.artifact_id('paths_artifact')
     semantic_payload = _payload(context, semantic_id)
     contract_payload = _payload(context, contract_id)
     paths_payload = _payload(context, paths_id)
@@ -1098,7 +1079,7 @@ def _generic_proof(context: CapabilityContext) -> CapabilityResult:
         },
         **proof,
     }
-    ref = context.artifacts.put_json(
+    ref = context.draft_json(
         'generic-proof',
         'generic-proof-manifest-v1',
         payload,
@@ -1129,7 +1110,7 @@ def _generic_proof(context: CapabilityContext) -> CapabilityResult:
         for item in proof.get('blockers', [])
         if isinstance(item, dict)
     )
-    return CapabilityResult(
+    return AdapterResult(
         capability_id=capability_id,
         status='incomplete' if result_gaps else 'ok',
         artifacts=(ref,),
@@ -1144,11 +1125,11 @@ def _generic_proof(context: CapabilityContext) -> CapabilityResult:
     )
 
 
-def _generic_report(context: CapabilityContext) -> CapabilityResult:
+def _generic_report(context: CapabilityContext) -> AdapterResult:
     capability_id = 'report.generic-analysis'
-    contract_id = context.text('contracts_artifact')
-    paths_id = context.text('paths_artifact')
-    proof_id = context.text('proof_artifact')
+    contract_id = context.artifact_id('contracts_artifact')
+    paths_id = context.artifact_id('paths_artifact')
+    proof_id = context.artifact_id('proof_artifact')
     contract_payload = _payload(context, contract_id)
     paths_payload = _payload(context, paths_id)
     proof_payload = _payload(context, proof_id)
@@ -1240,7 +1221,7 @@ def _generic_report(context: CapabilityContext) -> CapabilityResult:
             },
         },
     }
-    ref = context.artifacts.put_json(
+    ref = context.draft_json(
         'generic-report',
         'generic-kernel-analysis-report-v1',
         payload,
@@ -1265,7 +1246,7 @@ def _generic_report(context: CapabilityContext) -> CapabilityResult:
         for item in blockers
         if isinstance(item, dict)
     )
-    return CapabilityResult(
+    return AdapterResult(
         capability_id=capability_id,
         status='incomplete' if result_gaps else 'ok',
         artifacts=(ref,),
@@ -1280,7 +1261,7 @@ def _generic_report(context: CapabilityContext) -> CapabilityResult:
     )
 
 
-def _evidence_conflict(context: CapabilityContext) -> CapabilityResult:
+def _evidence_conflict(context: CapabilityContext) -> AdapterResult:
     capability_id = 'evidence.conflict'
     source_artifacts = _bound_ids(context, 'source_artifacts')
     if len(source_artifacts) < 2:
@@ -1288,7 +1269,7 @@ def _evidence_conflict(context: CapabilityContext) -> CapabilityResult:
             'evidence conflict needs at least two source artifacts'
         )
     source_claims = _string_list(
-        context.input_payload.get('source_claims'),
+        context.parameters.get('source_claims'),
         'source_claims',
         required=False,
     )
@@ -1310,12 +1291,12 @@ def _evidence_conflict(context: CapabilityContext) -> CapabilityResult:
     }:
         raise CapabilityInputError('conflict domain is invalid')
     statement = context.text('statement')
-    locations_value = context.input_payload.get('locations', [])
+    locations_value = context.parameters.get('locations', [])
     if not isinstance(locations_value, list) or not all(
         isinstance(item, dict) for item in locations_value
     ):
         raise CapabilityInputError('locations must be an object array')
-    observations_value = context.input_payload.get('observations', [])
+    observations_value = context.parameters.get('observations', [])
     if not isinstance(observations_value, list) or not all(
         isinstance(item, dict) for item in observations_value
     ):
@@ -1346,7 +1327,7 @@ def _evidence_conflict(context: CapabilityContext) -> CapabilityResult:
         _artifact_reference(context, artifact_id)
         for artifact_id in source_artifacts
     ]
-    ref = context.artifacts.put_json(
+    ref = context.draft_json(
         'evidence-conflict',
         'evidence-conflict-v1',
         payload,
@@ -1368,7 +1349,7 @@ def _evidence_conflict(context: CapabilityContext) -> CapabilityResult:
         required_for=context.session.policy.objective_ids,
         recovery_obligations=(_conflict_recovery(),),
     )
-    return CapabilityResult(
+    return AdapterResult(
         capability_id=capability_id,
         status='incomplete',
         artifacts=(ref,),
@@ -1383,9 +1364,9 @@ def _evidence_conflict(context: CapabilityContext) -> CapabilityResult:
     )
 
 
-def _evidence_reconcile(context: CapabilityContext) -> CapabilityResult:
+def _evidence_reconcile(context: CapabilityContext) -> AdapterResult:
     capability_id = 'evidence.reconcile'
-    conflict_id = context.text('conflict_artifact')
+    conflict_id = context.artifact_id('conflict_artifact')
     conflict_payload = _payload(context, conflict_id)
     try:
         conflict = EvidenceConflict.from_dict(conflict_payload)
@@ -1428,7 +1409,7 @@ def _evidence_reconcile(context: CapabilityContext) -> CapabilityResult:
         _artifact_reference(context, artifact_id)
         for artifact_id in evidence_artifacts
     ]
-    ref = context.artifacts.put_json(
+    ref = context.draft_json(
         'evidence-reconciliation',
         'evidence-reconciliation-v1',
         payload,
@@ -1442,7 +1423,7 @@ def _evidence_reconcile(context: CapabilityContext) -> CapabilityResult:
             'domain': conflict.domain,
         },
     )
-    return CapabilityResult(
+    return AdapterResult(
         capability_id=capability_id,
         status='ok',
         artifacts=(ref,),
@@ -1456,7 +1437,7 @@ def _evidence_reconcile(context: CapabilityContext) -> CapabilityResult:
     )
 
 
-def _evidence_review(context: CapabilityContext) -> CapabilityResult:
+def _evidence_review(context: CapabilityContext) -> AdapterResult:
     capability_id = 'evidence.review'
     reviewed_artifacts = _bound_ids(context, 'reviewed_artifacts')
     if not reviewed_artifacts:
@@ -1469,7 +1450,7 @@ def _evidence_review(context: CapabilityContext) -> CapabilityResult:
             'disposition must be affirmed, questioned or noted'
         )
     questions = _string_list(
-        context.input_payload.get('questions'),
+        context.parameters.get('questions'),
         'questions',
         required=False,
     )
@@ -1484,7 +1465,7 @@ def _evidence_review(context: CapabilityContext) -> CapabilityResult:
             for artifact_id in reviewed_artifacts
         ],
     }
-    ref = context.artifacts.put_json(
+    ref = context.draft_json(
         'evidence-review',
         'evidence-review-v1',
         payload,
@@ -1497,7 +1478,7 @@ def _evidence_review(context: CapabilityContext) -> CapabilityResult:
             'disposition': disposition,
         },
     )
-    return CapabilityResult(
+    return AdapterResult(
         capability_id=capability_id,
         status='ok',
         artifacts=(ref,),
@@ -1511,10 +1492,10 @@ def _evidence_review(context: CapabilityContext) -> CapabilityResult:
     )
 
 
-def _acceptance(context: CapabilityContext) -> CapabilityResult:
+def _acceptance(context: CapabilityContext) -> AdapterResult:
     capability_id = 'analysis.acceptance'
-    proof_id = context.text('proof_artifact')
-    report_id = context.input_payload.get('report_artifact')
+    proof_id = context.artifact_id('proof_artifact')
+    report_id = context.artifact_id('report_artifact', required=False)
     if report_id is not None and (
         not isinstance(report_id, str) or not report_id
     ):
@@ -1835,7 +1816,7 @@ def _acceptance(context: CapabilityContext) -> CapabilityResult:
             else f'{len(effective_blockers)} proof obligations remain unresolved'
         ),
     }
-    ref = context.artifacts.put_json(
+    ref = context.draft_json(
         'acceptance',
         'acceptance-gate-v1',
         payload,
@@ -1873,7 +1854,7 @@ def _acceptance(context: CapabilityContext) -> CapabilityResult:
         )
         for item in effective_blockers
     )
-    return CapabilityResult(
+    return AdapterResult(
         capability_id=capability_id,
         status='incomplete' if gaps else 'ok',
         artifacts=(ref,),

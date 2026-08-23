@@ -763,6 +763,35 @@ class CapabilityResult:
     capability_id: str
     status: str
     artifacts: tuple[ArtifactRef, ...] = ()
+    claims: tuple[Claim, ...] = ()
+    gaps: tuple[Gap, ...] = ()
+    mutations: tuple[ScopeExpansion, ...] = ()
+    observations: tuple[dict[str, object], ...] = ()
+    diagnostics: tuple[dict[str, object], ...] = ()
+    retryable: bool = False
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            'schema_version': CONTRACT_VERSION,
+            'capability_id': self.capability_id,
+            'status': self.status,
+            'artifacts': [item.to_dict() for item in self.artifacts],
+            'claims': [item.to_dict() for item in self.claims],
+            'gaps': [item.to_dict() for item in self.gaps],
+            'mutations': [item.to_dict() for item in self.mutations],
+            'observations': list(self.observations),
+            'diagnostics': list(self.diagnostics),
+            'retryable': self.retryable,
+        }
+
+
+@dataclass(frozen=True)
+class AdapterResult:
+    """Untrusted adapter output before Runtime materializes draft artifacts."""
+
+    capability_id: str
+    status: str
+    artifacts: tuple[ArtifactRef, ...] = ()
     drafts: tuple[ArtifactDraft, ...] = ()
     claims: tuple[Claim, ...] = ()
     gaps: tuple[Gap, ...] = ()

@@ -4,7 +4,7 @@ from pathlib import Path
 
 from paddle_phi_analyzer.runtime.artifacts import ArtifactStore
 from paddle_phi_analyzer.runtime.capability_api import CapabilityContext
-from paddle_phi_analyzer.runtime.contracts import CapabilityResult
+from paddle_phi_analyzer.runtime.contracts import AdapterResult
 from paddle_phi_analyzer.runtime.session import SessionStore
 from paddle_phi_analyzer.runtime.subprocess import (
     LocalProcessRunner,
@@ -154,7 +154,7 @@ def test_subprocess_adapter_sends_canonical_request_and_returns_draft(tmp_path):
 
     result = adapter(_context(tmp_path, session))
 
-    assert isinstance(result, CapabilityResult)
+    assert isinstance(result, AdapterResult)
     assert result.status == 'ok'
     assert result.drafts[0].output_key == 'one'
     request = json.loads(runner.stdin)

@@ -11,8 +11,8 @@ from typing import Protocol
 
 from .capability_api import CapabilityContext
 from .contracts import (
+    AdapterResult,
     ArtifactDraft,
-    CapabilityResult,
     ContractError,
     required_string,
 )
@@ -136,10 +136,10 @@ class LocalSubprocessAdapter:
             {
                 'protocol_version': PROTOCOL_VERSION,
                 'capability_id': self.capability_id,
-                'parameters': context.input_payload,
+                'parameters': context.parameters,
                 'inputs': [
                     {'name': name, 'artifact_ids': list(ids)}
-                    for name, ids in context.input_bindings
+                    for name, ids in context.artifact_bindings
                 ],
                 'session': {
                     'session_id': context.session.session_id,
@@ -152,11 +152,11 @@ class LocalSubprocessAdapter:
             sort_keys=True,
         )
 
-    def __call__(self, context: CapabilityContext) -> CapabilityResult:
+    def __call__(self, context: CapabilityContext) -> AdapterResult:
         try:
             request = self._canonical_request(context)
         except (TypeError, ValueError) as error:
-            return CapabilityResult(
+            return AdapterResult(
                 capability_id=self.capability_id,
                 status='recoverable',
                 retryable=False,
@@ -180,7 +180,7 @@ class LocalSubprocessAdapter:
                 cwd=context.project_root,
             )
         except Exception as error:
-            return CapabilityResult(
+            return AdapterResult(
                 capability_id=self.capability_id,
                 status='recoverable',
                 retryable=True,
@@ -196,7 +196,7 @@ class LocalSubprocessAdapter:
             len(output.encode('utf-8')) + len(result.stderr.encode('utf-8'))
             > self.max_output_bytes
         ):
-            return CapabilityResult(
+            return AdapterResult(
                 capability_id=self.capability_id,
                 status='recoverable',
                 retryable=False,
@@ -208,7 +208,7 @@ class LocalSubprocessAdapter:
                 ),
             )
         if result.returncode is None:
-            return CapabilityResult(
+            return AdapterResult(
                 capability_id=self.capability_id,
                 status='recoverable',
                 retryable=True,
@@ -220,7 +220,7 @@ class LocalSubprocessAdapter:
                 ),
             )
         if result.returncode != 0:
-            return CapabilityResult(
+            return AdapterResult(
                 capability_id=self.capability_id,
                 status='recoverable',
                 retryable=True,
@@ -278,7 +278,7 @@ class LocalSubprocessAdapter:
             ValueError,
             json.JSONDecodeError,
         ) as error:
-            return CapabilityResult(
+            return AdapterResult(
                 capability_id=self.capability_id,
                 status='recoverable',
                 retryable=False,
@@ -289,7 +289,7 @@ class LocalSubprocessAdapter:
                     },
                 ),
             )
-        return CapabilityResult(
+        return AdapterResult(
             capability_id=self.capability_id,
             status=status,
             drafts=drafts,

@@ -22,8 +22,9 @@ from .artifacts import (
     prepare_json_artifact,
 )
 from .capabilities import CapabilityDescriptor, CapabilityRegistry
-from .capability_api import CapabilityContext
+from .capability_api import ArtifactReader, CapabilityContext
 from .contracts import (
+    AdapterResult,
     ArtifactDraft,
     ArtifactRef,
     CapabilityResult,
@@ -125,6 +126,11 @@ class ExecutionReceipt:
     diagnostics: tuple[dict[str, object], ...]
     backend: str
     attempt_id: str
+
+
+# Public callers may use the result-oriented name; receipts remain the
+# concrete transport object returned by ExplorerRuntime.
+ExecutionResult = ExecutionReceipt
 
 
 class CapabilityExecution(Protocol):
@@ -244,6 +250,27 @@ class _StagedArtifactStore:
             commit_one(root)
 
 
+class _StagedArtifactReader:
+    """Read-only view exposed to adapters during one staged invocation."""
+
+    def __init__(self, store: _StagedArtifactStore) -> None:
+        self._store = store
+
+    def load(
+        self,
+        artifact_id: str,
+        *,
+        _seen: frozenset[str] = frozenset(),
+    ) -> dict[str, object]:
+        return self._store.load(artifact_id, _seen=_seen)
+
+    def ref(self, artifact_id: str) -> ArtifactRef:
+        return self._store.ref(artifact_id)
+
+    def verify(self, ref: ArtifactRef) -> None:
+        self._store.verify(ref)
+
+
 class ExplorerRuntime:
     """Deep execution module for one dynamic Explorer capability invocation."""
 
@@ -306,7 +333,7 @@ class ExplorerRuntime:
                     request, attempt_id, result, session, None, False
                 )
         try:
-            payload, input_ids, bindings = self._prepare_payload(request)
+            parameters, input_ids, bindings = self._prepare_payload(request)
         except ExecutionError as error:
             result = CapabilityResult(
                 capability_id=request.capability_id,
@@ -325,20 +352,41 @@ class ExplorerRuntime:
                 input_ids=(),
             )
         staged = _StagedArtifactStore(self.store.artifacts)
+        reader: ArtifactReader = _StagedArtifactReader(staged)
+
+        def stage_adapter_draft(
+            kind: str,
+            schema: str,
+            payload: object,
+            *,
+            inputs: tuple[str, ...] = (),
+            parameters: dict[str, object] | None = None,
+            **_: object,
+        ) -> ArtifactRef:
+            return staged.put_json(
+                kind,
+                schema,
+                payload,
+                tool_id=request.capability_id,
+                tool_version=descriptor.version if descriptor else 'unknown',
+                environment_fingerprint=session.identity.environment_id,
+                inputs=inputs,
+                parameters=parameters,
+            )
+
         result = self.registry.invoke(
             request.capability_id,
-            payload,
             context=CapabilityContext(
                 project_root=self.project_root,
                 session=session,
-                artifacts=staged,  # type: ignore[arg-type]
-                input_payload=payload,
-                input_artifacts=input_ids,
-                input_bindings=bindings,
+                artifacts=reader,
+                parameters=parameters,
+                artifact_bindings=bindings,
                 evidence=evidence,
+                draft_writer=stage_adapter_draft,
             ),
         )
-        if descriptor is not None and result.drafts:
+        if descriptor is not None and getattr(result, 'drafts', ()):
             try:
                 result = self._materialize_drafts(
                     request,
@@ -360,6 +408,18 @@ class ExplorerRuntime:
                         },
                     ),
                 )
+        if isinstance(result, AdapterResult):
+            result = CapabilityResult(
+                capability_id=result.capability_id,
+                status=result.status,
+                artifacts=result.artifacts,
+                claims=result.claims,
+                gaps=result.gaps,
+                mutations=result.mutations,
+                observations=result.observations,
+                diagnostics=result.diagnostics,
+                retryable=result.retryable,
+            )
         if receipt_only:
             return self._receipt(
                 request, attempt_id, result, session, None, False
@@ -414,7 +474,7 @@ class ExplorerRuntime:
         request: ExecutionRequest,
         session: SessionRecord,
         capability_version: str,
-        result: CapabilityResult,
+        result: AdapterResult,
         staged: _StagedArtifactStore,
         input_ids: tuple[str, ...],
     ) -> CapabilityResult:
@@ -469,23 +529,16 @@ class ExplorerRuntime:
         tuple[str, ...],
         tuple[tuple[str, tuple[str, ...]], ...],
     ]:
-        payload = dict(request.parameters)
         input_ids: list[str] = []
         bindings: list[tuple[str, tuple[str, ...]]] = []
         for binding in request.inputs:
-            if binding.name in payload:
-                raise ExecutionError(
-                    f'input binding conflicts with parameter: {binding.name}'
-                )
-            value: object = (
-                binding.artifact_ids[0]
-                if len(binding.artifact_ids) == 1
-                else list(binding.artifact_ids)
-            )
-            payload[binding.name] = value
             input_ids.extend(binding.artifact_ids)
             bindings.append((binding.name, binding.artifact_ids))
-        return payload, tuple(dict.fromkeys(input_ids)), tuple(bindings)
+        return (
+            dict(request.parameters),
+            tuple(dict.fromkeys(input_ids)),
+            tuple(bindings),
+        )
 
     def _commit_result(
         self,

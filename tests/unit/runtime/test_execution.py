@@ -12,6 +12,7 @@ from paddle_phi_analyzer.runtime.capabilities import (
 )
 from paddle_phi_analyzer.runtime.capability_api import CapabilityContext
 from paddle_phi_analyzer.runtime.contracts import (
+    AdapterResult,
     ArtifactDraft,
     CapabilityResult,
 )
@@ -127,8 +128,8 @@ def test_execution_materializes_staged_output_and_returns_receipt(tmp_path):
     session = store.create(source_lock, target, profile)
     registry = CapabilityRegistry(register_defaults=False)
 
-    def handler(context: CapabilityContext) -> CapabilityResult:
-        ref = context.artifacts.put_json(
+    def handler(context: CapabilityContext) -> AdapterResult:
+        context.draft_json(
             'probe',
             'probe-v1',
             {'value': context.text('value')},
@@ -136,10 +137,9 @@ def test_execution_materializes_staged_output_and_returns_receipt(tmp_path):
             tool_version='1',
             environment_fingerprint=context.session.identity.environment_id,
         )
-        return CapabilityResult(
+        return AdapterResult(
             capability_id='probe',
             status='ok',
-            artifacts=(ref,),
         )
 
     registry.register(
@@ -178,8 +178,8 @@ def test_execution_materializes_untrusted_draft_with_runtime_identity(tmp_path):
     session = store.create(source_lock, target, profile)
     registry = CapabilityRegistry(register_defaults=False)
 
-    def handler(_: CapabilityContext) -> CapabilityResult:
-        return CapabilityResult(
+    def handler(_: CapabilityContext) -> AdapterResult:
+        return AdapterResult(
             capability_id='probe.draft',
             status='ok',
             drafts=(
@@ -213,7 +213,6 @@ def test_execution_materializes_untrusted_draft_with_runtime_identity(tmp_path):
     )
 
     assert receipt.status == 'ok'
-    assert receipt.result.drafts == ()
     ref = receipt.result.artifacts[0]
     assert ref.tool_id == 'probe.draft'
     assert ref.tool_version == '7'
@@ -229,8 +228,8 @@ def test_execution_rejects_draft_fabricated_input_and_path(tmp_path):
     session = store.create(source_lock, target, profile)
     registry = CapabilityRegistry(register_defaults=False)
 
-    def handler(context: CapabilityContext) -> CapabilityResult:
-        return CapabilityResult(
+    def handler(context: CapabilityContext) -> AdapterResult:
+        return AdapterResult(
             capability_id='probe.draft-invalid',
             status='ok',
             drafts=(
@@ -274,8 +273,8 @@ def test_execution_rejects_draft_path_leak(tmp_path):
     session = store.create(source_lock, target, profile)
     registry = CapabilityRegistry(register_defaults=False)
 
-    def handler(_: CapabilityContext) -> CapabilityResult:
-        return CapabilityResult(
+    def handler(_: CapabilityContext) -> AdapterResult:
+        return AdapterResult(
             capability_id='probe.draft-path',
             status='ok',
             drafts=(
@@ -326,12 +325,12 @@ def test_execution_uses_named_bindings_and_commits_blocked_attempts(tmp_path):
     registry = CapabilityRegistry(register_defaults=False)
     called: list[bool] = []
 
-    def handler(context: CapabilityContext) -> CapabilityResult:
+    def handler(context: CapabilityContext) -> AdapterResult:
         called.append(True)
         assert context.input_artifacts == (source.artifact_id,)
         assert context.input_bindings == (('evidence', (source.artifact_id,)),)
         payload = context.artifacts.load(context.text('evidence'))['payload']
-        ref = context.artifacts.put_json(
+        context.draft_json(
             'probe',
             'probe-v1',
             payload,
@@ -340,10 +339,9 @@ def test_execution_uses_named_bindings_and_commits_blocked_attempts(tmp_path):
             environment_fingerprint=context.session.identity.environment_id,
             inputs=(context.text('evidence'),),
         )
-        return CapabilityResult(
+        return AdapterResult(
             capability_id='probe.bound',
             status='ok',
-            artifacts=(ref,),
         )
 
     registry.register(
@@ -395,8 +393,8 @@ def test_execution_preserves_explicit_branch_parent(tmp_path):
     session = store.create(source_lock, target, profile)
     registry = CapabilityRegistry(register_defaults=False)
 
-    def handler(context: CapabilityContext) -> CapabilityResult:
-        ref = context.artifacts.put_json(
+    def handler(context: CapabilityContext) -> AdapterResult:
+        context.draft_json(
             'branch-probe',
             'branch-probe-v1',
             {'value': context.text('value')},
@@ -404,10 +402,9 @@ def test_execution_preserves_explicit_branch_parent(tmp_path):
             tool_version='1',
             environment_fingerprint=context.session.identity.environment_id,
         )
-        return CapabilityResult(
+        return AdapterResult(
             capability_id='branch.probe',
             status='ok',
-            artifacts=(ref,),
         )
 
     registry.register(
@@ -486,8 +483,8 @@ def test_execution_graph_commit_failure_does_not_append_partial_event(
     session = store.create(source_lock, target, profile)
     registry = CapabilityRegistry(register_defaults=False)
 
-    def handler(context: CapabilityContext) -> CapabilityResult:
-        ref = context.artifacts.put_json(
+    def handler(context: CapabilityContext) -> AdapterResult:
+        context.draft_json(
             'probe.atomic',
             'probe-atomic-v1',
             {'value': 'staged'},
@@ -495,9 +492,7 @@ def test_execution_graph_commit_failure_does_not_append_partial_event(
             tool_version='1',
             environment_fingerprint=context.session.identity.environment_id,
         )
-        return CapabilityResult(
-            capability_id='probe.atomic', status='ok', artifacts=(ref,)
-        )
+        return AdapterResult(capability_id='probe.atomic', status='ok')
 
     registry.register(
         CapabilityDescriptor(

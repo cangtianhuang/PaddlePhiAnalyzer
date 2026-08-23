@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .capability_api import CapabilityContext, CapabilityInputError
-from .contracts import ArtifactRef, CapabilityResult, Claim, Event, Gap
+from .contracts import AdapterResult, ArtifactRef, Claim, Event, Gap
 
 
 @dataclass(frozen=True)
@@ -126,7 +126,7 @@ def _observation(
     return {'kind': kind, 'id': identifier, kind: value, **extra}
 
 
-def inspect_evidence(context: CapabilityContext) -> CapabilityResult:
+def inspect_evidence(context: CapabilityContext) -> AdapterResult:
     """Filter only graph nodes and artifacts proven to belong to this session."""
 
     capability_id = 'evidence.inspect'
@@ -145,13 +145,13 @@ def inspect_evidence(context: CapabilityContext) -> CapabilityResult:
         'location',
         'source_location',
     }
-    unknown = sorted(set(context.input_payload) - allowed_fields)
+    unknown = sorted(set(context.parameters) - allowed_fields)
     if unknown:
         raise CapabilityInputError(
             'evidence query contains unknown fields: ' + ', '.join(unknown)
         )
-    artifact_id = _text(context.input_payload, 'artifact_id')
-    parameter_artifact = _text(context.input_payload, 'artifact')
+    artifact_id = _text(context.parameters, 'artifact_id')
+    parameter_artifact = _text(context.parameters, 'artifact')
     if (
         artifact_id is not None
         and parameter_artifact is not None
@@ -159,15 +159,15 @@ def inspect_evidence(context: CapabilityContext) -> CapabilityResult:
     ):
         raise CapabilityInputError('artifact and artifact_id differ')
     artifact_id = artifact_id or parameter_artifact
-    bound = dict(context.input_bindings).get('artifact', ())
+    bound = dict(context.artifact_bindings).get('artifact', ())
     if bound:
         if artifact_id is not None and artifact_id != bound[0]:
             raise CapabilityInputError(
                 'artifact_id differs from artifact input binding'
             )
         artifact_id = bound[0]
-    lineage_input = _text(context.input_payload, 'lineage_input')
-    input_ref = _text(context.input_payload, 'input_ref')
+    lineage_input = _text(context.parameters, 'lineage_input')
+    input_ref = _text(context.parameters, 'input_ref')
     if (
         lineage_input is not None
         and input_ref is not None
@@ -175,10 +175,10 @@ def inspect_evidence(context: CapabilityContext) -> CapabilityResult:
     ):
         raise CapabilityInputError('lineage_input and input_ref differ')
     lineage_input = lineage_input or input_ref
-    location = _location(context.input_payload)
-    artifact_kind = _text(context.input_payload, 'artifact_kind')
-    gap_code = _text(context.input_payload, 'gap_code')
-    event_id = _text(context.input_payload, 'event_id')
+    location = _location(context.parameters)
+    artifact_kind = _text(context.parameters, 'artifact_kind')
+    gap_code = _text(context.parameters, 'gap_code')
+    event_id = _text(context.parameters, 'event_id')
     limit = context.integer('limit', default=256)
     if limit > 512:
         raise CapabilityInputError('limit must not exceed 512')
@@ -187,7 +187,7 @@ def inspect_evidence(context: CapabilityContext) -> CapabilityResult:
     event_map = evidence.event_map()
     authorized_artifacts = set(artifact_map)
     if artifact_id is not None and artifact_id not in authorized_artifacts:
-        return CapabilityResult(
+        return AdapterResult(
             capability_id=capability_id,
             status='blocked',
             diagnostics=(
@@ -198,7 +198,7 @@ def inspect_evidence(context: CapabilityContext) -> CapabilityResult:
             ),
         )
     if lineage_input is not None and lineage_input not in authorized_artifacts:
-        return CapabilityResult(
+        return AdapterResult(
             capability_id=capability_id,
             status='blocked',
             diagnostics=(
@@ -209,7 +209,7 @@ def inspect_evidence(context: CapabilityContext) -> CapabilityResult:
             ),
         )
     if event_id is not None and event_id not in event_map:
-        return CapabilityResult(
+        return AdapterResult(
             capability_id=capability_id,
             status='blocked',
             diagnostics=(
@@ -345,7 +345,7 @@ def inspect_evidence(context: CapabilityContext) -> CapabilityResult:
                 'message': 'no committed evidence matched the query',
             },
         )
-    return CapabilityResult(
+    return AdapterResult(
         capability_id=capability_id,
         status='ok',
         observations=tuple(observations),
