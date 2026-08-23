@@ -342,6 +342,15 @@ machine domain, and terminal value are all proven. Dynamic bounds, missing updat
 mismatches, and terminal overflow remain `unknown`; boundary contracts and symbolic paths carry
 those loop-bound and loop-invariant gaps without imposing a capability order.
 
+- Slice 7.5 commit: `refactor: preserve memory byte and offset evidence conservatively`.
+
+Slice 7.5 adds the deep `modeling.memory_ranges` seam for normalized allocation/copy calls. It
+extracts only explicitly known byte/offset argument positions and reuses integer range evidence;
+non-negative byte ranges can be observed, while pointer provenance, allocation capacity, lifetime,
+and unbound offsets remain unknown. Boundary contracts expose separate bytes, offset, and capacity
+records, and symbolic paths inherit their gaps without turning argument evidence into an access
+safety proof.
+
 ## 11. Global Acceptance Gates
 
 Every implementation phase must run:

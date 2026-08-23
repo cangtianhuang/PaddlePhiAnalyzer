@@ -76,6 +76,12 @@ backend/dtype 配置或切换其他证据能力；不能把缺失 variant 当成
 unknown contract。symbolic paths 不会静默展开无限迭代，Explorer 应依据 gap 补充控制流/范围
 证据或选择其他 capability。
 
+当 semantic model 的 `observations.memory_ranges` 出现时，分别检查 `bytes`、`offset` 和
+`capacity` 的 status、range、参数位置和 reason。非负 bytes 参数范围可以作为 observed evidence，
+但 offset 需要显式参数，capacity 需要 pointer provenance、allocation size 和 lifetime；不能把
+`cudaMemcpy`/`malloc` 的长度参数直接提升为安全访问结论。unknown 项会生成对应的 blocking
+contract gap，Explorer 应补充范围或来源证据后再选择后续 capability。
+
 `analysis.symbolic-paths` 绑定 `semantic-model` 和 `boundary-contracts` artifact，枚举有限
 分支并记录 Z3 `sat`/`unsat`/`unknown`。`sat` 只代表路径约束可满足，`safety` 仍是
 `unknown`；路径预算、表达式翻译、循环上界或契约缺口会继续传播。

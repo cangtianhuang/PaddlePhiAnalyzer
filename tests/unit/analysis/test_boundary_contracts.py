@@ -221,3 +221,48 @@ def test_boundary_contracts_preserve_loop_bound_and_invariant_gaps(tmp_path):
     assert any(
         item['code'] == 'loop-invariant-unknown' for item in record['gaps']
     )
+
+
+def test_boundary_contracts_split_memory_bytes_offset_and_capacity(tmp_path):
+    semantic_value = _semantic()
+    semantic_value['kernel_model']['observations']['memory_ranges'] = [
+        {
+            'memory_range_id': 'memory-range-1',
+            'target': 'cudaMemcpy',
+            'location': {'path': 'kernel.cu', 'line': 8, 'column': 4},
+            'bytes': {
+                'status': 'observed',
+                'range': {'min': 16, 'max': 16},
+            },
+            'offset': {'status': 'unknown', 'reason': 'pointer offset'},
+            'capacity': {'status': 'unknown', 'reason': 'allocation missing'},
+        }
+    ]
+    semantic = tmp_path / 'semantic.json'
+    semantic.write_text(json.dumps(semantic_value), encoding='utf-8')
+
+    bundle = prepare_boundary_contracts(
+        project_root=tmp_path, semantic=semantic
+    )
+    record = json.loads(
+        (bundle.directory / 'boundary-contracts.json').read_text()
+    )
+
+    assert any(
+        item['kind'] == 'memory-bytes' and item['status'] == 'observed'
+        for item in record['contracts']
+    )
+    assert any(
+        item['kind'] == 'memory-offset' and item['status'] == 'unknown'
+        for item in record['contracts']
+    )
+    assert any(
+        item['kind'] == 'memory-capacity' and item['status'] == 'unknown'
+        for item in record['contracts']
+    )
+    assert any(
+        item['code'] == 'memory-offset-unknown' for item in record['gaps']
+    )
+    assert any(
+        item['code'] == 'memory-capacity-unknown' for item in record['gaps']
+    )

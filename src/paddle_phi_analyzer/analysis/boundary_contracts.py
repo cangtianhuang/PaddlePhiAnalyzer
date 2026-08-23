@@ -356,6 +356,67 @@ def _extract_contracts(
                         location=value.get('location'),
                     )
                 )
+        memory_ranges = observations.get('memory_ranges')
+        if memory_ranges is not None:
+            if not isinstance(memory_ranges, list):
+                add_gap(
+                    'memory-ranges-invalid',
+                    '内存 bytes/offset 观察资料不是数组。',
+                    memory_ranges,
+                )
+            else:
+                for memory_range in memory_ranges:
+                    if not isinstance(memory_range, dict):
+                        add_gap(
+                            'memory-range-invalid',
+                            '内存 bytes/offset 观察条目无效。',
+                            memory_range,
+                        )
+                        continue
+                    memory_id = str(
+                        memory_range.get('memory_range_id') or 'memory-range'
+                    )
+                    for field, kind, code, message in (
+                        (
+                            'bytes',
+                            'memory-bytes',
+                            'memory-bytes-unknown',
+                            '内存 bytes 范围尚未证明。',
+                        ),
+                        (
+                            'offset',
+                            'memory-offset',
+                            'memory-offset-unknown',
+                            '内存 offset 范围尚未证明。',
+                        ),
+                        (
+                            'capacity',
+                            'memory-capacity',
+                            'memory-capacity-unknown',
+                            '内存容量、指针来源或生命周期尚未证明。',
+                        ),
+                    ):
+                        evidence = memory_range.get(field)
+                        status = (
+                            'observed'
+                            if isinstance(evidence, dict)
+                            and evidence.get('status') == 'observed'
+                            else 'unknown'
+                        )
+                        contracts.append(
+                            _contract(
+                                kind=kind,
+                                subject=memory_id,
+                                status=status,
+                                observation=evidence or memory_range,
+                                location=memory_range.get('location'),
+                                reason=None
+                                if status == 'observed'
+                                else message,
+                            )
+                        )
+                        if status == 'unknown':
+                            add_gap(code, message, memory_range)
         dtype = observations.get('dtype')
         if not isinstance(dtype, dict):
             add_gap('dtype-observation-missing', 'dtype 观察资料缺失。')

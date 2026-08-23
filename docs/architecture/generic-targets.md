@@ -172,6 +172,13 @@ Explorer session 使用 `analysis.symbolic-paths` capability，并显式绑定�
 contract 和 blocking gap。symbolic paths 不展开不可控的迭代组合，只保留这些缺口和有限分支
 覆盖证据，Explorer 可根据缺口动态补充范围或切换证据能力。
 
+对于已识别的 allocation/copy memory call，`observations.memory_ranges` 会按明确的参数位置
+保存 `bytes`、`offset` 和 `capacity` 三类证据。bytes 只有在参数表达式的数学范围可证明为
+非负时才是 `observed`；offset 还需要显式的 offset 参数，capacity 需要 allocation、pointer
+provenance 和 lifetime 证据。三类状态分别进入 `memory-bytes`、`memory-offset` 和
+`memory-capacity` contracts；任何未知项都会阻塞后续 proof，不能把 bytes 参数范围当成完整
+内存访问安全证明。
+
 输出的 `symbolic-paths` artifact 把 semantic、contracts、solver 配置、coverage 和 gap 纳入
 同一内容身份；任一上游 artifact 变化都会产生不同 lineage，而不会复用旧目录 bundle。
 

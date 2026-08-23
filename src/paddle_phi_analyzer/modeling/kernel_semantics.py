@@ -50,6 +50,7 @@ from .ir import (
 )
 from .loop_summaries import summarize_loop
 from .lowering import LoweringResult
+from .memory_ranges import summarize_memory_call
 
 KERNEL_SEMANTIC_SCHEMA_VERSION = 1
 
@@ -634,6 +635,26 @@ def build_kernel_semantic_model(
         for expression in expression_nodes
         if isinstance(expression, Call)
     ]
+    memory_ranges: list[dict[str, object]] = []
+    seen_memory_ranges: set[str] = set()
+    for call in calls:
+        memory_range = summarize_memory_call(call)
+        if memory_range is None:
+            continue
+        memory_range['memory_range_id'] = _stable_id(
+            'memory-range-',
+            {
+                'target': memory_range['target'],
+                'location': memory_range['location'],
+                'bytes': memory_range['bytes'],
+                'offset': memory_range['offset'],
+            },
+        )
+        memory_range_id = str(memory_range['memory_range_id'])
+        if memory_range_id in seen_memory_ranges:
+            continue
+        seen_memory_ranges.add(memory_range_id)
+        memory_ranges.append(memory_range)
     integer_operations = []
     seen_integer_operations: set[str] = set()
     for expression in expression_nodes:
@@ -887,6 +908,31 @@ def build_kernel_semantic_model(
                     'operation_id': operation['operation_id'],
                 }
             )
+    for memory_range in memory_ranges:
+        for field, code, message in (
+            (
+                'bytes',
+                'kernel-model-memory-bytes-unknown',
+                '内存 bytes 范围尚未证明。',
+            ),
+            (
+                'offset',
+                'kernel-model-memory-offset-unknown',
+                '内存 offset 范围尚未证明。',
+            ),
+        ):
+            evidence = memory_range.get(field)
+            if (
+                not isinstance(evidence, dict)
+                or evidence.get('status') != 'observed'
+            ):
+                gaps.append(
+                    {
+                        'code': code,
+                        'message': message,
+                        'memory_range_id': memory_range['memory_range_id'],
+                    }
+                )
     for loop_summary in loop_summaries:
         bound = loop_summary.get('iteration_bound')
         if not isinstance(bound, dict) or bound.get('status') != 'observed':
@@ -939,6 +985,7 @@ def build_kernel_semantic_model(
             'shape_queries': shape_queries,
             'byte_offset_calls': byte_offset_calls,
             'integer_operations': integer_operations,
+            'memory_ranges': memory_ranges,
             'loop_summaries': loop_summaries,
             'dtype': {
                 'status': 'observed' if target_dtype else 'unknown',
@@ -964,6 +1011,7 @@ def build_kernel_semantic_model(
             'memory_operation_count': len(memory_operations),
             'launch_count': len(launches),
             'integer_operation_count': len(integer_operations),
+            'memory_range_count': len(memory_ranges),
             'loop_count': len(loop_summaries),
             'loop_bound_count': sum(
                 1

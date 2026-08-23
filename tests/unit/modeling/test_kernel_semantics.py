@@ -137,3 +137,22 @@ def test_unknown_integer_source_propagates_through_cast():
     assert any(
         gap['code'] == 'kernel-model-integer-range-unknown' for gap in gaps
     )
+
+
+def test_kernel_model_records_memory_byte_offset_evidence():
+    expression = Call(
+        function='malloc',
+        arguments=(IntegerLiteral(64, MachineIntegerType(64, False), _meta()),),
+        value_type=UnknownType('void pointer'),
+        meta=_meta(),
+    )
+
+    model, gaps = _model(expression)
+    memory_range = model['observations']['memory_ranges'][0]
+
+    assert memory_range['bytes']['status'] == 'observed'
+    assert memory_range['bytes']['range'] == {'min': 64, 'max': 64}
+    assert memory_range['offset']['status'] == 'unknown'
+    assert any(
+        gap['code'] == 'kernel-model-memory-offset-unknown' for gap in gaps
+    )
