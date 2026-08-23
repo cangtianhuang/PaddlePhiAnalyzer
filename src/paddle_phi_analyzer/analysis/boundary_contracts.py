@@ -543,6 +543,134 @@ def _extract_contracts(
                             'thread/block index 与 launch geometry 的覆盖关系尚未证明。',
                             index,
                         )
+        dependency_closure = observations.get('dependency_closure')
+        has_dependencies = isinstance(model.get('dependencies'), list) and bool(
+            model.get('dependencies')
+        )
+        if dependency_closure is None:
+            if has_dependencies:
+                add_gap(
+                    'dependency-closure-missing',
+                    '语义模型包含依赖但缺少 dependency_closure。',
+                )
+        elif not isinstance(dependency_closure, dict):
+            add_gap(
+                'dependency-closure-invalid',
+                'dependency closure 观察资料无效。',
+                dependency_closure,
+            )
+        else:
+            closure_status = (
+                'observed'
+                if dependency_closure.get('status') == 'observed'
+                else 'unknown'
+            )
+            contracts.append(
+                _contract(
+                    kind='dependency-closure',
+                    subject='dependency-closure',
+                    status=closure_status,
+                    observation=dependency_closure,
+                    location=None,
+                    reason=(
+                        None
+                        if closure_status == 'observed'
+                        else '依赖传递闭包尚未完整解析。'
+                    ),
+                )
+            )
+            if closure_status == 'unknown':
+                add_gap(
+                    'dependency-closure-unknown',
+                    '依赖传递闭包尚未完整解析。',
+                    dependency_closure,
+                )
+            nodes = dependency_closure.get('nodes')
+            if not isinstance(nodes, list):
+                add_gap(
+                    'dependency-nodes-missing',
+                    'dependency closure 缺少 nodes 数组。',
+                    dependency_closure,
+                )
+                nodes = []
+            for node in nodes:
+                if not isinstance(node, dict):
+                    add_gap(
+                        'dependency-node-invalid',
+                        'dependency closure node 无效。',
+                        node,
+                    )
+                    continue
+                target = str(node.get('target') or 'unknown')
+                status = (
+                    'observed'
+                    if node.get('status') == 'observed'
+                    else 'unknown'
+                )
+                contracts.append(
+                    _contract(
+                        kind='dependency-node',
+                        subject=target,
+                        status=status,
+                        observation=node,
+                        location=None,
+                        reason=(
+                            None
+                            if status == 'observed'
+                            else str(
+                                node.get('reason') or '依赖节点仍包含未决契约。'
+                            )
+                        ),
+                    )
+                )
+                if status == 'unknown':
+                    add_gap(
+                        'dependency-node-unknown',
+                        '依赖节点仍包含未决契约。',
+                        node,
+                    )
+            boundaries = dependency_closure.get('external_boundaries')
+            if not isinstance(boundaries, list):
+                add_gap(
+                    'external-boundaries-missing',
+                    'dependency closure 缺少 external_boundaries 数组。',
+                    dependency_closure,
+                )
+                boundaries = []
+            for boundary in boundaries:
+                if not isinstance(boundary, dict):
+                    add_gap(
+                        'external-boundary-invalid',
+                        'external boundary 条目无效。',
+                        boundary,
+                    )
+                    continue
+                target = str(boundary.get('target') or 'unknown')
+                status = (
+                    'observed'
+                    if boundary.get('status') == 'observed'
+                    else 'unknown'
+                )
+                contracts.append(
+                    _contract(
+                        kind='external-boundary',
+                        subject=target,
+                        status=status,
+                        observation=boundary,
+                        location=None,
+                        reason=(
+                            None
+                            if status == 'observed'
+                            else '外部 public contract 尚未完整闭合。'
+                        ),
+                    )
+                )
+                if status == 'unknown':
+                    add_gap(
+                        'external-boundary-unknown',
+                        '外部 public contract 尚未完整闭合。',
+                        boundary,
+                    )
         dtype = observations.get('dtype')
         if not isinstance(dtype, dict):
             add_gap('dtype-observation-missing', 'dtype 观察资料缺失。')

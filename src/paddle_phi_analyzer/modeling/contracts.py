@@ -264,6 +264,12 @@ def build_contract_index(
             if isinstance(record.get('candidate'), dict)
             else record.get('function'),
             'resolution': record.get('resolution'),
+            'boundary': (
+                'external'
+                if isinstance(record.get('parse'), dict)
+                and record['parse'].get('status') == 'public_contract'
+                else 'internal'
+            ),
             'effects': _function_effects(record),
         }
         entries[evidence_id] = {

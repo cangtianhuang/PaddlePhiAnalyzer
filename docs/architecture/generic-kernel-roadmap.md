@@ -23,7 +23,8 @@
    宏，跨函数参数与返回值现在显式保存契约和 unknown gap；整数域、区间运算和溢出证据
    已统一保守建模；循环初始化、步长、有限上界和归纳不变量已统一保守建模；继续补全
    内存 bytes、offset 和 capacity 证据已按参数范围保守拆分；launch geometry 与 thread-index
-   证据也已拆分；未知事实一律保留为 gap。
+   证据也已拆分；依赖传递闭包和 external boundary summary 已统一保守建模；未知事实一律
+   保留为 gap。
 5. **Path and proof**：扩展整数范围、溢出、循环摘要、内存和 launch 契约，建立 objective
    acceptance gate。
 6. **Explorer evaluation**：已测试动态顺序、图分支、替代工具、recoverable 重试路径、

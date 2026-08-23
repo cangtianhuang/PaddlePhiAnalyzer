@@ -37,6 +37,7 @@
       "type": "object",
       "required": [
         "dependency_count",
+        "dependency_closure_count",
         "condition_count",
         "memory_operation_count",
         "memory_range_count",
@@ -51,6 +52,7 @@
       ],
       "properties": {
         "dependency_count": {"type": "integer", "minimum": 0},
+        "dependency_closure_count": {"type": "integer", "minimum": 0},
         "condition_count": {"type": "integer", "minimum": 0},
         "memory_operation_count": {"type": "integer", "minimum": 0},
         "memory_range_count": {"type": "integer", "minimum": 0},

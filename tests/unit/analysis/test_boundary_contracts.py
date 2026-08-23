@@ -328,3 +328,64 @@ def test_boundary_contracts_preserve_launch_geometry_and_thread_index_gaps(
     assert any(
         item['code'] == 'thread-index-unknown' for item in record['gaps']
     )
+
+
+def test_boundary_contracts_preserve_dependency_closure_and_external_gap(
+    tmp_path,
+):
+    semantic_value = _semantic()
+    semantic_value['kernel_model']['dependencies'] = [
+        {
+            'target': 'external_api',
+            'resolved': True,
+            'contract_status': 'unknown',
+            'contract_evidence_ids': ['external-evidence'],
+        }
+    ]
+    semantic_value['kernel_model']['observations']['dependency_closure'] = {
+        'kind': 'dependency-closure',
+        'status': 'unknown',
+        'nodes': [
+            {
+                'target': 'external_api',
+                'status': 'unknown',
+                'boundary': 'external',
+                'reason': 'contract incomplete',
+            }
+        ],
+        'external_boundaries': [
+            {
+                'target': 'external_api',
+                'status': 'unknown',
+                'reason': 'contract incomplete',
+            }
+        ],
+        'gaps': [
+            {
+                'code': 'dependency-closure-unknown',
+                'message': 'contract incomplete',
+                'target': 'external_api',
+            }
+        ],
+    }
+    semantic = tmp_path / 'semantic.json'
+    semantic.write_text(json.dumps(semantic_value), encoding='utf-8')
+
+    bundle = prepare_boundary_contracts(
+        project_root=tmp_path, semantic=semantic
+    )
+    record = json.loads(
+        (bundle.directory / 'boundary-contracts.json').read_text()
+    )
+
+    assert any(
+        item['kind'] == 'dependency-closure' and item['status'] == 'unknown'
+        for item in record['contracts']
+    )
+    assert any(
+        item['kind'] == 'external-boundary' and item['status'] == 'unknown'
+        for item in record['contracts']
+    )
+    assert any(
+        item['code'] == 'external-boundary-unknown' for item in record['gaps']
+    )

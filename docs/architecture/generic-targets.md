@@ -185,6 +185,12 @@ Launch 还会生成 `observations.launch_contracts`：正数且有范围证据�
 `launch-geometry`、`launch-dimension` 和 `thread-index` 分拆，不能用 launch 配置数值替代
 线程安全证明。
 
+依赖语义还会记录 `observations.dependency_closure`：节点按 internal model 或显式
+`public_contract` external boundary 分类，并保留 nested targets、evidence IDs、传递状态和
+递归环。缺失传递模型、未决函数契约、external contract 缺口和 cycle 都会使 closure 变为
+`unknown`，进入 `dependency-closure`、`dependency-node` 和 `external-boundary` contracts；
+一个 direct call 的 resolved 标志不能单独闭合整个依赖 proof obligation。
+
 输出的 `symbolic-paths` artifact 把 semantic、contracts、solver 配置、coverage 和 gap 纳入
 同一内容身份；任一上游 artifact 变化都会产生不同 lineage，而不会复用旧目录 bundle。
 

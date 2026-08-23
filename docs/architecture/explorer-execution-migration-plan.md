@@ -359,6 +359,14 @@ index coverage, relation to geometry, synchronization, and kernel access bounds 
 Boundary contracts split launch geometry, dimensions, and thread-index evidence; symbolic paths
 carry the resulting blockers without GPU execution or a mandatory launch-analysis step.
 
+- Slice 7.7 commit: `refactor: preserve dependency closure and external boundaries conservatively`.
+
+Slice 7.7 exposes transitive dependency nodes from the existing contract index through
+`modeling.dependency_closure`. Internal models, explicit public-contract external boundaries,
+missing transitive models, incomplete contracts, and recursive cycles receive stable summaries.
+Only a complete evidence-backed closure is observed; boundary contracts and symbolic paths retain
+unknown closure/external-boundary gaps instead of treating a resolved direct call as a closed proof.
+
 ## 11. Global Acceptance Gates
 
 Every implementation phase must run:

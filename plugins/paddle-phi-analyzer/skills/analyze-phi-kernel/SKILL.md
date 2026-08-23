@@ -87,6 +87,12 @@ contract gap，Explorer 应补充范围或来源证据后再选择后续 capabil
 和 `gridDim` 的覆盖关系、同步与访问边界仍须单独证明。对应的 `launch-geometry`、
 `launch-dimension`、`thread-index` unknown contract 不得被 launch 参数本身消除。
 
+当 semantic model 的 `observations.dependency_closure` 出现时，检查每个节点的 boundary、
+status、nested targets 和 evidence IDs，以及 `external_boundaries` 与 `gaps`。只有 internal
+model 和显式 public contract 的传递状态全部 observed、且无 missing model/cycle 时，closure
+才可视为 observed；direct call resolved 不足以闭合 dependency proof。Explorer 应据此补模型、
+补外部契约、扩 scope 或切换 evidence capability。
+
 `analysis.symbolic-paths` 绑定 `semantic-model` 和 `boundary-contracts` artifact，枚举有限
 分支并记录 Z3 `sat`/`unsat`/`unknown`。`sat` 只代表路径约束可满足，`safety` 仍是
 `unknown`；路径预算、表达式翻译、循环上界或契约缺口会继续传播。

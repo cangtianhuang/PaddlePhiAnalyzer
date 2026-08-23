@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .contracts import ContractIndex, contract_source_records
+from .dependency_closure import summarize_dependency_closure
 from .integer_ranges import (
     IntegerDomain,
     IntegerRange,
@@ -765,6 +766,12 @@ def build_kernel_semantic_model(
             {'target': target, 'locations': locations},
         )
         dependencies.append(record)
+    contract_source_values = (
+        contract_source_records(contracts) if contracts is not None else []
+    )
+    dependency_closure = summarize_dependency_closure(
+        dependencies, contract_source_values
+    )
 
     conditions: list[dict[str, object]] = []
     launches: list[dict[str, object]] = []
@@ -947,6 +954,15 @@ def build_kernel_semantic_model(
                         'memory_range_id': memory_range['memory_range_id'],
                     }
                 )
+    for closure_gap in dependency_closure.get('gaps', []):
+        if isinstance(closure_gap, dict):
+            gaps.append(
+                {
+                    'code': f'kernel-model-{closure_gap.get("code", "dependency-gap")}',
+                    'message': closure_gap.get('message'),
+                    'target': closure_gap.get('target'),
+                }
+            )
     for launch_contract in launch_contracts:
         geometry = launch_contract.get('geometry')
         if isinstance(geometry, dict):
@@ -1030,6 +1046,7 @@ def build_kernel_semantic_model(
             'memory_ranges': memory_ranges,
             'launch_contracts': launch_contracts,
             'loop_summaries': loop_summaries,
+            'dependency_closure': dependency_closure,
             'dtype': {
                 'status': 'observed' if target_dtype else 'unknown',
                 'value': target_dtype,
@@ -1042,9 +1059,7 @@ def build_kernel_semantic_model(
             },
         },
         'dependencies': dependencies,
-        'contract_sources': (
-            contract_source_records(contracts) if contracts is not None else []
-        ),
+        'contract_sources': contract_source_values,
         'conditions': conditions,
         'memory_operations': memory_operations,
         'launches': launches,
@@ -1067,6 +1082,9 @@ def build_kernel_semantic_model(
                 len(item.get('invariants', []))
                 for item in loop_summaries
                 if isinstance(item.get('invariants'), list)
+            ),
+            'dependency_closure_count': len(
+                dependency_closure.get('nodes', [])
             ),
             'unresolved_dependency_count': sum(
                 1 for item in dependencies if item['resolved'] is False
