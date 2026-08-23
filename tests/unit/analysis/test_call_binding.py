@@ -121,6 +121,24 @@ def test_binds_persisted_argument_type_sets():
     ]
 
 
+def test_binds_persisted_result_type_sets():
+    bindings = bind_argument_type_sets(
+        [['int']],
+        [
+            {
+                'model_id': 'model-int',
+                'signature': 'int (int)',
+                'return_type': 'int',
+                'parameters': [{'name': 'value', 'type': 'int'}],
+            }
+        ],
+        result_type_sets=['int'],
+    )
+
+    assert bindings[0]['status'] == 'bound'
+    assert bindings[0]['return_binding']['type_match'] == 'exact'
+
+
 def test_rejects_same_arity_when_argument_type_is_incompatible():
     bindings = bind_argument_type_sets(
         [['std::string']],
@@ -278,6 +296,163 @@ def test_member_call_keeps_receiver_separate(tmp_path):
     assert bound['status'] == 'bound'
     assert bound['receiver']['expression'] == 'out'
     assert bound['arguments'] == []
+
+
+def test_binds_call_result_to_model_return_type():
+    bound = bind_call_parameters(
+        {
+            'status': 'located',
+            'result_type': 'DenseTensor',
+            'arguments': [],
+        },
+        [
+            {
+                'model_id': 'model-tensor',
+                'signature': 'DenseTensor ()',
+                'return_type': 'DenseTensor',
+                'parameters': [],
+            }
+        ],
+    )
+
+    assert bound['status'] == 'bound'
+    assert bound['return_binding'] == {
+        'status': 'bound',
+        'source_type': 'DenseTensor',
+        'return_types': ['DenseTensor'],
+        'type_match': 'exact',
+    }
+
+
+def test_result_type_selects_same_argument_overload():
+    bound = bind_call_parameters(
+        {
+            'status': 'located',
+            'result_type': 'float',
+            'arguments': [
+                {
+                    'index': 0,
+                    'expression': 'value',
+                    'source_type': 'int',
+                }
+            ],
+        },
+        [
+            {
+                'model_id': 'model-int-result',
+                'signature': 'int (int)',
+                'return_type': 'int',
+                'parameters': [{'name': 'value', 'type': 'int'}],
+            },
+            {
+                'model_id': 'model-float-result',
+                'signature': 'float (int)',
+                'return_type': 'float',
+                'parameters': [{'name': 'value', 'type': 'int'}],
+            },
+        ],
+    )
+
+    assert bound['status'] == 'bound'
+    assert bound['callee_models'] == [
+        {'model_id': 'model-float-result', 'signature': 'float (int)'}
+    ]
+    assert bound['return_binding']['type_match'] == 'exact'
+
+
+def test_same_return_type_overloads_remain_ambiguous():
+    bound = bind_call_parameters(
+        {
+            'status': 'located',
+            'result_type': 'DenseTensor',
+            'arguments': [],
+        },
+        [
+            {
+                'model_id': 'model-one',
+                'signature': 'DenseTensor ()',
+                'return_type': 'DenseTensor',
+                'parameters': [],
+            },
+            {
+                'model_id': 'model-two',
+                'signature': 'DenseTensor () const',
+                'return_type': 'DenseTensor',
+                'parameters': [],
+            },
+        ],
+    )
+
+    assert bound['status'] == 'bound'
+    assert bound['return_binding']['status'] == 'ambiguous'
+    assert bound['return_binding']['type_match'] == 'ambiguous'
+
+
+def test_rejects_incompatible_call_result_type():
+    bound = bind_call_parameters(
+        {
+            'status': 'located',
+            'result_type': 'DenseTensor',
+            'arguments': [],
+        },
+        [
+            {
+                'model_id': 'model-void',
+                'signature': 'void ()',
+                'return_type': 'void',
+                'parameters': [],
+            }
+        ],
+    )
+
+    assert bound['status'] == 'arguments_only'
+    assert bound['return_binding']['status'] == 'incompatible'
+    assert bound['return_binding']['type_match'] == 'none'
+
+
+def test_dependent_call_result_remains_unknown():
+    bound = bind_call_parameters(
+        {
+            'status': 'located',
+            'result_type': '<dependent type>',
+            'arguments': [],
+        },
+        [
+            {
+                'model_id': 'model-dependent',
+                'signature': 'T ()',
+                'return_type': 'T',
+                'template_parameters': ['T'],
+                'parameters': [],
+            }
+        ],
+        source_template_parameters=('T',),
+    )
+
+    assert bound['status'] == 'bound'
+    assert bound['return_binding']['status'] == 'unknown'
+    assert bound['return_binding']['type_match'] == 'unknown'
+
+
+def test_missing_return_contract_remains_unknown():
+    bound = bind_call_parameters(
+        {
+            'status': 'located',
+            'result_type': 'DenseTensor',
+            'arguments': [],
+        },
+        [
+            {
+                'model_id': 'model-without-contract',
+                'signature': '<unparsed>',
+                'parameters': [],
+            }
+        ],
+    )
+
+    assert bound['status'] == 'bound'
+    assert bound['return_binding']['status'] == 'unknown'
+    assert bound['return_binding']['type_match'] == 'unknown'
 
 
 def test_constructor_uses_all_children_as_arguments(tmp_path):

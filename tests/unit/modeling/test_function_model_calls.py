@@ -18,6 +18,8 @@ from paddle_phi_analyzer.frontend.clang_ast import AstNode, SourceLocation
 from paddle_phi_analyzer.modeling.function_model import (
     _bind_argument_type_sets,
     _call_records,
+    _declared_return_type,
+    _return_binding,
 )
 
 
@@ -80,6 +82,30 @@ def test_dependent_member_call_does_not_use_argument_as_function_name():
     assert all(record['function'] != 'dev_ctx' for record in records)
 
 
+def test_call_records_preserve_constructor_and_result_types():
+    constructor = _node(
+        'CXXConstructExpr',
+        type_name='DenseTensor',
+        children=(_node('DeclRefExpr', referenced_name='shape'),),
+    )
+    records = _call_records(
+        _node('FunctionDecl', children=(constructor,)),
+        Path('/paddle'),
+    )
+
+    assert records == [
+        {
+            'function': 'DenseTensor::<constructor>',
+            'kind': 'CXXConstructExpr',
+            'resolved': True,
+            'location': {'path': 'cast.cu', 'line': 10, 'column': 1},
+            'receiver_type': None,
+            'argument_types': [None],
+            'result_type': 'DenseTensor',
+        }
+    ]
+
+
 def test_template_parameter_is_unknown_instead_of_incompatible():
     bindings = _bind_argument_type_sets(
         [['const GPUContext']],
@@ -95,3 +121,79 @@ def test_template_parameter_is_unknown_instead_of_incompatible():
 
     assert bindings[0]['status'] == 'bound'
     assert bindings[0]['arguments'][0]['type_match'] == 'unknown'
+
+
+def test_persisted_call_binding_matches_result_type():
+    bindings = _bind_argument_type_sets(
+        [['int']],
+        [
+            {
+                'model_id': 'model-int',
+                'signature': 'int (int)',
+                'return_type': 'int',
+                'parameters': [{'name': 'value', 'type': 'int'}],
+            }
+        ],
+        result_type_sets=['int'],
+    )
+
+    assert bindings[0]['status'] == 'bound'
+    assert bindings[0]['return_binding']['type_match'] == 'exact'
+
+
+def test_function_type_return_is_parsed_without_guessing():
+    assert _declared_return_type('DenseTensor (const DenseTensor &)') == (
+        'DenseTensor'
+    )
+    assert _declared_return_type('void () const') == 'void'
+    assert _declared_return_type('<unknown>') is None
+
+
+def test_return_binding_preserves_unknown_model_return_type():
+    binding = _return_binding(
+        'DenseTensor',
+        [
+            {
+                'model_id': 'model-unknown',
+                'signature': '<unparsed>',
+                'return_type': '<unknown>',
+                'parameters': [],
+            }
+        ],
+    )
+
+    assert binding['status'] == 'unknown'
+    assert binding['type_match'] == 'unknown'
+
+
+def test_return_binding_rejects_incompatible_model():
+    binding = _return_binding(
+        'DenseTensor',
+        [
+            {
+                'model_id': 'model-int',
+                'signature': 'int ()',
+                'return_type': 'int',
+                'parameters': [],
+            }
+        ],
+    )
+
+    assert binding['status'] == 'incompatible'
+    assert binding['type_match'] == 'none'
+
+
+def test_return_binding_uses_signature_when_contract_field_is_absent():
+    binding = _return_binding(
+        'DenseTensor',
+        [
+            {
+                'model_id': 'model-tensor',
+                'signature': 'DenseTensor ()',
+                'parameters': [],
+            }
+        ],
+    )
+
+    assert binding['status'] == 'bound'
+    assert binding['type_match'] == 'exact'

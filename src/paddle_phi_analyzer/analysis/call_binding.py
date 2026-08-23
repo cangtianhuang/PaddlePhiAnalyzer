@@ -265,6 +265,19 @@ def _normalize_type(value: object) -> str | None:
     return ' '.join(value.replace('&', ' & ').split())
 
 
+def _model_return_type(function: dict[str, Any]) -> object:
+    """Read a stable return contract, falling back to the persisted signature."""
+    if 'return_type' in function:
+        return function.get('return_type')
+    signature = function.get('signature')
+    if not isinstance(signature, str):
+        return None
+    marker = signature.find('(')
+    if marker <= 0:
+        return None
+    return signature[:marker].strip()
+
+
 def _type_match(
     source: object,
     target: object,
@@ -412,6 +425,7 @@ def bind_call_parameters(
     arguments = call.get('arguments')
     if not isinstance(arguments, list):
         raise CallBindingError('调用记录缺少参数数组')
+    result_type = call.get('result_type')
     arity_matches = [
         function
         for function in functions
@@ -423,6 +437,12 @@ def bind_call_parameters(
             **call,
             'status': 'arguments_only',
             'callee_models': [],
+            'return_binding': {
+                'status': 'unknown',
+                'source_type': result_type,
+                'return_types': [],
+                'type_match': 'unknown',
+            },
             'reason': '已恢复实参，但被调函数模型没有同参数数量的定义。',
         }
     typed_matches = []
@@ -461,8 +481,74 @@ def bind_call_parameters(
             **call,
             'status': 'arguments_only',
             'callee_models': [],
+            'return_binding': {
+                'status': 'unknown',
+                'source_type': result_type,
+                'return_types': [
+                    _model_return_type(function) for function in arity_matches
+                ],
+                'type_match': 'unknown',
+            },
             'reason': '调用实参与函数模型参数类型不兼容。',
         }
+    return_kinds = [
+        _type_match(
+            result_type,
+            _model_return_type(function),
+            source_template_parameters=source_template_parameters,
+            target_template_parameters=tuple(
+                value
+                for value in function.get('template_parameters', [])
+                if isinstance(value, str) and value
+            ),
+        )
+        for function in arity_matches
+    ]
+    if result_type is not None and return_kinds:
+        compatible = [
+            (function, kind)
+            for function, kind in zip(arity_matches, return_kinds, strict=True)
+            if kind != 'none'
+        ]
+        if not compatible:
+            return {
+                **call,
+                'status': 'arguments_only',
+                'callee_models': [],
+                'return_binding': {
+                    'status': 'incompatible',
+                    'source_type': result_type,
+                    'return_types': [
+                        _model_return_type(function)
+                        for function in arity_matches
+                    ],
+                    'type_match': 'none',
+                },
+                'reason': '调用结果类型与函数模型返回类型不兼容。',
+            }
+        best_return_score = max(
+            {'exact': 2, 'implicit': 1, 'unknown': 0}[kind]
+            for _, kind in compatible
+        )
+        arity_matches = [
+            function
+            for function, kind in compatible
+            if {'exact': 2, 'implicit': 1, 'unknown': 0}[kind]
+            == best_return_score
+        ]
+        return_kinds = [
+            _type_match(
+                result_type,
+                _model_return_type(function),
+                source_template_parameters=source_template_parameters,
+                target_template_parameters=tuple(
+                    value
+                    for value in function.get('template_parameters', [])
+                    if isinstance(value, str) and value
+                ),
+            )
+            for function in arity_matches
+        ]
     if len(arity_matches) > 1 and source_template_parameters:
         specificity = [
             (
@@ -480,6 +566,19 @@ def bind_call_parameters(
                 for score, function in specificity
                 if score == best_specificity
             ]
+    return_kinds = [
+        _type_match(
+            result_type,
+            _model_return_type(function),
+            source_template_parameters=source_template_parameters,
+            target_template_parameters=tuple(
+                value
+                for value in function.get('template_parameters', [])
+                if isinstance(value, str) and value
+            ),
+        )
+        for function in arity_matches
+    ]
     parameter_layouts = {
         tuple(
             (
@@ -555,6 +654,31 @@ def bind_call_parameters(
             }
             for function in arity_matches
         ],
+        'return_binding': {
+            'status': (
+                'unknown'
+                if (
+                    not isinstance(result_type, str)
+                    or not result_type
+                    or all(kind == 'unknown' for kind in return_kinds)
+                )
+                else 'ambiguous'
+                if len(arity_matches) != 1
+                else 'bound'
+            ),
+            'source_type': result_type,
+            'return_types': [
+                _model_return_type(function) for function in arity_matches
+            ],
+            'type_match': (
+                'unknown'
+                if return_kinds
+                and all(kind == 'unknown' for kind in return_kinds)
+                else return_kinds[0]
+                if len(return_kinds) == 1
+                else 'ambiguous'
+            ),
+        },
     }
 
 
@@ -562,13 +686,15 @@ def bind_argument_type_sets(
     argument_type_sets: object,
     functions: list[dict[str, Any]],
     *,
+    result_type_sets: object = None,
     source_template_parameters: tuple[str, ...] = (),
 ) -> list[dict[str, object]]:
     """Bind persisted call argument types to candidate function models.
 
     Dependency artifacts intentionally persist types rather than replaying an
     AST. This keeps binding deterministic while retaining enough information
-    to prove arity and parameter correspondence.
+    to prove arity, parameter correspondence, and (when supplied) result
+    correspondence.
     """
     if not isinstance(argument_type_sets, list):
         return []
@@ -587,6 +713,12 @@ def bind_argument_type_sets(
             continue
         call = {
             'status': 'located',
+            'result_type': (
+                result_type_sets[index]
+                if isinstance(result_type_sets, list)
+                and index < len(result_type_sets)
+                else None
+            ),
             'arguments': [
                 {
                     'index': argument_index,

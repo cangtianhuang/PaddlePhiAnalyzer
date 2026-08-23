@@ -54,6 +54,10 @@ _EXTERNAL_CONTRACTS = {
     'resize': (('count', 'size_type'),),
     'data': (),
 }
+_EXTERNAL_RETURN_TYPES = {
+    'std::ifstream::<constructor>': 'std::ifstream',
+    'resize': 'void',
+}
 
 
 class FunctionModelError(ValueError):
@@ -403,10 +407,21 @@ def _call_records(node: AstNode, paddle_root: Path) -> list[dict[str, object]]:
         if child.kind not in {
             'CallExpr',
             'CXXMemberCallExpr',
+            'CXXConstructExpr',
             'CXXOperatorCallExpr',
         }:
             continue
-        name, resolved = _called_name(child)
+        if child.kind == 'CXXConstructExpr':
+            name = (
+                f'{child.type_name}::<constructor>'
+                if child.type_name
+                else '<unknown>'
+            )
+            resolved = child.type_name is not None
+            arguments = child.children
+        else:
+            name, resolved = _called_name(child)
+            arguments = child.children[1:] if child.children else ()
         location = _location(child, paddle_root)
         receiver_type = None
         if child.kind == 'CXXMemberCallExpr' and child.children:
@@ -420,7 +435,6 @@ def _call_records(node: AstNode, paddle_root: Path) -> list[dict[str, object]]:
             )
             if member is not None and member.children:
                 receiver_type = member.children[0].type_name
-        arguments = child.children[1:] if child.children else ()
         key = (name, location['path'], location['line'], child.kind)
         if key in seen:
             continue
@@ -433,6 +447,7 @@ def _call_records(node: AstNode, paddle_root: Path) -> list[dict[str, object]]:
                 'location': location,
                 'receiver_type': receiver_type,
                 'argument_types': [item.type_name for item in arguments],
+                'result_type': child.type_name,
             }
         )
     return records
@@ -474,6 +489,116 @@ def _normalize_type(value: object) -> str | None:
     return ' '.join(value.replace('&', ' & ').split())
 
 
+def _declared_return_type(type_name: object) -> str | None:
+    """Extract a return type only from a Clang function type spelling."""
+    if not isinstance(type_name, str) or not type_name.strip():
+        return None
+    marker = type_name.find('(')
+    if marker <= 0:
+        return None
+    value = type_name[:marker].strip()
+    return value or None
+
+
+def _model_return_type(model: dict[str, object]) -> object:
+    if 'return_type' in model:
+        return model.get('return_type')
+    return _declared_return_type(model.get('signature'))
+
+
+def _return_records(
+    node: AstNode, paddle_root: Path
+) -> list[dict[str, object]]:
+    records = []
+    for child in node.walk():
+        if child.kind != 'ReturnStmt':
+            continue
+        expression = child.children[0] if child.children else None
+        records.append(
+            {
+                'has_value': expression is not None,
+                'source_type': expression.type_name if expression else None,
+                'location': _location(child, paddle_root),
+            }
+        )
+    return records
+
+
+def _return_binding(
+    source_type: object,
+    models: list[dict[str, object]],
+    *,
+    source_template_parameters: tuple[str, ...] = (),
+) -> dict[str, object]:
+    """Match one observed call result to modeled return contracts."""
+    if not isinstance(source_type, str) or not source_type:
+        return {
+            'status': 'unknown',
+            'source_type': source_type,
+            'return_types': [_model_return_type(model) for model in models],
+            'type_match': 'unknown',
+            'reason': '调用没有可证明的结果类型。',
+        }
+    candidates = []
+    for model in models:
+        return_type = _model_return_type(model)
+        kind = _type_match(
+            source_type,
+            return_type,
+            source_template_parameters=source_template_parameters,
+            target_template_parameters=tuple(
+                value
+                for value in model.get('template_parameters', [])
+                if isinstance(value, str) and value
+            ),
+        )
+        if kind != 'none':
+            candidates.append(
+                ({'exact': 2, 'implicit': 1, 'unknown': 0}[kind], model, kind)
+            )
+    if not candidates:
+        return {
+            'status': 'incompatible',
+            'source_type': source_type,
+            'return_types': [_model_return_type(model) for model in models],
+            'type_match': 'none',
+            'reason': '调用结果类型与函数模型返回类型不兼容。',
+        }
+    best_score = max(item[0] for item in candidates)
+    best = [item for item in candidates if item[0] == best_score]
+    if best_score == 0:
+        return {
+            'status': 'unknown',
+            'source_type': source_type,
+            'return_types': [_model_return_type(item[1]) for item in best],
+            'type_match': 'unknown',
+            'reason': '函数模型没有可证明的返回类型。',
+        }
+    if len(best) != 1:
+        return {
+            'status': 'ambiguous',
+            'source_type': source_type,
+            'return_types': [_model_return_type(item[1]) for item in best],
+            'type_match': 'ambiguous',
+            'callee_models': [
+                {
+                    'model_id': item[1].get('model_id'),
+                    'signature': item[1].get('signature'),
+                }
+                for item in best
+            ],
+            'reason': '多个函数模型具有相同的最佳返回类型匹配。',
+        }
+    _, model, kind = best[0]
+    return {
+        'status': 'bound',
+        'source_type': source_type,
+        'return_types': [_model_return_type(model)],
+        'type_match': kind,
+        'selected_model_id': model.get('model_id'),
+    }
+
+
 def _type_match(
     source: object,
     target: object,
@@ -512,9 +637,10 @@ def _bind_argument_type_sets(
     argument_type_sets: object,
     models: list[dict[str, object]],
     *,
+    result_type_sets: object = None,
     source_template_parameters: tuple[str, ...] = (),
 ) -> list[dict[str, object]]:
-    """Bind persisted call types to modeled overloads conservatively."""
+    """Bind persisted argument and optional result types conservatively."""
     if not isinstance(argument_type_sets, list):
         return []
     bindings: list[dict[str, object]] = []
@@ -530,7 +656,13 @@ def _bind_argument_type_sets(
                 }
             )
             continue
-        candidates: list[tuple[int, dict[str, object], list[str]]] = []
+        observed_result_type = (
+            result_type_sets[call_index]
+            if isinstance(result_type_sets, list)
+            and call_index < len(result_type_sets)
+            else None
+        )
+        candidates: list[tuple[int, dict[str, object], list[str], str]] = []
         for model in models:
             parameters = model.get('parameters')
             if not isinstance(parameters, list) or len(parameters) != len(
@@ -554,11 +686,24 @@ def _bind_argument_type_sets(
             ]
             if 'none' in kinds:
                 continue
+            return_kind = _type_match(
+                observed_result_type,
+                _model_return_type(model),
+                source_template_parameters=source_template_parameters,
+                target_template_parameters=tuple(
+                    value
+                    for value in model.get('template_parameters', [])
+                    if isinstance(value, str) and value
+                ),
+            )
+            if observed_result_type is not None and return_kind == 'none':
+                continue
             score = sum(
                 {'exact': 2, 'implicit': 1, 'unknown': 0}[kind]
                 for kind in kinds
             )
-            candidates.append((score, model, kinds))
+            score += {'exact': 2, 'implicit': 1, 'unknown': 0}[return_kind]
+            candidates.append((score, model, kinds, return_kind))
         if not candidates:
             bindings.append(
                 {
@@ -566,7 +711,11 @@ def _bind_argument_type_sets(
                     'status': 'arguments_only',
                     'argument_types': list(values),
                     'callee_models': [],
-                    'reason': '没有同参数数量且类型兼容的函数模型。',
+                    'reason': (
+                        '没有同参数数量、参数类型和返回类型兼容的函数模型。'
+                        if observed_result_type is not None
+                        else '没有同参数数量且类型兼容的函数模型。'
+                    ),
                 }
             )
             continue
@@ -638,7 +787,7 @@ def _bind_argument_type_sets(
                 }
             )
             continue
-        _, selected, kinds = best[0]
+        _, selected, kinds, return_kind = best[0]
         bindings.append(
             {
                 'call_index': call_index,
@@ -652,6 +801,14 @@ def _bind_argument_type_sets(
                     )
                 ],
                 'selected_model_id': selected.get('model_id'),
+                'return_binding': {
+                    'status': (
+                        'unknown' if return_kind == 'unknown' else 'bound'
+                    ),
+                    'source_type': observed_result_type,
+                    'return_types': [_model_return_type(selected)],
+                    'type_match': return_kind,
+                },
             }
         )
     return bindings
@@ -763,19 +920,27 @@ def _model_function(
                 'location': _location(child, paddle_root),
             }
         )
-    returns = [
-        {
-            'has_value': bool(child.children),
-            'location': _location(child, paddle_root),
-        }
-        for child in node.walk()
-        if child.kind == 'ReturnStmt'
-    ]
+    return_type = _declared_return_type(node.type_name)
+    returns = _return_records(node, paddle_root)
+    for result in returns:
+        if not result['has_value']:
+            result['type_match'] = (
+                'exact' if return_type == 'void' else 'unknown'
+            )
+        else:
+            result['type_match'] = _type_match(
+                result['source_type'],
+                return_type,
+                source_template_parameters=tuple(template_parameters),
+                target_template_parameters=tuple(template_parameters),
+            )
     nested = []
     for call in calls:
         called = str(call['function'])
         if called in {'<unknown>', function, function.rsplit('::', 1)[-1]}:
             continue
+        argument_types = call['argument_types']
+        assert isinstance(argument_types, list)
         nested.append(
             {
                 'candidate_id': _stable_id(
@@ -785,7 +950,11 @@ def _model_function(
                 'reason': nested_reason,
                 'location': call['location'],
                 'receiver_type': call['receiver_type'],
-                'argument_types': call['argument_types'],
+                'argument_counts': [len(argument_types)],
+                'argument_types': argument_types,
+                'argument_type_sets': [argument_types],
+                'result_type': call['result_type'],
+                'result_type_sets': [call['result_type']],
                 'source_template_parameters': list(template_parameters),
             }
         )
@@ -796,6 +965,7 @@ def _model_function(
         'location': location,
         'parameters': parameters,
         'template_parameters': template_parameters,
+        'return_type': return_type or '<unknown>',
         'parameter_access': _parameter_access(node, parameters, calls),
         'branches': branches,
         'returns': returns,
@@ -833,6 +1003,7 @@ def _external_contract_model(
         'model_id': model_id,
         'function': function,
         'signature': signature,
+        'return_type': _EXTERNAL_RETURN_TYPES.get(function, '<unknown>'),
         'location': location,
         'parameters': [
             {'name': name, 'type': type_name} for name, type_name in parameters
@@ -910,6 +1081,9 @@ def build_function_model(context: FunctionModelContext) -> dict[str, object]:
         raise FunctionModelError('入口编译命令包含未处理参数')
     definitions = _source_definitions(source_record)
     candidate = source_record.get('candidate')
+    observes_result = isinstance(candidate, dict) and (
+        'result_type' in candidate or 'result_type_sets' in candidate
+    )
     raw_argument_counts = (
         candidate.get('argument_counts')
         if isinstance(candidate, dict)
@@ -917,6 +1091,14 @@ def build_function_model(context: FunctionModelContext) -> dict[str, object]:
     )
     argument_type_sets = (
         candidate.get('argument_type_sets')
+        if isinstance(candidate, dict)
+        else None
+    )
+    observed_result_type = (
+        candidate.get('result_type') if isinstance(candidate, dict) else None
+    )
+    result_type_sets = (
+        candidate.get('result_type_sets')
         if isinstance(candidate, dict)
         else None
     )
@@ -1114,6 +1296,32 @@ def build_function_model(context: FunctionModelContext) -> dict[str, object]:
     for model in models:
         lowering = model['lowering']
         assert isinstance(lowering, dict)
+        return_type = model.get('return_type')
+        if not isinstance(return_type, str) or return_type == '<unknown>':
+            gaps.append(
+                {
+                    'code': f'{context.gap_prefix}-return-type-unknown',
+                    'message': (
+                        f'函数 {model["model_id"]} 的声明返回类型无法解析。'
+                    ),
+                }
+            )
+        returns = model.get('returns')
+        if isinstance(returns, list):
+            for result in returns:
+                if not isinstance(result, dict):
+                    continue
+                if result.get('type_match') in {'none', 'unknown'}:
+                    gaps.append(
+                        {
+                            'code': f'{context.gap_prefix}-return-evidence-unknown',
+                            'message': (
+                                f'函数 {model["model_id"]} 的返回语句类型'
+                                '无法与声明返回类型建立确定匹配。'
+                            ),
+                            'location': result.get('location'),
+                        }
+                    )
         if (
             lowering['opaque_ast_kind_counts']
             or lowering['unaccounted_ast_kind_counts']
@@ -1127,8 +1335,35 @@ def build_function_model(context: FunctionModelContext) -> dict[str, object]:
     call_bindings = _bind_argument_type_sets(
         argument_type_sets,
         models,
+        result_type_sets=result_type_sets,
         source_template_parameters=source_template_parameters,
     )
+    return_binding = (
+        _return_binding(
+            observed_result_type,
+            models,
+            source_template_parameters=source_template_parameters,
+        )
+        if observes_result
+        else {
+            'status': 'not_observed',
+            'source_type': None,
+            'return_types': [_model_return_type(model) for model in models],
+            'type_match': 'unknown',
+            'reason': '当前函数是根候选，未提供调用结果观察。',
+        }
+    )
+    if observes_result and return_binding['status'] != 'bound':
+        gaps.append(
+            {
+                'code': f'{context.gap_prefix}-return-binding-incomplete',
+                'message': str(
+                    return_binding.get('reason')
+                    or '调用结果类型未能绑定到唯一函数返回契约。'
+                ),
+                'source_type': observed_result_type,
+            }
+        )
     for binding in call_bindings:
         if binding['status'] == 'ambiguous':
             gaps.append(
@@ -1182,7 +1417,11 @@ def build_function_model(context: FunctionModelContext) -> dict[str, object]:
         'argument_type_sets': argument_type_sets
         if isinstance(argument_type_sets, list)
         else [],
+        'result_type_sets': result_type_sets
+        if isinstance(result_type_sets, list)
+        else [],
         'call_bindings': call_bindings,
+        'return_binding': return_binding,
         'new_dependency_candidates': [
             unique_nested[key] for key in sorted(unique_nested)
         ],

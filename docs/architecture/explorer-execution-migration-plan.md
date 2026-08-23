@@ -314,6 +314,15 @@ Each slice must preserve unknowns as gaps, add focused fixture tests, run the fi
 target smoke, and pass the complete repository gates.
 
 - Slice 7.1 commit: `refactor: preserve unresolved registration macro bindings`.
+- Slice 7.2 commit: `refactor: preserve cross-function return uncertainty`.
+
+Slice 7.2 makes cross-function return contracts explicit. Function models persist a parsed
+`return_type`, return-statement source types, and per-call result types. Binding first proves
+argument correspondence and then uses the observed result type to select an overload. Exact and
+implicit matches are retained as such; dependent, missing, ambiguous, and incompatible return
+types remain `unknown`/blocking gaps and never become a guessed compatible model. Constructors
+are represented as calls with a canonical `::<constructor>` target and their result type is
+preserved. The execution interface and Explorer-controlled ordering remain unchanged.
 
 ## 11. Global Acceptance Gates
 
