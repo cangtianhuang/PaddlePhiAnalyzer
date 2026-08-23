@@ -118,6 +118,124 @@ def test_frontends_command_lists_deterministic_language_registry():
     ]
 
 
+def test_capability_invoke_uses_execution_receipt_and_commits_event(tmp_path):
+    configs = tmp_path / 'configs'
+    configs.mkdir()
+    commit = 'a' * 40
+    (configs / 'source.json').write_text(
+        json.dumps(
+            {
+                'schema_version': 1,
+                'repository': 'https://example.invalid/Paddle.git',
+                'branch': 'develop',
+                'commit': commit,
+                'workspace': '.workspace/paddle',
+                'shallow': True,
+            }
+        ),
+        encoding='utf-8',
+    )
+    (configs / 'target.json').write_text(
+        json.dumps(
+            {
+                'schema_version': 1,
+                'target_id': 'fixture-target',
+                'paddle_commit': commit,
+                'kernel_name': 'fixture',
+                'backend': 'GPU',
+                'layout': 'ALL_LAYOUT',
+                'dtype': 'float',
+                'source': 'paddle/kernel.cu',
+                'entry': 'Kernel',
+            }
+        ),
+        encoding='utf-8',
+    )
+    (configs / 'profile.json').write_text(
+        json.dumps(
+            {
+                'schema_version': 1,
+                'profile_id': 'fixture-profile',
+                'paddle_commit': commit,
+                'manifest': 'environment.json',
+                'fingerprint': 'b' * 64,
+            }
+        ),
+        encoding='utf-8',
+    )
+    source = tmp_path / 'paddle' / 'kernel.cu'
+    source.parent.mkdir()
+    source.write_text('__global__ void Kernel() {}\n', encoding='utf-8')
+    created = run_cli(
+        'session-create',
+        '--project-root',
+        str(tmp_path),
+        '--source-lock',
+        'configs/source.json',
+        '--target',
+        'configs/target.json',
+        '--profile-lock',
+        'configs/profile.json',
+    )
+    assert created.returncode == 0, created.stderr
+    session_id = json.loads(created.stdout)['data']['session_id']
+    request = tmp_path / 'execution.json'
+    request.write_text(
+        json.dumps(
+            {
+                'parameters': {
+                    'path': 'paddle/kernel.cu',
+                    'max_files': 10,
+                    'max_bytes': 10000,
+                },
+                'decision': {'reason': 'inspect target source'},
+            }
+        ),
+        encoding='utf-8',
+    )
+    result = run_cli(
+        'capability-invoke',
+        '--project-root',
+        str(tmp_path),
+        '--session-id',
+        session_id,
+        '--capability-id',
+        'frontend.inventory',
+        '--input',
+        str(request),
+    )
+    assert result.returncode == 0, result.stderr
+    payload = json.loads(result.stdout)
+    assert payload['status'] == 'ok'
+    assert payload['data']['committed'] is True
+    assert payload['data']['event_id']
+    assert (
+        payload['data']['session']['event_ids'][-1]
+        == payload['data']['event_id']
+    )
+    assert payload['data']['artifacts'][0]['kind'] == 'inventory'
+
+
+def test_capability_input_requires_explicit_execution_document(tmp_path):
+    request = tmp_path / 'execution.json'
+    request.write_text(json.dumps({'path': 'fixture.cu'}), encoding='utf-8')
+    result = run_cli(
+        'capability-invoke',
+        '--project-root',
+        str(tmp_path),
+        '--session-id',
+        'fixture-session',
+        '--capability-id',
+        'frontend.inventory',
+        '--input',
+        str(request),
+    )
+    assert result.returncode == 2
+    error = json.loads(result.stderr)
+    assert error['status'] == 'error'
+    assert error['diagnostics'][0]['code'] == 'ValueError'
+
+
 def test_semantic_command_consumes_normalized_ast_artifact(tmp_path):
     source = tmp_path / 'fixture.cu'
     source.write_text('void Kernel() {}\n', encoding='utf-8')

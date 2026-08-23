@@ -158,6 +158,8 @@ class CapabilityRegistry:
             session=context.session,
             artifacts=context.artifacts,
             input_payload=dict(payload),
+            input_artifacts=context.input_artifacts,
+            input_bindings=context.input_bindings,
         )
         registered = self._capabilities[capability_id]
         forbidden_effects = tuple(

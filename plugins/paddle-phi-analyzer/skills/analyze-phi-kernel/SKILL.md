@@ -35,7 +35,9 @@ plugins/paddle-phi-analyzer/scripts/phi-tool capabilities
 `frontend.inventory`、`frontend.kernel-discover`、`frontend.ast-build`、
 `frontend.semantic`、`modeling.semantic-lower`、`modeling.dependency-graph`、
 `analysis.boundary-contracts`、`analysis.symbolic-paths`、`analysis.generic-proof`、
-`report.generic-analysis` 和 `analysis.acceptance`。依赖图能力
+`report.generic-analysis` 和 `analysis.acceptance`。通过 `capability-invoke --input execution.json`
+调用时，文件根对象必须使用显式 `parameters` 和 `inputs` 字段；`inputs` 将参数名绑定到
+artifact ID，不能再把 artifact ID 放在任意 `*_artifact` 字段中等待 runtime 扫描。依赖图能力
 需要 Explorer 显式提供候选、函数模型和选择 artifact；每次调用都记录 capability、输入 JSON、
 输出 JSON、actor、理由、预算、artifact refs 和 gap。不要把 capability 的
 推荐顺序当作强制流程；工具 precondition、scope、effects 和 lineage 是真正约束。

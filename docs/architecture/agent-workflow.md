@@ -82,10 +82,14 @@ policy scope root 下，并带有来源 artifact/event、理由和正整数预�
 - `failure_modes`：blocked、incomplete、recoverable、invalidated、integrity_error；
 - `acceptance_claims`：可能闭合的证明义务。
 
-调用入口为 `capability-invoke --capability-id <id> --input <input.json>`。runtime 在执行前
-验证 descriptor 的 policy effects 和显式输入 artifact kind，在执行后验证结果状态、声明的
-artifact kind、artifact 内容 hash 和 lineage；不符合 capability 契约的 handler 结果会被
-结构化拒绝。`FINALIZED`/`FROZEN` session 在 handler 之前被拒绝，避免终结后的副作用。
+调用入口为 `capability-invoke --capability-id <id> --input <execution.json>`。输入文件是
+显式 execution document：`parameters` 保存普通 capability 参数，`inputs` 是名称到 artifact ID
+（或 ID 数组）的绑定，可选 `actor_id`、`parent_events`、`decision` 和 `attempt_id` 控制事件
+来源与分支。CLI 只解析并转发该 document；ExplorerRuntime 在执行前验证 descriptor 的 policy
+effects 和绑定的 artifact kind，在执行后验证结果状态、声明的 artifact kind、artifact 内容
+hash 和 lineage，并返回带 `committed`、`event_id` 和最新 session 的 receipt。不符合 capability
+契约的 handler 结果会被结构化拒绝。`FINALIZED`/`FROZEN` session 在 handler 之前被拒绝，避免
+终结后的副作用。
 
 ## 5. 失败和恢复
 

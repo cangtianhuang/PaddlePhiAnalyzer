@@ -29,13 +29,31 @@ phi-tool session-create \
 phi-tool session-status --session-id <id> --project-root .
 phi-tool session-snapshot --session-id <id> --project-root .
 phi-tool capabilities
-phi-tool capability-invoke --session-id <id> --capability-id <id> --input <json>
+phi-tool capability-invoke --session-id <id> --capability-id <id> --input <execution.json>
 phi-tool session-finalize --session-id <id> \
   --acceptance-artifact <acceptance-artifact-id> --project-root .
 ```
 
 session 身份由 target/source lock/profile 的 hash 和 Paddle commit 固定。session 只分析
 一个 target。scope 扩展必须由 capability 产生事件和理由；不得读取项目外文件。
+
+`execution.json` 必须是显式 execution document，不再接受把 capability 参数直接放在根对象
+的旧格式：
+
+```json
+{
+  "parameters": {"path": "paddle/foo.cu", "max_files": 1000},
+  "inputs": {"inventory_artifact": "artifact-..."},
+  "actor_id": "explorer",
+  "parent_events": ["event-..."],
+  "decision": {"reason": "resolve shared implementation"},
+  "attempt_id": "attempt-..."
+}
+```
+
+`inputs` 的 value 可以是单个 artifact ID 或非空 ID 数组；runtime 会按 capability descriptor
+校验名称绑定、kind、hash 和 lineage。CLI 输出 receipt，而不是由调用方自行 `invoke`、推断
+输入 lineage 或调用 `append_result`。
 
 ## Capability descriptor
 

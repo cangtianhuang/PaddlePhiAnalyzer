@@ -34,6 +34,21 @@ plugins/paddle-phi-analyzer/scripts/phi-tool session-audit \
   --session-id <session-id> --project-root .
 ```
 
+capability 调用使用显式 execution document。普通参数放在 `parameters`，artifact 输入放在
+`inputs` 名称绑定中；CLI 返回 runtime receipt 并负责事件提交：
+
+```json
+{"parameters": {"path": ".workspace/paddle/paddle/foo.cu"},
+ "inputs": {},
+ "decision": {"reason": "inspect target source"}}
+```
+
+```bash
+plugins/paddle-phi-analyzer/scripts/phi-tool capability-invoke \
+  --session-id <session-id> --capability-id frontend.inventory \
+  --input execution.json --project-root .
+```
+
 当前 registry 已注册 `frontend.inventory`、`frontend.kernel-discover`、
 `frontend.ast-build`、`frontend.semantic`、`modeling.semantic-lower`、
 `modeling.dependency-graph`、`analysis.boundary-contracts`、`analysis.symbolic-paths`、
