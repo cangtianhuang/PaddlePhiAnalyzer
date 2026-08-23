@@ -4,7 +4,7 @@
   "title": "Analysis gap",
   "type": "object",
   "additionalProperties": false,
-  "required": ["gap_id", "code", "severity", "statement", "required_for", "evidence", "recovery_capabilities"],
+  "required": ["gap_id", "code", "severity", "statement", "required_for", "evidence", "recovery_obligations"],
   "properties": {
     "gap_id": {"type": "string"},
     "code": {"type": "string", "minLength": 1},
@@ -12,6 +12,34 @@
     "statement": {"type": "string", "minLength": 1},
     "required_for": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
     "evidence": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
-    "recovery_capabilities": {"type": "array", "items": {"type": "string"}, "uniqueItems": true}
+    "recovery_obligations": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["obligation_id", "reason", "required_evidence", "capability_contracts", "prohibited_assumptions"],
+        "properties": {
+          "obligation_id": {"type": "string", "minLength": 1},
+          "reason": {"type": "string", "minLength": 1},
+          "required_evidence": {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 1, "uniqueItems": true},
+          "capability_contracts": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["capability_id", "input_evidence", "output_evidence"],
+              "properties": {
+                "capability_id": {"type": "string", "minLength": 1},
+                "input_evidence": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+                "output_evidence": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true}
+              }
+            }
+          },
+          "prohibited_assumptions": {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 1, "uniqueItems": true}
+        }
+      }
+    }
   }
 }

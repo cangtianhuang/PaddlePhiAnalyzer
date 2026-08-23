@@ -51,6 +51,12 @@ event 结果携带各自的原始 graph node。所有 ID 必须来自当前 sess
 能力以及何时停止。验收要求 unknown gap 在 semantic、boundary、path、proof、report 和
 acceptance 全链路保持稳定 ID。
 
+当前实现使用 `RecoveryObligation` 和 `RecoveryCapability` 两层 immutable contract。每个
+obligation 必须声明 `reason`、`required_evidence` 和 `prohibited_assumptions`，并可列出
+capability 的输入/输出 evidence shapes；它们只是候选接口声明，不是 planner、retry 或
+自动执行指令。没有可验证恢复路径的 gap 保持空 obligations，仍然是有效的未知状态。旧的
+平面 `recovery_capabilities` 字段已删除，避免把 capability 名称误当成已满足的恢复证据。
+
 #### 8.3 Explicit external-boundary adapters
 
 把 public contract、header/API 摘要和人工提供的受限事实作为独立 evidence capability，

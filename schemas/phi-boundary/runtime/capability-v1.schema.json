@@ -4,7 +4,7 @@
   "title": "Capability descriptor",
   "type": "object",
   "additionalProperties": false,
-  "required": ["capability_id", "version", "description", "requires", "consumes", "produces", "effects", "failure_modes"],
+  "required": ["capability_id", "version", "description", "requires", "consumes", "produces", "effects", "failure_modes", "persistence"],
   "properties": {
     "capability_id": {"type": "string", "minLength": 1},
     "version": {"type": "string", "minLength": 1},
@@ -13,6 +13,7 @@
     "consumes": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
     "produces": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
     "effects": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
-    "failure_modes": {"type": "array", "items": {"type": "string"}, "uniqueItems": true}
+    "failure_modes": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+    "persistence": {"enum": ["event", "receipt"]}
   }
 }

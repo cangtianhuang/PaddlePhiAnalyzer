@@ -4,14 +4,32 @@
   "title": "Capability result",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "capability_id", "status", "artifacts", "claims", "gaps", "diagnostics", "retryable"],
+  "required": ["schema_version", "capability_id", "status", "artifacts", "drafts", "claims", "gaps", "mutations", "observations", "diagnostics", "retryable"],
   "properties": {
     "schema_version": {"const": 1},
     "capability_id": {"type": "string"},
     "status": {"enum": ["ok", "incomplete", "blocked", "recoverable", "invalidated", "integrity_error"]},
     "artifacts": {"type": "array", "items": {"$ref": "artifact-v1.schema.json"}},
+    "drafts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["output_key", "kind", "schema", "payload", "inputs", "parameters"],
+        "properties": {
+          "output_key": {"type": "string", "minLength": 1},
+          "kind": {"type": "string", "minLength": 1},
+          "schema": {"type": "string", "minLength": 1},
+          "payload": {},
+          "inputs": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+          "parameters": {"type": "object"}
+        }
+      }
+    },
     "claims": {"type": "array", "items": {"$ref": "claim-v1.schema.json"}},
     "gaps": {"type": "array", "items": {"$ref": "gap-v1.schema.json"}},
+    "mutations": {"type": "array", "items": {"type": "object"}},
+    "observations": {"type": "array", "items": {"type": "object"}},
     "diagnostics": {"type": "array", "items": {"type": "object"}},
     "retryable": {"type": "boolean"}
   }

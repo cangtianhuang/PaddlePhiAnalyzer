@@ -45,6 +45,8 @@ from .contracts import (
     EvidenceConflict,
     EvidenceReconciliation,
     Gap,
+    RecoveryCapability,
+    RecoveryObligation,
     content_id,
 )
 
@@ -166,7 +168,7 @@ def _gap(
     evidence: tuple[str, ...] = (),
     severity: str = 'blocking',
     required_for: tuple[str, ...] = (),
-    recovery_capabilities: tuple[str, ...] = (),
+    recovery_obligations: tuple[RecoveryObligation, ...] = (),
 ) -> Gap:
     return Gap(
         gap_id=content_id(
@@ -176,6 +178,10 @@ def _gap(
                 'code': code,
                 'statement': statement,
                 'evidence': list(evidence),
+                'required_for': list(required_for),
+                'recovery_obligations': [
+                    item.to_dict() for item in recovery_obligations
+                ],
             },
         ),
         code=code,
@@ -183,7 +189,25 @@ def _gap(
         statement=statement,
         required_for=required_for,
         evidence=evidence,
-        recovery_capabilities=recovery_capabilities,
+        recovery_obligations=recovery_obligations,
+    )
+
+
+def _conflict_recovery() -> RecoveryObligation:
+    return RecoveryObligation(
+        obligation_id='reconcile-evidence-conflict',
+        reason='Reconcile both conflicting observations before selecting a result.',
+        required_evidence=('evidence-reconciliation',),
+        capability_contracts=(
+            RecoveryCapability(
+                capability_id='evidence.reconcile',
+                input_evidence=('evidence-conflict',),
+                output_evidence=('evidence-reconciliation',),
+            ),
+        ),
+        prohibited_assumptions=(
+            'Do not select either conflict source without an immutable reconciliation.',
+        ),
     )
 
 
@@ -1283,7 +1307,7 @@ def _evidence_conflict(context: CapabilityContext) -> CapabilityResult:
         statement=statement,
         evidence=(ref.artifact_id, *source_artifacts, *source_claims),
         required_for=context.session.policy.objective_ids,
-        recovery_capabilities=('evidence.reconcile',),
+        recovery_obligations=(_conflict_recovery(),),
     )
     return CapabilityResult(
         capability_id=capability_id,
@@ -1671,8 +1695,8 @@ def _acceptance(context: CapabilityContext) -> CapabilityResult:
                 *reconciliation_ids,
             ),
             required_for=context.session.policy.objective_ids,
-            recovery_capabilities=(
-                ('evidence.reconcile',)
+            recovery_obligations=(
+                (_conflict_recovery(),)
                 if str(item.get('code') or '').startswith('evidence-conflict')
                 else ()
             ),

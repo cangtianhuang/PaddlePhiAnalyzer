@@ -14,6 +14,8 @@ from paddle_phi_analyzer.runtime.contracts import (
     Claim,
     ContractError,
     Gap,
+    RecoveryCapability,
+    RecoveryObligation,
     SessionPolicy,
     content_id,
 )
@@ -114,8 +116,37 @@ def test_content_addressed_contracts_and_policy_are_structured():
     assert content_id('claim', {'statement': 'x'}).startswith('claim-')
     claim = Claim('claim-1', 'entry', 'confirmed', 'entry resolved')
     gap = Gap('gap-1', 'missing', 'blocking', 'missing model')
+    recovery = RecoveryObligation(
+        obligation_id='recover-model',
+        reason='a model is required',
+        required_evidence=('model-v1',),
+        capability_contracts=(
+            RecoveryCapability(
+                capability_id='model.build',
+                input_evidence=('ast-v1',),
+                output_evidence=('model-v1',),
+            ),
+        ),
+        prohibited_assumptions=('do not infer the model from a symbol name',),
+    )
+    gap = Gap(
+        'gap-1',
+        'missing',
+        'blocking',
+        'missing model',
+        recovery_obligations=(recovery,),
+    )
     assert claim.to_dict()['authority'] == 'observed'
     assert gap.to_dict()['severity'] == 'blocking'
+    assert Gap.from_dict(gap.to_dict()) == gap
+    assert 'recovery_capabilities' not in gap.to_dict()
+    with pytest.raises(ContractError, match='required_evidence'):
+        RecoveryObligation(
+            obligation_id='invalid-recovery',
+            reason='missing evidence shape',
+            required_evidence=(),
+            prohibited_assumptions=('do not guess',),
+        )
     assert SessionPolicy(('objective',), ('target.cu',)).read_only is True
 
 

@@ -1132,6 +1132,13 @@ def test_evidence_conflict_reconciliation_and_acceptance(tmp_path):
     )
     assert conflict_receipt.status == 'incomplete'
     conflict = conflict_receipt.result.artifacts[0]
+    conflict_gap = conflict_receipt.result.gaps[0]
+    assert conflict_gap.recovery_obligations[0].capability_contracts[
+        0
+    ].capability_id == ('evidence.reconcile')
+    assert conflict_gap.recovery_obligations[0].required_evidence == (
+        'evidence-reconciliation',
+    )
     conflict_payload = store.artifacts.load(conflict.artifact_id)['payload']
     assert conflict_payload['resolution_state'] == 'unresolved'
     assert store.audit(session.session_id)['status'] == 'ok'

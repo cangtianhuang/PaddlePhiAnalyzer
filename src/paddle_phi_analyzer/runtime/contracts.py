@@ -227,7 +227,20 @@ class Gap:
     statement: str
     required_for: tuple[str, ...] = ()
     evidence: tuple[str, ...] = ()
-    recovery_capabilities: tuple[str, ...] = ()
+    recovery_obligations: tuple[RecoveryObligation, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.recovery_obligations, tuple) or not all(
+            isinstance(item, RecoveryObligation)
+            for item in self.recovery_obligations
+        ):
+            raise ContractError(
+                'gap recovery_obligations must be a RecoveryObligation tuple'
+            )
+        if len(self.recovery_obligations) != len(
+            {item.obligation_id for item in self.recovery_obligations}
+        ):
+            raise ContractError('gap recovery obligation IDs must be unique')
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -237,7 +250,9 @@ class Gap:
             'statement': self.statement,
             'required_for': list(self.required_for),
             'evidence': list(self.evidence),
-            'recovery_capabilities': list(self.recovery_capabilities),
+            'recovery_obligations': [
+                item.to_dict() for item in self.recovery_obligations
+            ],
         }
 
     @classmethod
@@ -256,11 +271,159 @@ class Gap:
                 payload.get('required_for', []), 'required_for'
             ),
             evidence=_string_tuple(payload.get('evidence', []), 'evidence'),
-            recovery_capabilities=_string_tuple(
-                payload.get('recovery_capabilities', []),
-                'recovery_capabilities',
+            recovery_obligations=_recovery_obligations(
+                payload.get('recovery_obligations')
             ),
         )
+
+
+@dataclass(frozen=True)
+class RecoveryCapability:
+    """A declared recovery capability contract, never an execution plan."""
+
+    capability_id: str
+    input_evidence: tuple[str, ...] = ()
+    output_evidence: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        validate_id(self.capability_id, 'recovery capability_id')
+        for name, values in (
+            ('input_evidence', self.input_evidence),
+            ('output_evidence', self.output_evidence),
+        ):
+            if not isinstance(values, tuple) or not all(
+                isinstance(item, str) and item for item in values
+            ):
+                raise ContractError(f'recovery {name} must be a string tuple')
+            if len(values) != len(set(values)):
+                raise ContractError(f'recovery {name} must be unique')
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            'capability_id': self.capability_id,
+            'input_evidence': list(self.input_evidence),
+            'output_evidence': list(self.output_evidence),
+        }
+
+    @classmethod
+    def from_dict(cls, payload: dict[str, Any]) -> RecoveryCapability:
+        if not isinstance(payload, dict):
+            raise ContractError('recovery capability must be an object')
+        allowed = {'capability_id', 'input_evidence', 'output_evidence'}
+        unknown = sorted(set(payload) - allowed)
+        if unknown:
+            raise ContractError(
+                'recovery capability contains unknown fields: '
+                + ', '.join(unknown)
+            )
+        return cls(
+            capability_id=validate_id(
+                payload.get('capability_id'), 'recovery capability_id'
+            ),
+            input_evidence=_string_tuple(
+                payload.get('input_evidence'), 'input_evidence'
+            ),
+            output_evidence=_string_tuple(
+                payload.get('output_evidence'), 'output_evidence'
+            ),
+        )
+
+
+@dataclass(frozen=True)
+class RecoveryObligation:
+    """Structured gap recovery requirement selected by Explorer."""
+
+    obligation_id: str
+    reason: str
+    required_evidence: tuple[str, ...]
+    capability_contracts: tuple[RecoveryCapability, ...] = ()
+    prohibited_assumptions: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        validate_id(self.obligation_id, 'recovery obligation_id')
+        required_string(self.reason, 'recovery obligation reason')
+        for name, values in (
+            ('required_evidence', self.required_evidence),
+            ('prohibited_assumptions', self.prohibited_assumptions),
+        ):
+            if (
+                not isinstance(values, tuple)
+                or not values
+                or not all(isinstance(item, str) and item for item in values)
+            ):
+                raise ContractError(
+                    f'recovery {name} must be a non-empty string tuple'
+                )
+            if len(values) != len(set(values)):
+                raise ContractError(f'recovery {name} must be unique')
+        if not isinstance(self.capability_contracts, tuple) or not all(
+            isinstance(item, RecoveryCapability)
+            for item in self.capability_contracts
+        ):
+            raise ContractError(
+                'recovery capability_contracts must be a RecoveryCapability tuple'
+            )
+        capability_ids = tuple(
+            item.capability_id for item in self.capability_contracts
+        )
+        if len(capability_ids) != len(set(capability_ids)):
+            raise ContractError('recovery capability IDs must be unique')
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            'obligation_id': self.obligation_id,
+            'reason': self.reason,
+            'required_evidence': list(self.required_evidence),
+            'capability_contracts': [
+                item.to_dict() for item in self.capability_contracts
+            ],
+            'prohibited_assumptions': list(self.prohibited_assumptions),
+        }
+
+    @classmethod
+    def from_dict(cls, payload: dict[str, Any]) -> RecoveryObligation:
+        if not isinstance(payload, dict):
+            raise ContractError('recovery obligation must be an object')
+        allowed = {
+            'obligation_id',
+            'reason',
+            'required_evidence',
+            'capability_contracts',
+            'prohibited_assumptions',
+        }
+        unknown = sorted(set(payload) - allowed)
+        if unknown:
+            raise ContractError(
+                'recovery obligation contains unknown fields: '
+                + ', '.join(unknown)
+            )
+        capabilities = payload.get('capability_contracts')
+        if not isinstance(capabilities, list):
+            raise ContractError('capability_contracts must be an object array')
+        return cls(
+            obligation_id=validate_id(
+                payload.get('obligation_id'), 'recovery obligation_id'
+            ),
+            reason=required_string(
+                payload.get('reason'), 'recovery obligation reason'
+            ),
+            required_evidence=_string_tuple(
+                payload.get('required_evidence'), 'required_evidence'
+            ),
+            capability_contracts=tuple(
+                RecoveryCapability.from_dict(item) for item in capabilities
+            ),
+            prohibited_assumptions=_string_tuple(
+                payload.get('prohibited_assumptions'),
+                'prohibited_assumptions',
+            ),
+        )
+
+
+def _recovery_obligations(value: object) -> tuple[RecoveryObligation, ...]:
+    if not isinstance(value, list):
+        raise ContractError('recovery_obligations must be an object array')
+    return tuple(RecoveryObligation.from_dict(item) for item in value)
 
 
 @dataclass(frozen=True)
