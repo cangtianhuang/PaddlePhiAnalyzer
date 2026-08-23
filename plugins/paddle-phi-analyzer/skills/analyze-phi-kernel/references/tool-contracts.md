@@ -74,9 +74,11 @@ scope mutation、事件和 session `revision`/`tip_event_id` 在同一锁保护�
 
 ## Capability descriptor
 
-每个 capability 必须声明 `requires`、`consumes`、`produces`、`effects`、`failure_modes`
-和可能闭合的 acceptance claims。runtime 在执行前校验 descriptor 和输入 artifact，
-执行后校验输出内容 hash、工具版本、环境 fingerprint、scope 和 parent refs。
+每个 capability 必须声明 `contract_version`、`requires`、`inputs`、`outputs`、`consumes`、
+`produces`、`effects`、`limits`、`mutation_kinds`、`failure_modes` 和可能闭合的
+`acceptance_obligations`。runtime 在执行前校验 requires、descriptor、绑定的 artifact kind/
+schema/cardinality 和 limits，执行后校验输出 schema/cardinality、mutation kind、内容 hash、
+工具版本、环境 fingerprint、scope 和 parent refs。
 
 ## Artifact/claim/gap/event
 

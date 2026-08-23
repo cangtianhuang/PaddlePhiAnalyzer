@@ -32,7 +32,11 @@ from ..modeling.dependency_graph import _graph_payload
 from ..modeling.semantic_analysis import analyze_semantic_ast
 from ..reporting.generic_artifact_report import _markdown, _report_record
 from .artifacts import ArtifactIntegrityError
-from .capabilities import CapabilityDescriptor
+from .capabilities import (
+    CapabilityDescriptor,
+    CapabilityInputSpec,
+    CapabilityOutputSpec,
+)
 from .capability_api import CapabilityContext, CapabilityInputError
 from .contracts import CapabilityResult, Claim, Gap, content_id
 
@@ -1333,6 +1337,7 @@ def register_frontend_capabilities(registry: Any) -> None:
             version='1',
             description='Inventory files in the current session scope',
             produces=('inventory',),
+            outputs=(CapabilityOutputSpec('inventory', ('inventory-v1',)),),
             failure_modes=('blocked', 'incomplete', 'recoverable'),
         ),
         _inventory,
@@ -1344,6 +1349,18 @@ def register_frontend_capabilities(registry: Any) -> None:
             description='Discover Paddle registration variants from an inventory',
             consumes=('inventory',),
             produces=('kernel-discovery',),
+            inputs=(
+                CapabilityInputSpec(
+                    'inventory_artifact',
+                    ('inventory',),
+                    ('inventory-v1',),
+                ),
+            ),
+            outputs=(
+                CapabilityOutputSpec(
+                    'kernel-discovery', ('kernel-discovery-v1',)
+                ),
+            ),
             failure_modes=('blocked', 'incomplete', 'recoverable'),
         ),
         _kernel_discover,
@@ -1354,6 +1371,9 @@ def register_frontend_capabilities(registry: Any) -> None:
             version='1',
             description='Build a normalized Clang AST artifact',
             produces=('ast',),
+            outputs=(
+                CapabilityOutputSpec('ast', ('generic-ast-manifest-v1',)),
+            ),
             effects=('read-source', 'read-toolchain'),
             failure_modes=('blocked', 'incomplete', 'recoverable'),
         ),
@@ -1366,6 +1386,14 @@ def register_frontend_capabilities(registry: Any) -> None:
             description='Derive semantic facts from a normalized AST',
             consumes=('ast',),
             produces=('semantic',),
+            inputs=(
+                CapabilityInputSpec(
+                    'ast_artifact', ('ast',), ('generic-ast-manifest-v1',)
+                ),
+            ),
+            outputs=(
+                CapabilityOutputSpec('semantic', ('clang-semantic-facts-v1',)),
+            ),
             failure_modes=('blocked', 'incomplete', 'recoverable'),
         ),
         _semantic,
@@ -1377,6 +1405,16 @@ def register_frontend_capabilities(registry: Any) -> None:
             description='Lower a normalized AST into conservative kernel semantics',
             consumes=('ast',),
             produces=('semantic-model',),
+            inputs=(
+                CapabilityInputSpec(
+                    'ast_artifact', ('ast',), ('generic-ast-manifest-v1',)
+                ),
+            ),
+            outputs=(
+                CapabilityOutputSpec(
+                    'semantic-model', ('generic-kernel-semantic-model-v1',)
+                ),
+            ),
             failure_modes=('blocked', 'incomplete', 'recoverable'),
         ),
         _semantic_lower,
@@ -1388,6 +1426,28 @@ def register_frontend_capabilities(registry: Any) -> None:
             description='Materialize dependency closure from explicit model artifacts',
             consumes=('dependency-candidates', 'function-model', 'selection'),
             produces=('dependency-graph',),
+            inputs=(
+                CapabilityInputSpec(
+                    'candidate_artifact', ('dependency-candidates',)
+                ),
+                CapabilityInputSpec(
+                    'model_artifacts',
+                    ('function-model',),
+                    cardinality='many',
+                    required=False,
+                ),
+                CapabilityInputSpec(
+                    'selection_artifacts',
+                    ('selection',),
+                    cardinality='many',
+                    required=False,
+                ),
+            ),
+            outputs=(
+                CapabilityOutputSpec(
+                    'dependency-graph', ('dependency-graph-manifest-v1',)
+                ),
+            ),
             failure_modes=('blocked', 'incomplete', 'recoverable'),
         ),
         _dependency_graph,
@@ -1399,6 +1459,18 @@ def register_frontend_capabilities(registry: Any) -> None:
             description='Derive boundary contracts from semantic evidence',
             consumes=('semantic-model',),
             produces=('boundary-contracts',),
+            inputs=(
+                CapabilityInputSpec(
+                    'semantic_artifact',
+                    ('semantic-model',),
+                    ('generic-kernel-semantic-model-v1',),
+                ),
+            ),
+            outputs=(
+                CapabilityOutputSpec(
+                    'boundary-contracts', ('boundary-contracts-manifest-v1',)
+                ),
+            ),
             failure_modes=('blocked', 'incomplete', 'recoverable'),
         ),
         _boundary_contracts,
@@ -1410,6 +1482,24 @@ def register_frontend_capabilities(registry: Any) -> None:
             description='Enumerate bounded symbolic paths from semantic contracts',
             consumes=('semantic-model', 'boundary-contracts'),
             produces=('symbolic-paths',),
+            inputs=(
+                CapabilityInputSpec(
+                    'semantic_artifact',
+                    ('semantic-model',),
+                    ('generic-kernel-semantic-model-v1',),
+                ),
+                CapabilityInputSpec(
+                    'contracts_artifact',
+                    ('boundary-contracts',),
+                    ('boundary-contracts-manifest-v1',),
+                ),
+            ),
+            outputs=(
+                CapabilityOutputSpec(
+                    'symbolic-paths', ('symbolic-paths-manifest-v1',)
+                ),
+            ),
+            requires=('solver:z3',),
             effects=('read-solver',),
             failure_modes=('blocked', 'incomplete', 'recoverable'),
         ),
@@ -1422,6 +1512,28 @@ def register_frontend_capabilities(registry: Any) -> None:
             description='Assess generic static proof obligations from evidence artifacts',
             consumes=('semantic-model', 'boundary-contracts', 'symbolic-paths'),
             produces=('generic-proof',),
+            inputs=(
+                CapabilityInputSpec(
+                    'semantic_artifact',
+                    ('semantic-model',),
+                    ('generic-kernel-semantic-model-v1',),
+                ),
+                CapabilityInputSpec(
+                    'contracts_artifact',
+                    ('boundary-contracts',),
+                    ('boundary-contracts-manifest-v1',),
+                ),
+                CapabilityInputSpec(
+                    'paths_artifact',
+                    ('symbolic-paths',),
+                    ('symbolic-paths-manifest-v1',),
+                ),
+            ),
+            outputs=(
+                CapabilityOutputSpec(
+                    'generic-proof', ('generic-proof-manifest-v1',)
+                ),
+            ),
             failure_modes=('blocked', 'incomplete', 'recoverable'),
         ),
         _generic_proof,
@@ -1433,6 +1545,28 @@ def register_frontend_capabilities(registry: Any) -> None:
             description='Render deterministic JSON and Markdown evidence report',
             consumes=('boundary-contracts', 'symbolic-paths', 'generic-proof'),
             produces=('generic-report',),
+            inputs=(
+                CapabilityInputSpec(
+                    'contracts_artifact',
+                    ('boundary-contracts',),
+                    ('boundary-contracts-manifest-v1',),
+                ),
+                CapabilityInputSpec(
+                    'paths_artifact',
+                    ('symbolic-paths',),
+                    ('symbolic-paths-manifest-v1',),
+                ),
+                CapabilityInputSpec(
+                    'proof_artifact',
+                    ('generic-proof',),
+                    ('generic-proof-manifest-v1',),
+                ),
+            ),
+            outputs=(
+                CapabilityOutputSpec(
+                    'generic-report', ('generic-kernel-analysis-report-v1',)
+                ),
+            ),
             failure_modes=('blocked', 'incomplete', 'recoverable'),
         ),
         _generic_report,
@@ -1444,6 +1578,24 @@ def register_frontend_capabilities(registry: Any) -> None:
             description='Evaluate objective proof obligations without ordering assumptions',
             consumes=('generic-proof', 'generic-report'),
             produces=('acceptance',),
+            inputs=(
+                CapabilityInputSpec(
+                    'proof_artifact',
+                    ('generic-proof',),
+                    ('generic-proof-manifest-v1',),
+                ),
+                CapabilityInputSpec(
+                    'report_artifact',
+                    ('generic-report',),
+                    ('generic-kernel-analysis-report-v1',),
+                    cardinality='optional',
+                    required=False,
+                ),
+            ),
+            outputs=(
+                CapabilityOutputSpec('acceptance', ('acceptance-gate-v1',)),
+            ),
+            acceptance_obligations=('boundary-safety-v1',),
             failure_modes=(
                 'blocked',
                 'incomplete',

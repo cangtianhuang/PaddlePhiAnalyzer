@@ -88,6 +88,13 @@ class CapabilityExecution(Protocol):
     def execute(self, request: ExecutionRequest) -> ExecutionReceipt: ...
 ```
 
+Each catalog descriptor carries a versioned executable contract. Inputs name their binding,
+accepted artifact kinds/schemas, cardinality, and requiredness. Outputs declare accepted schemas
+and cardinality. Limits cap input/output artifact counts and mutation counts; `mutation_kinds`
+and `acceptance_obligations` make side effects and proof responsibility visible in the catalog.
+`requires` is evaluated against the immutable session policy and installed environment before an
+adapter runs. `consumes` and `produces` remain compact catalog projections for Explorer discovery.
+
 `catalog()` exposes capability metadata and does not imply a recipe. `execute()` reloads the
 latest session by ID, so callers cannot accidentally execute against a stale `SessionRecord`.
 `parent_events` is optional only as a convenience for the current event tip; explicit parents

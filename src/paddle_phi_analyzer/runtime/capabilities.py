@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from importlib.util import find_spec
 
 from .artifacts import ArtifactError, ArtifactIntegrityError
 from .capability_api import (
@@ -20,6 +21,84 @@ from .contracts import (
 
 
 @dataclass(frozen=True)
+class CapabilityInputSpec:
+    name: str
+    kinds: tuple[str, ...] = ()
+    schemas: tuple[str, ...] = ()
+    cardinality: str = 'one'
+    required: bool = True
+
+    def __post_init__(self) -> None:
+        validate_id(self.name, 'capability input name')
+        if self.cardinality not in {'one', 'optional', 'many'}:
+            raise ValueError('capability input cardinality is invalid')
+        if self.cardinality == 'optional' and self.required:
+            raise ValueError('optional input cannot be required')
+        if len(self.kinds) != len(set(self.kinds)):
+            raise ValueError('capability input kinds must be unique')
+        if len(self.schemas) != len(set(self.schemas)):
+            raise ValueError('capability input schemas must be unique')
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            'name': self.name,
+            'kinds': list(self.kinds),
+            'schemas': list(self.schemas),
+            'cardinality': self.cardinality,
+            'required': self.required,
+        }
+
+
+@dataclass(frozen=True)
+class CapabilityOutputSpec:
+    kind: str
+    schemas: tuple[str, ...] = ()
+    cardinality: str = 'one'
+
+    def __post_init__(self) -> None:
+        required_string(self.kind, 'capability output kind')
+        if self.cardinality not in {'one', 'optional', 'many'}:
+            raise ValueError('capability output cardinality is invalid')
+        if len(self.schemas) != len(set(self.schemas)):
+            raise ValueError('capability output schemas must be unique')
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            'kind': self.kind,
+            'schemas': list(self.schemas),
+            'cardinality': self.cardinality,
+        }
+
+
+@dataclass(frozen=True)
+class CapabilityLimits:
+    max_input_artifacts: int = 64
+    max_output_artifacts: int = 16
+    max_mutations: int = 8
+
+    def __post_init__(self) -> None:
+        for field_name in (
+            'max_input_artifacts',
+            'max_output_artifacts',
+            'max_mutations',
+        ):
+            value = getattr(self, field_name)
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, int)
+                or value <= 0
+            ):
+                raise ValueError(f'{field_name} must be positive')
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            'max_input_artifacts': self.max_input_artifacts,
+            'max_output_artifacts': self.max_output_artifacts,
+            'max_mutations': self.max_mutations,
+        }
+
+
+@dataclass(frozen=True)
 class CapabilityDescriptor:
     capability_id: str
     version: str
@@ -29,11 +108,31 @@ class CapabilityDescriptor:
     produces: tuple[str, ...] = ()
     effects: tuple[str, ...] = ()
     failure_modes: tuple[str, ...] = ()
+    contract_version: int = 1
+    inputs: tuple[CapabilityInputSpec, ...] = ()
+    outputs: tuple[CapabilityOutputSpec, ...] = ()
+    limits: CapabilityLimits = field(default_factory=CapabilityLimits)
+    mutation_kinds: tuple[str, ...] = ()
+    acceptance_obligations: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         validate_id(self.capability_id, 'capability_id')
         required_string(self.version, 'version')
         required_string(self.description, 'description')
+        if (
+            isinstance(self.contract_version, bool)
+            or not isinstance(self.contract_version, int)
+            or self.contract_version <= 0
+        ):
+            raise ValueError('capability contract_version must be positive')
+        names = tuple(item.name for item in self.inputs)
+        if len(names) != len(set(names)):
+            raise ValueError('capability input names must be unique')
+        kinds = tuple(item.kind for item in self.outputs)
+        if len(kinds) != len(set(kinds)):
+            raise ValueError('capability output kinds must be unique')
+        if len(self.mutation_kinds) != len(set(self.mutation_kinds)):
+            raise ValueError('capability mutation kinds must be unique')
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -45,6 +144,12 @@ class CapabilityDescriptor:
             'produces': list(self.produces),
             'effects': list(self.effects),
             'failure_modes': list(self.failure_modes),
+            'contract_version': self.contract_version,
+            'inputs': [item.to_dict() for item in self.inputs],
+            'outputs': [item.to_dict() for item in self.outputs],
+            'limits': self.limits.to_dict(),
+            'mutation_kinds': list(self.mutation_kinds),
+            'acceptance_obligations': list(self.acceptance_obligations),
         }
 
 
@@ -98,6 +203,177 @@ class CapabilityRegistry:
             self._capabilities[key].descriptor
             for key in sorted(self._capabilities)
         )
+
+    @staticmethod
+    def _blocked(
+        capability_id: str, code: str, message: str
+    ) -> CapabilityResult:
+        return CapabilityResult(
+            capability_id=capability_id,
+            status='blocked',
+            diagnostics=({'code': code, 'message': message},),
+        )
+
+    @staticmethod
+    def _preflight_requires(
+        descriptor: CapabilityDescriptor,
+        context: CapabilityContext,
+    ) -> CapabilityResult | None:
+        for requirement in descriptor.requires:
+            if requirement == 'scope-expansion-enabled':
+                satisfied = context.session.policy.allow_scope_expansion
+            elif requirement == 'read-only':
+                satisfied = context.session.policy.read_only
+            elif requirement.startswith('solver:'):
+                satisfied = find_spec(requirement.partition(':')[2]) is not None
+            else:
+                return CapabilityRegistry._blocked(
+                    descriptor.capability_id,
+                    'capability-requirement-unknown',
+                    f'unsupported capability requirement: {requirement}',
+                )
+            if not satisfied:
+                return CapabilityRegistry._blocked(
+                    descriptor.capability_id,
+                    'capability-requirement-unsatisfied',
+                    f'capability requirement is not satisfied: {requirement}',
+                )
+        return None
+
+    @staticmethod
+    def _validate_input_specs(
+        descriptor: CapabilityDescriptor,
+        context: CapabilityContext,
+        input_refs: list[ArtifactRef],
+    ) -> CapabilityResult | None:
+        if len(input_refs) > descriptor.limits.max_input_artifacts:
+            return CapabilityRegistry._blocked(
+                descriptor.capability_id,
+                'capability-input-limit',
+                'capability input artifact limit exceeded',
+            )
+        if not descriptor.inputs:
+            return None
+        bindings = dict(context.input_bindings)
+        allowed = {item.name for item in descriptor.inputs}
+        unexpected = sorted(set(bindings) - allowed)
+        if unexpected:
+            return CapabilityRegistry._blocked(
+                descriptor.capability_id,
+                'capability-input-binding-unknown',
+                'unknown input bindings: ' + ', '.join(unexpected),
+            )
+        for spec in descriptor.inputs:
+            ids = bindings.get(spec.name, ())
+            if spec.required and not ids:
+                return CapabilityRegistry._blocked(
+                    descriptor.capability_id,
+                    'capability-input-required',
+                    f'missing required input binding: {spec.name}',
+                )
+            if spec.cardinality in {'one', 'optional'} and len(ids) > 1:
+                return CapabilityRegistry._blocked(
+                    descriptor.capability_id,
+                    'capability-input-cardinality',
+                    f'input binding has too many artifacts: {spec.name}',
+                )
+            if spec.cardinality == 'many' and spec.required and not ids:
+                return CapabilityRegistry._blocked(
+                    descriptor.capability_id,
+                    'capability-input-cardinality',
+                    f'input binding must contain artifacts: {spec.name}',
+                )
+            for artifact_id in ids:
+                ref = context.artifacts.ref(artifact_id)
+                if spec.kinds and ref.kind not in spec.kinds:
+                    return CapabilityRegistry._blocked(
+                        descriptor.capability_id,
+                        'capability-input-kind',
+                        f'input {spec.name} has undeclared kind: {ref.kind}',
+                    )
+                if spec.schemas and ref.schema not in spec.schemas:
+                    return CapabilityRegistry._blocked(
+                        descriptor.capability_id,
+                        'capability-input-schema',
+                        f'input {spec.name} has undeclared schema: {ref.schema}',
+                    )
+        return None
+
+    @staticmethod
+    def _validate_output_specs(
+        descriptor: CapabilityDescriptor,
+        result: CapabilityResult,
+    ) -> CapabilityResult | None:
+        if len(result.artifacts) > descriptor.limits.max_output_artifacts:
+            return CapabilityRegistry._blocked(
+                descriptor.capability_id,
+                'capability-output-limit',
+                'capability output artifact limit exceeded',
+            )
+        if len(result.mutations) > descriptor.limits.max_mutations:
+            return CapabilityRegistry._blocked(
+                descriptor.capability_id,
+                'capability-mutation-limit',
+                'capability mutation limit exceeded',
+            )
+        undeclared_mutations = sorted(
+            {
+                'scope.expand'
+                for mutation in result.mutations
+                if 'scope.expand' not in descriptor.mutation_kinds
+            }
+        )
+        if undeclared_mutations:
+            return CapabilityRegistry._blocked(
+                descriptor.capability_id,
+                'capability-mutation-kind',
+                'undeclared mutation kinds: ' + ', '.join(undeclared_mutations),
+            )
+        if not descriptor.outputs:
+            return None
+        counts = {
+            spec.kind: sum(
+                artifact.kind == spec.kind for artifact in result.artifacts
+            )
+            for spec in descriptor.outputs
+        }
+        declared = {spec.kind for spec in descriptor.outputs}
+        unexpected = sorted(
+            {artifact.kind for artifact in result.artifacts} - declared
+        )
+        if unexpected:
+            return CapabilityRegistry._blocked(
+                descriptor.capability_id,
+                'capability-output-kind',
+                'undeclared output kinds: ' + ', '.join(unexpected),
+            )
+        for spec in descriptor.outputs:
+            count = counts[spec.kind]
+            if spec.cardinality == 'one' and count != 1:
+                return CapabilityRegistry._blocked(
+                    descriptor.capability_id,
+                    'capability-output-cardinality',
+                    f'output kind requires exactly one artifact: {spec.kind}',
+                )
+            if spec.cardinality == 'optional' and count > 1:
+                return CapabilityRegistry._blocked(
+                    descriptor.capability_id,
+                    'capability-output-cardinality',
+                    f'output kind allows at most one artifact: {spec.kind}',
+                )
+            for artifact in result.artifacts:
+                if (
+                    artifact.kind == spec.kind
+                    and spec.schemas
+                    and artifact.schema not in spec.schemas
+                ):
+                    return CapabilityRegistry._blocked(
+                        descriptor.capability_id,
+                        'capability-output-schema',
+                        f'output {spec.kind} has undeclared schema: '
+                        f'{artifact.schema}',
+                    )
+        return None
 
     def invoke(
         self,
@@ -156,15 +432,41 @@ class CapabilityRegistry:
                     },
                 ),
             )
+        registered = self._capabilities[capability_id]
+        input_bindings = context.input_bindings
+        input_artifacts = context.input_artifacts
+        if not input_bindings and registered.descriptor.inputs:
+            derived_bindings: list[tuple[str, tuple[str, ...]]] = []
+            derived_artifacts: list[str] = []
+            for spec in registered.descriptor.inputs:
+                value = payload.get(spec.name)
+                if isinstance(value, str) and value:
+                    artifact_ids = (value,)
+                elif isinstance(value, list) and all(
+                    isinstance(item, str) and item for item in value
+                ):
+                    artifact_ids = tuple(value)
+                else:
+                    continue
+                derived_bindings.append((spec.name, artifact_ids))
+                derived_artifacts.extend(artifact_ids)
+            input_bindings = tuple(derived_bindings)
+            input_artifacts = tuple(dict.fromkeys(derived_artifacts))
         invocation = CapabilityContext(
             project_root=context.project_root.resolve(),
             session=context.session,
             artifacts=context.artifacts,
             input_payload=dict(payload),
-            input_artifacts=context.input_artifacts,
-            input_bindings=context.input_bindings,
+            input_artifacts=input_artifacts,
+            input_bindings=input_bindings,
         )
-        registered = self._capabilities[capability_id]
+        if input_bindings != context.input_bindings:
+            context = invocation
+        requirement_error = self._preflight_requires(
+            registered.descriptor, context
+        )
+        if requirement_error is not None:
+            return requirement_error
         forbidden_effects = tuple(
             sorted(
                 set(registered.descriptor.effects)
@@ -230,6 +532,13 @@ class CapabilityRegistry:
                     },
                 ),
             )
+        input_contract_error = self._validate_input_specs(
+            registered.descriptor,
+            context,
+            input_refs,
+        )
+        if input_contract_error is not None:
+            return input_contract_error
         try:
             result = registered.handler(invocation)
         except CapabilityInputError as error:
@@ -350,6 +659,11 @@ class CapabilityRegistry:
                     },
                 ),
             )
+        output_contract_error = self._validate_output_specs(
+            registered.descriptor, result
+        )
+        if output_contract_error is not None:
+            return output_contract_error
         unexpected_kinds = sorted(
             {
                 artifact.kind

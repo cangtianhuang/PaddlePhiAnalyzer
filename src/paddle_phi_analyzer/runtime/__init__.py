@@ -1,6 +1,12 @@
 """Explorer session contracts, artifact lineage, and capability execution."""
 
-from .capabilities import CapabilityDescriptor, CapabilityRegistry
+from .capabilities import (
+    CapabilityDescriptor,
+    CapabilityInputSpec,
+    CapabilityLimits,
+    CapabilityOutputSpec,
+    CapabilityRegistry,
+)
 from .capability_api import CapabilityContext, CapabilityInputError
 from .contracts import ScopeExpansion
 from .execution import (
@@ -17,6 +23,9 @@ from .session import SessionConflictError
 __all__ = [
     'CapabilityContext',
     'CapabilityDescriptor',
+    'CapabilityInputSpec',
+    'CapabilityLimits',
+    'CapabilityOutputSpec',
     'CapabilityInputError',
     'CapabilityRegistry',
     'ArtifactBinding',

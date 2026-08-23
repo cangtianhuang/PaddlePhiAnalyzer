@@ -3,6 +3,8 @@ from pathlib import Path
 
 from paddle_phi_analyzer.runtime.capabilities import (
     CapabilityDescriptor,
+    CapabilityInputSpec,
+    CapabilityOutputSpec,
     CapabilityRegistry,
 )
 from paddle_phi_analyzer.runtime.capability_api import CapabilityContext
@@ -83,6 +85,59 @@ def test_registry_exposes_frontend_adapters_and_unknown_is_blocked():
     result = registry.invoke('frontend.inventory', {})
     assert result.status == 'blocked'
     assert result.diagnostics[0]['code'] == 'session-context-required'
+
+
+def test_descriptor_exposes_versioned_contract_projection():
+    descriptor = CapabilityDescriptor(
+        capability_id='probe.contract',
+        version='2',
+        description='contract fixture',
+        inputs=(CapabilityInputSpec('source', ('source',), ('source-v1',)),),
+        outputs=(CapabilityOutputSpec('derived', ('derived-v1',)),),
+        acceptance_obligations=('objective-v1',),
+    )
+    projected = descriptor.to_dict()
+    assert projected['contract_version'] == 1
+    assert projected['inputs'][0]['name'] == 'source'
+    assert projected['outputs'][0]['schemas'] == ['derived-v1']
+    assert projected['acceptance_obligations'] == ['objective-v1']
+
+
+def test_registry_rejects_declared_output_schema_mismatch(tmp_path):
+    source_lock, target, profile = _session_root(tmp_path)
+    store = SessionStore(tmp_path)
+    session = store.create(source_lock, target, profile)
+    wrong = store.artifacts.put_json(
+        'derived',
+        'wrong-v1',
+        {'value': 1},
+        tool_id='fixture.wrong',
+        tool_version='1',
+        environment_fingerprint=session.identity.environment_id,
+    )
+    registry = CapabilityRegistry(register_defaults=False)
+    registry.register(
+        CapabilityDescriptor(
+            capability_id='probe.schema',
+            version='1',
+            description='schema fixture',
+            outputs=(CapabilityOutputSpec('derived', ('derived-v1',)),),
+        ),
+        lambda _: CapabilityResult(
+            capability_id='probe.schema', status='ok', artifacts=(wrong,)
+        ),
+    )
+    result = registry.invoke(
+        'probe.schema',
+        context=CapabilityContext(
+            project_root=tmp_path,
+            session=session,
+            artifacts=store.artifacts,
+            input_payload={},
+        ),
+    )
+    assert result.status == 'blocked'
+    assert result.diagnostics[0]['code'] == 'capability-output-schema'
 
 
 def test_registry_enforces_session_effect_policy_before_handler(tmp_path):
@@ -307,6 +362,10 @@ def test_kernel_discovery_consumes_inventory_lineage(tmp_path):
             session=session,
             artifacts=store.artifacts,
             input_payload={},
+            input_artifacts=(inventory.artifacts[0].artifact_id,),
+            input_bindings=(
+                ('inventory_artifact', (inventory.artifacts[0].artifact_id,)),
+            ),
         ),
     )
     assert discovery.status == 'ok'
@@ -348,6 +407,10 @@ def test_changed_inventory_source_becomes_integrity_error_and_freezes(tmp_path):
             session=store.load(session.session_id),
             artifacts=store.artifacts,
             input_payload={},
+            input_artifacts=(inventory.artifacts[0].artifact_id,),
+            input_bindings=(
+                ('inventory_artifact', (inventory.artifacts[0].artifact_id,)),
+            ),
         ),
     )
     assert result.status == 'integrity_error'
@@ -396,6 +459,8 @@ def test_semantic_lower_consumes_ast_artifact_and_keeps_gaps(tmp_path):
             session=session,
             artifacts=store.artifacts,
             input_payload={},
+            input_artifacts=(ast_ref.artifact_id,),
+            input_bindings=(('ast_artifact', (ast_ref.artifact_id,)),),
         ),
     )
     assert result.capability_id == 'modeling.semantic-lower'
@@ -474,6 +539,16 @@ def test_dependency_graph_uses_artifact_lineage_without_temp_paths(tmp_path):
             session=session,
             artifacts=store.artifacts,
             input_payload={},
+            input_artifacts=(
+                candidate.artifact_id,
+                model.artifact_id,
+                selection.artifact_id,
+            ),
+            input_bindings=(
+                ('candidate_artifact', (candidate.artifact_id,)),
+                ('model_artifacts', (model.artifact_id,)),
+                ('selection_artifacts', (selection.artifact_id,)),
+            ),
         ),
     )
     assert result.status == 'ok'
@@ -536,6 +611,8 @@ def test_boundary_contracts_consumes_semantic_artifact_and_preserves_gaps(
             session=session,
             artifacts=store.artifacts,
             input_payload={},
+            input_artifacts=(semantic.artifact_id,),
+            input_bindings=(('semantic_artifact', (semantic.artifact_id,)),),
         ),
     )
     assert result.status == 'incomplete'

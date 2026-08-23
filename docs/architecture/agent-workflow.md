@@ -79,10 +79,13 @@ session 状态的一部分，policy 本身保持不变。
 
 - `requires`：policy 或环境要求；
 - `consumes` / `produces`：artifact 类型；
+- `inputs` / `outputs`：名称绑定、kind/schema、cardinality 和 requiredness；
 - `effects`：可能的副作用；
-- `limits`：时间、文件、路径或求解预算；
+- `limits`：输入/输出 artifact 和 mutation 数量上限；
+- `mutation_kinds`：允许提交的 runtime mutation 类型；
+- `acceptance_obligations`：该能力可能闭合的 objective obligation；
 - `failure_modes`：blocked、incomplete、recoverable、invalidated、integrity_error；
-- `acceptance_claims`：可能闭合的证明义务。
+- `contract_version`：descriptor contract 的版本。
 
 调用入口为 `capability-invoke --capability-id <id> --input <execution.json>`。输入文件是
 显式 execution document：`parameters` 保存普通 capability 参数，`inputs` 是名称到 artifact ID

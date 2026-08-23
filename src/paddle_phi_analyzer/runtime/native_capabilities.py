@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .capabilities import CapabilityDescriptor
+from .capabilities import CapabilityDescriptor, CapabilityInputSpec
 from .capability_api import CapabilityContext, CapabilityInputError
 from .contracts import CapabilityResult, ScopeExpansion
 
@@ -76,7 +76,16 @@ def register_native_capabilities(registry: Any) -> None:
             capability_id='scope.expand',
             version='1',
             description='Expand the current source scope with explicit provenance',
+            requires=('scope-expansion-enabled',),
+            inputs=(
+                CapabilityInputSpec(
+                    'source_artifact',
+                    cardinality='optional',
+                    required=False,
+                ),
+            ),
             effects=('scope-expand',),
+            mutation_kinds=('scope.expand',),
             failure_modes=('blocked', 'recoverable'),
         ),
         _scope_expand,
