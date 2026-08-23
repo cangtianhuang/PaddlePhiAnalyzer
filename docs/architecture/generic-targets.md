@@ -226,8 +226,10 @@ Explorer session 使用 `analysis.acceptance` capability 评估 proof objective�
 }
 ```
 
-输出 `acceptance` artifact 的结果为 `SUPPORTED_STATIC` 或 `UNKNOWN`。两者都保留 obligations、
-blockers 和 objective IDs；只有 `SUPPORTED_STATIC` 表示当前声明范围的义务全部闭合。
+输出 `acceptance` artifact 的结果为 `BUG`、`CLEAN_REJECT`、`SUPPORTED_STATIC` 或 `UNKNOWN`。
+这些结果都保留 obligations、blockers 和 objective IDs；只有 `SUPPORTED_STATIC` 表示当前
+声明范围的义务全部闭合。未解决或相互矛盾的 evidence conflict 会产生 blocking gap，并将
+原本的 `SUPPORTED_STATIC` 降为 `UNKNOWN`。
 gate 会同时校验 proof 对 semantic、contracts、paths 的引用标记、content hash 和输入
 lineage；任一引用不一致都属于完整性错误，不会被降级为普通未知结果。
 终结 session 时显式传入 `session-finalize --acceptance-artifact <id>`，`UNKNOWN` 也可以正式

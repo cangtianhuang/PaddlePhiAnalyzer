@@ -35,7 +35,8 @@ plugins/paddle-phi-analyzer/scripts/phi-tool capabilities
 `scope.expand`、`frontend.inventory`、`frontend.kernel-discover`、`frontend.ast-build`、
 `frontend.semantic`、`modeling.semantic-lower`、`modeling.dependency-graph`、
 `analysis.boundary-contracts`、`analysis.symbolic-paths`、`analysis.generic-proof`、
-`report.generic-analysis` 和 `analysis.acceptance`。通过 `capability-invoke --input execution.json`
+`report.generic-analysis`、`analysis.acceptance`、`evidence.conflict`、
+`evidence.reconcile` 和可选 `evidence.review`。通过 `capability-invoke --input execution.json`
 调用时，文件根对象必须使用显式 `parameters` 和 `inputs` 字段；`inputs` 将参数名绑定到
 artifact ID，不能再把 artifact ID 放在任意 `*_artifact` 字段中等待 runtime 扫描。依赖图能力
 需要 Explorer 显式提供候选、函数模型和选择 artifact；每次调用都记录 capability、输入 JSON、
@@ -71,8 +72,14 @@ obligations 和 blocker 的 immutable report artifact。报告只是证据呈现
 删除 gap。
 
 `analysis.acceptance` 消费 proof artifact 和可选 report artifact，输出 objective gate。结果
-是 `SUPPORTED_STATIC` 或 `UNKNOWN`；UNKNOWN 是有效终态，Explorer 应通过
+是 `BUG`、`CLEAN_REJECT`、`SUPPORTED_STATIC` 或 `UNKNOWN`；UNKNOWN 是有效终态，Explorer 应通过
 `session-finalize --acceptance-artifact` 正式记录，而不是重写 blocker。
+
+当不同 adapter 或证据来源互相矛盾时，调用 `evidence.conflict` 记录 source artifacts、
+source claims、冲突类型、观察值和 blocking gap；不要覆盖任一来源。Explorer 可以调用
+`evidence.reconcile` 绑定冲突和新的证据，追加 `resolved`/`dismissed` 记录，再把冲突与
+解决记录绑定到 acceptance。未解决或互相矛盾的 resolution 会使 acceptance 保持
+`UNKNOWN`。`evidence.review` 仅是可选的 append-only 复核资料，不是固定 reviewer 流程。
 
 未注册 capability 的 `capability-invoke` 返回 `blocked`；不要用旧命令或直接 Python
 调用绕过 registry。

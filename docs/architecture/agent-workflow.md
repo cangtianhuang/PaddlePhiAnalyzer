@@ -128,6 +128,13 @@ acceptance 检查 objective 的 proof obligations，而不是检查执行顺序�
 结果为：`BUG`、`UNKNOWN`、`CLEAN_REJECT` 或声明范围内的 `SUPPORTED_STATIC`。`UNKNOWN`
 可以正式 finalize；它表示证据不足，不表示工具崩溃。
 
+证据冲突通过 `evidence.conflict` 追加 immutable `evidence-conflict-v1` artifact，记录
+冲突类型、原始 artifact/claim 引用和观察值，不覆盖任何来源。`evidence.reconcile` 只能
+引用该冲突和新的证据，追加 `evidence-reconciliation-v1`；多个相互矛盾的解决记录仍会
+保留为 blocking gap。`analysis.acceptance` 可绑定冲突和解决 artifact：没有有效解决记录
+的冲突会把原本的 `SUPPORTED_STATIC` 降为 `UNKNOWN`。`evidence.review` 是可选的
+append-only review artifact，不是执行角色，也不阻塞 `UNKNOWN` finalize。
+
 ## 7. 阶段迁移
 
 1. hard cutover：删除旧产物、角色编排、线性 runtime、旧契约和旧测试；建立新 schema。
@@ -136,12 +143,13 @@ acceptance 检查 objective 的 proof obligations，而不是检查执行顺序�
 3. capability registry：已迁移 inventory、kernel discovery、AST、semantic、
    `modeling.semantic-lower`、`modeling.dependency-graph` 和
    `analysis.boundary-contracts`、`analysis.symbolic-paths`、`analysis.generic-proof`、
-   `report.generic-analysis` 和 `analysis.acceptance` 已接入，并由 registry 执行 capability
+   `report.generic-analysis`、`analysis.acceptance`、`evidence.conflict`、
+   `evidence.reconcile` 和可选 `evidence.review` 已接入，并由 registry 执行 capability
    输入/输出、effects、artifact 完整性和 session 状态约束。
 4. Explorer 文档：更新 Skill、Plugin 和恢复/重试协议。
 5. acceptance 与场景测试：已接入 proof-objective gate 和 UNKNOWN finalize，并覆盖逆序调用、
    图分支、recoverable 失败后的替代能力、lineage 错配阻断和 CLI finalize。未知传播、篡改
-   冻结和 scope 扩展已有 runtime 测试；证据冲突与可选 review 仍可作为追加 capability，
-   不属于固定工作流。
+   冻结和 scope 扩展已有 runtime 测试；证据冲突与可选 review 作为追加 capability，仍不
+   属于固定工作流。
 
 每阶段单独提交；门禁通过且工作区干净后才能开始下一阶段。

@@ -38,7 +38,15 @@ from .capabilities import (
     CapabilityOutputSpec,
 )
 from .capability_api import CapabilityContext, CapabilityInputError
-from .contracts import CapabilityResult, Claim, Gap, content_id
+from .contracts import (
+    CapabilityResult,
+    Claim,
+    ContractError,
+    EvidenceConflict,
+    EvidenceReconciliation,
+    Gap,
+    content_id,
+)
 
 _TOOL_VERSION = __version__
 
@@ -157,6 +165,8 @@ def _gap(
     statement: str,
     evidence: tuple[str, ...] = (),
     severity: str = 'blocking',
+    required_for: tuple[str, ...] = (),
+    recovery_capabilities: tuple[str, ...] = (),
 ) -> Gap:
     return Gap(
         gap_id=content_id(
@@ -171,7 +181,9 @@ def _gap(
         code=code,
         severity=severity,
         statement=statement,
+        required_for=required_for,
         evidence=evidence,
+        recovery_capabilities=recovery_capabilities,
     )
 
 
@@ -195,6 +207,48 @@ def _claim(
         statement=statement,
         evidence=evidence,
     )
+
+
+def _bound_ids(context: CapabilityContext, name: str) -> tuple[str, ...]:
+    bindings = dict(context.input_bindings)
+    ids = bindings.get(name)
+    if ids is not None:
+        return ids
+    value = context.input_payload.get(name)
+    if isinstance(value, str) and value:
+        return (value,)
+    if isinstance(value, list) and all(
+        isinstance(item, str) and item for item in value
+    ):
+        return tuple(value)
+    return ()
+
+
+def _artifact_reference(
+    context: CapabilityContext, artifact_id: str
+) -> dict[str, str]:
+    ref = context.artifacts.ref(artifact_id)
+    return {
+        'kind': 'artifact',
+        'artifact_id': artifact_id,
+        'sha256': ref.content_sha256,
+    }
+
+
+def _string_list(
+    value: object, field: str, *, required: bool = True
+) -> tuple[str, ...]:
+    if value is None and not required:
+        return ()
+    if not isinstance(value, list) or not all(
+        isinstance(item, str) and item for item in value
+    ):
+        raise CapabilityInputError(f'{field} must be a string array')
+    if required and not value:
+        raise CapabilityInputError(f'{field} must be a non-empty string array')
+    if len(value) != len(set(value)):
+        raise CapabilityInputError(f'{field} must not contain duplicates')
+    return tuple(value)
 
 
 def _inventory(context: CapabilityContext) -> CapabilityResult:
@@ -1163,6 +1217,215 @@ def _generic_report(context: CapabilityContext) -> CapabilityResult:
     )
 
 
+def _evidence_conflict(context: CapabilityContext) -> CapabilityResult:
+    capability_id = 'evidence.conflict'
+    source_artifacts = _bound_ids(context, 'source_artifacts')
+    if len(source_artifacts) < 2:
+        raise CapabilityInputError(
+            'evidence conflict needs at least two source artifacts'
+        )
+    source_claims = _string_list(
+        context.input_payload.get('source_claims'),
+        'source_claims',
+        required=False,
+    )
+    unknown_claims = sorted(set(source_claims) - set(context.session.claim_ids))
+    if unknown_claims:
+        raise CapabilityInputError(
+            'source_claims must reference claims in this session: '
+            + ', '.join(unknown_claims)
+        )
+    conflict_type = context.text('conflict_type')
+    statement = context.text('statement')
+    observations_value = context.input_payload.get('observations', [])
+    if not isinstance(observations_value, list) or not all(
+        isinstance(item, dict) for item in observations_value
+    ):
+        raise CapabilityInputError('observations must be an object array')
+    conflict = EvidenceConflict(
+        conflict_id=content_id(
+            'conflict',
+            {
+                'type': conflict_type,
+                'statement': statement,
+                'source_artifacts': list(source_artifacts),
+                'source_claims': list(source_claims),
+                'observations': observations_value,
+            },
+        ),
+        conflict_type=conflict_type,
+        statement=statement,
+        source_artifacts=source_artifacts,
+        source_claims=source_claims,
+        observations=tuple(dict(item) for item in observations_value),
+    )
+    payload = conflict.to_dict()
+    payload['sources'] = [
+        _artifact_reference(context, artifact_id)
+        for artifact_id in source_artifacts
+    ]
+    ref = context.artifacts.put_json(
+        'evidence-conflict',
+        'evidence-conflict-v1',
+        payload,
+        tool_id=capability_id,
+        tool_version=_TOOL_VERSION,
+        environment_fingerprint=context.session.identity.environment_id,
+        inputs=source_artifacts,
+        parameters={
+            'conflict_type': conflict_type,
+            'source_claims': list(source_claims),
+        },
+    )
+    gap = _gap(
+        capability_id=capability_id,
+        code='evidence-conflict-unresolved',
+        statement=statement,
+        evidence=(ref.artifact_id, *source_artifacts, *source_claims),
+        required_for=context.session.policy.objective_ids,
+        recovery_capabilities=('evidence.reconcile',),
+    )
+    return CapabilityResult(
+        capability_id=capability_id,
+        status='incomplete',
+        artifacts=(ref,),
+        claims=(
+            _claim(
+                capability_id=capability_id,
+                statement=f'unresolved evidence conflict: {conflict_type}',
+                evidence=(ref.artifact_id, *source_artifacts),
+            ),
+        ),
+        gaps=(gap,),
+    )
+
+
+def _evidence_reconcile(context: CapabilityContext) -> CapabilityResult:
+    capability_id = 'evidence.reconcile'
+    conflict_id = context.text('conflict_artifact')
+    conflict_payload = _payload(context, conflict_id)
+    try:
+        conflict = EvidenceConflict.from_dict(conflict_payload)
+    except ContractError as error:
+        raise ArtifactIntegrityError(
+            f'conflict artifact is invalid: {conflict_id}'
+        ) from error
+    if conflict.resolution_state != 'unresolved':
+        raise CapabilityInputError('conflict is already resolved')
+    evidence_artifacts = _bound_ids(context, 'evidence_artifacts')
+    if not evidence_artifacts:
+        raise CapabilityInputError(
+            'reconciliation needs at least one evidence artifact'
+        )
+    resolution_state = context.text('resolution_state')
+    if resolution_state not in {'resolved', 'dismissed'}:
+        raise CapabilityInputError(
+            'resolution_state must be resolved or dismissed'
+        )
+    statement = context.text('statement')
+    reconciliation = EvidenceReconciliation(
+        reconciliation_id=content_id(
+            'reconciliation',
+            {
+                'conflict_artifact': conflict_id,
+                'resolution_state': resolution_state,
+                'statement': statement,
+                'evidence_artifacts': list(evidence_artifacts),
+            },
+        ),
+        conflict_artifact=conflict_id,
+        resolution_state=resolution_state,
+        statement=statement,
+        evidence_artifacts=evidence_artifacts,
+    )
+    payload = reconciliation.to_dict()
+    payload['conflict'] = _artifact_reference(context, conflict_id)
+    payload['evidence'] = [
+        _artifact_reference(context, artifact_id)
+        for artifact_id in evidence_artifacts
+    ]
+    ref = context.artifacts.put_json(
+        'evidence-reconciliation',
+        'evidence-reconciliation-v1',
+        payload,
+        tool_id=capability_id,
+        tool_version=_TOOL_VERSION,
+        environment_fingerprint=context.session.identity.environment_id,
+        inputs=(conflict_id, *evidence_artifacts),
+        parameters={
+            'conflict_artifact': conflict_id,
+            'resolution_state': resolution_state,
+        },
+    )
+    return CapabilityResult(
+        capability_id=capability_id,
+        status='ok',
+        artifacts=(ref,),
+        claims=(
+            _claim(
+                capability_id=capability_id,
+                statement=f'evidence conflict is {resolution_state}',
+                evidence=(ref.artifact_id, conflict_id, *evidence_artifacts),
+            ),
+        ),
+    )
+
+
+def _evidence_review(context: CapabilityContext) -> CapabilityResult:
+    capability_id = 'evidence.review'
+    reviewed_artifacts = _bound_ids(context, 'reviewed_artifacts')
+    if not reviewed_artifacts:
+        raise CapabilityInputError('review needs at least one artifact')
+    reviewer_id = context.text('reviewer_id')
+    statement = context.text('statement')
+    disposition = context.text('disposition', default='noted')
+    if disposition not in {'affirmed', 'questioned', 'noted'}:
+        raise CapabilityInputError(
+            'disposition must be affirmed, questioned or noted'
+        )
+    questions = _string_list(
+        context.input_payload.get('questions'),
+        'questions',
+        required=False,
+    )
+    payload = {
+        'schema_version': 1,
+        'reviewer_id': reviewer_id,
+        'disposition': disposition,
+        'statement': statement,
+        'questions': list(questions),
+        'reviewed': [
+            _artifact_reference(context, artifact_id)
+            for artifact_id in reviewed_artifacts
+        ],
+    }
+    ref = context.artifacts.put_json(
+        'evidence-review',
+        'evidence-review-v1',
+        payload,
+        tool_id=capability_id,
+        tool_version=_TOOL_VERSION,
+        environment_fingerprint=context.session.identity.environment_id,
+        inputs=reviewed_artifacts,
+        parameters={
+            'reviewer_id': reviewer_id,
+            'disposition': disposition,
+        },
+    )
+    return CapabilityResult(
+        capability_id=capability_id,
+        status='ok',
+        artifacts=(ref,),
+        claims=(
+            _claim(
+                capability_id=capability_id,
+                statement=f'optional evidence review is {disposition}',
+                evidence=(ref.artifact_id, *reviewed_artifacts),
+            ),
+        ),
+    )
+
+
 def _acceptance(context: CapabilityContext) -> CapabilityResult:
     capability_id = 'analysis.acceptance'
     proof_id = context.text('proof_artifact')
@@ -1171,6 +1434,8 @@ def _acceptance(context: CapabilityContext) -> CapabilityResult:
         not isinstance(report_id, str) or not report_id
     ):
         raise CapabilityInputError('report_artifact must be a non-empty string')
+    conflict_ids = _bound_ids(context, 'conflict_artifacts')
+    reconciliation_ids = _bound_ids(context, 'reconciliation_artifacts')
     proof_payload = _payload(context, proof_id)
     proof_ref = context.artifacts.ref(proof_id)
     proof_binding_ids: list[str] = []
@@ -1201,9 +1466,15 @@ def _acceptance(context: CapabilityContext) -> CapabilityResult:
     result = proof_payload.get('result')
     blockers = proof_payload.get('blockers')
     obligations = proof_payload.get('obligations')
-    if result not in {'supported_static', 'unknown'}:
+    if result not in {
+        'bug',
+        'clean_reject',
+        'supported_static',
+        'unknown',
+    }:
         raise CapabilityInputError(
-            'generic proof result must be supported_static or unknown'
+            'generic proof result must be bug, clean_reject, '
+            'supported_static or unknown'
         )
     if (
         result == 'supported_static'
@@ -1212,9 +1483,12 @@ def _acceptance(context: CapabilityContext) -> CapabilityResult:
         raise ArtifactIntegrityError(
             'generic proof result is supported_static but eligible is false'
         )
-    if result == 'unknown' and proof_payload.get('eligible') is True:
+    if (result == 'unknown' and proof_payload.get('eligible') is True) or (
+        result in {'bug', 'clean_reject'}
+        and proof_payload.get('eligible') is not True
+    ):
         raise ArtifactIntegrityError(
-            'generic proof result is unknown but eligible is true'
+            'generic proof result and eligible flag do not match'
         )
     if not isinstance(blockers, list) or not all(
         isinstance(item, dict) for item in blockers
@@ -1225,7 +1499,7 @@ def _acceptance(context: CapabilityContext) -> CapabilityResult:
     ):
         raise CapabilityInputError('generic proof obligations must be objects')
     report_payload: dict[str, object] | None = None
-    inputs = [proof_id]
+    inputs = [proof_id, *conflict_ids, *reconciliation_ids]
     report_ref_payload: dict[str, object] | None = None
     if isinstance(report_id, str):
         report_payload = _payload(context, report_id)
@@ -1257,14 +1531,83 @@ def _acceptance(context: CapabilityContext) -> CapabilityResult:
             'sha256': report_ref.content_sha256,
         }
         inputs.append(report_id)
-    formal_result = (
-        'SUPPORTED_STATIC' if result == 'supported_static' else 'UNKNOWN'
-    )
+    formal_result = {
+        'bug': 'BUG',
+        'clean_reject': 'CLEAN_REJECT',
+        'supported_static': 'SUPPORTED_STATIC',
+        'unknown': 'UNKNOWN',
+    }[result]
+    conflicts: dict[str, EvidenceConflict] = {}
+    for conflict_id in conflict_ids:
+        conflict_payload = _payload(context, conflict_id)
+        try:
+            conflict = EvidenceConflict.from_dict(conflict_payload)
+        except ContractError as error:
+            raise ArtifactIntegrityError(
+                f'conflict artifact is invalid: {conflict_id}'
+            ) from error
+        conflict_ref = context.artifacts.ref(conflict_id)
+        if not set(conflict.source_artifacts).issubset(conflict_ref.inputs):
+            raise ArtifactIntegrityError(
+                f'conflict lineage is incomplete: {conflict_id}'
+            )
+        if conflict.resolution_state != 'unresolved':
+            raise ArtifactIntegrityError(
+                f'conflict artifact must remain unresolved: {conflict_id}'
+            )
+        conflicts[conflict_id] = conflict
+    resolutions: dict[str, set[str]] = {}
+    for reconciliation_id in reconciliation_ids:
+        reconciliation_payload = _payload(context, reconciliation_id)
+        try:
+            reconciliation = EvidenceReconciliation.from_dict(
+                reconciliation_payload
+            )
+        except ContractError as error:
+            raise ArtifactIntegrityError(
+                f'reconciliation artifact is invalid: {reconciliation_id}'
+            ) from error
+        if reconciliation.conflict_artifact not in conflicts:
+            raise CapabilityInputError(
+                'reconciliation must reference a supplied conflict artifact'
+            )
+        reconciliation_ref = context.artifacts.ref(reconciliation_id)
+        expected_inputs = {
+            reconciliation.conflict_artifact,
+            *reconciliation.evidence_artifacts,
+        }
+        if not expected_inputs.issubset(reconciliation_ref.inputs):
+            raise ArtifactIntegrityError(
+                f'reconciliation lineage is incomplete: {reconciliation_id}'
+            )
+        resolutions.setdefault(reconciliation.conflict_artifact, set()).add(
+            reconciliation.resolution_state
+        )
     if formal_result == 'SUPPORTED_STATIC' and blockers:
         raise ArtifactIntegrityError(
             'generic proof claims supported_static with blockers'
         )
     effective_blockers = list(blockers)
+    conflict_blockers: list[dict[str, str]] = []
+    for conflict_id, conflict in conflicts.items():
+        states = resolutions.get(conflict_id, set())
+        if len(states) > 1:
+            conflict_blockers.append(
+                {
+                    'code': 'evidence-conflict-resolution-conflict',
+                    'message': f'conflict has contradictory resolutions: {conflict_id}',
+                }
+            )
+        elif not states:
+            conflict_blockers.append(
+                {
+                    'code': 'evidence-conflict-unresolved',
+                    'message': conflict.statement,
+                }
+            )
+    effective_blockers.extend(conflict_blockers)
+    if conflict_blockers and formal_result != 'UNKNOWN':
+        formal_result = 'UNKNOWN'
     if formal_result == 'UNKNOWN' and not effective_blockers:
         effective_blockers.append(
             {
@@ -1282,6 +1625,14 @@ def _acceptance(context: CapabilityContext) -> CapabilityResult:
             'sha256': proof_ref.content_sha256,
         },
         'report': report_ref_payload,
+        'conflicts': [
+            _artifact_reference(context, artifact_id)
+            for artifact_id in conflict_ids
+        ],
+        'reconciliations': [
+            _artifact_reference(context, artifact_id)
+            for artifact_id in reconciliation_ids
+        ],
         'obligations': obligations,
         'blockers': effective_blockers,
         'reason': (
@@ -1301,6 +1652,8 @@ def _acceptance(context: CapabilityContext) -> CapabilityResult:
         parameters={
             'proof_artifact': proof_id,
             'report_artifact': report_id,
+            'conflict_artifacts': list(conflict_ids),
+            'reconciliation_artifacts': list(reconciliation_ids),
             'objective_ids': list(context.session.policy.objective_ids),
         },
     )
@@ -1311,7 +1664,18 @@ def _acceptance(context: CapabilityContext) -> CapabilityResult:
             statement=str(
                 item.get('message') or 'acceptance obligation is unresolved'
             ),
-            evidence=(ref.artifact_id, proof_id),
+            evidence=(
+                ref.artifact_id,
+                proof_id,
+                *conflict_ids,
+                *reconciliation_ids,
+            ),
+            required_for=context.session.policy.objective_ids,
+            recovery_capabilities=(
+                ('evidence.reconcile',)
+                if str(item.get('code') or '').startswith('evidence-conflict')
+                else ()
+            ),
         )
         for item in effective_blockers
     )
@@ -1323,7 +1687,12 @@ def _acceptance(context: CapabilityContext) -> CapabilityResult:
             _claim(
                 capability_id=capability_id,
                 statement=f'acceptance result is {formal_result}',
-                evidence=(ref.artifact_id, proof_id),
+                evidence=(
+                    ref.artifact_id,
+                    proof_id,
+                    *conflict_ids,
+                    *reconciliation_ids,
+                ),
             ),
         ),
         gaps=gaps,
@@ -1576,7 +1945,12 @@ def register_frontend_capabilities(registry: Any) -> None:
             capability_id='analysis.acceptance',
             version='1',
             description='Evaluate objective proof obligations without ordering assumptions',
-            consumes=('generic-proof', 'generic-report'),
+            consumes=(
+                'generic-proof',
+                'generic-report',
+                'evidence-conflict',
+                'evidence-reconciliation',
+            ),
             produces=('acceptance',),
             inputs=(
                 CapabilityInputSpec(
@@ -1589,6 +1963,20 @@ def register_frontend_capabilities(registry: Any) -> None:
                     ('generic-report',),
                     ('generic-kernel-analysis-report-v1',),
                     cardinality='optional',
+                    required=False,
+                ),
+                CapabilityInputSpec(
+                    'conflict_artifacts',
+                    ('evidence-conflict',),
+                    ('evidence-conflict-v1',),
+                    cardinality='many',
+                    required=False,
+                ),
+                CapabilityInputSpec(
+                    'reconciliation_artifacts',
+                    ('evidence-reconciliation',),
+                    ('evidence-reconciliation-v1',),
+                    cardinality='many',
                     required=False,
                 ),
             ),
@@ -1604,4 +1992,64 @@ def register_frontend_capabilities(registry: Any) -> None:
             ),
         ),
         _acceptance,
+    )
+    registry.register(
+        CapabilityDescriptor(
+            capability_id='evidence.conflict',
+            version='1',
+            description='Record immutable conflicting evidence without overwriting sources',
+            produces=('evidence-conflict',),
+            inputs=(
+                CapabilityInputSpec('source_artifacts', cardinality='many'),
+            ),
+            outputs=(
+                CapabilityOutputSpec(
+                    'evidence-conflict', ('evidence-conflict-v1',)
+                ),
+            ),
+            failure_modes=('incomplete', 'blocked', 'recoverable'),
+        ),
+        _evidence_conflict,
+    )
+    registry.register(
+        CapabilityDescriptor(
+            capability_id='evidence.reconcile',
+            version='1',
+            description='Append a resolution record for one evidence conflict',
+            produces=('evidence-reconciliation',),
+            inputs=(
+                CapabilityInputSpec(
+                    'conflict_artifact',
+                    ('evidence-conflict',),
+                    ('evidence-conflict-v1',),
+                ),
+                CapabilityInputSpec('evidence_artifacts', cardinality='many'),
+            ),
+            outputs=(
+                CapabilityOutputSpec(
+                    'evidence-reconciliation',
+                    ('evidence-reconciliation-v1',),
+                ),
+            ),
+            failure_modes=('blocked', 'recoverable'),
+        ),
+        _evidence_reconcile,
+    )
+    registry.register(
+        CapabilityDescriptor(
+            capability_id='evidence.review',
+            version='1',
+            description='Append optional review evidence for selected artifacts',
+            produces=('evidence-review',),
+            inputs=(
+                CapabilityInputSpec('reviewed_artifacts', cardinality='many'),
+            ),
+            outputs=(
+                CapabilityOutputSpec(
+                    'evidence-review', ('evidence-review-v1',)
+                ),
+            ),
+            failure_modes=('blocked', 'recoverable'),
+        ),
+        _evidence_review,
     )

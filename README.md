@@ -52,16 +52,17 @@ plugins/paddle-phi-analyzer/scripts/phi-tool capability-invoke \
 当前 registry 已注册 `scope.expand`、`frontend.inventory`、`frontend.kernel-discover`、
 `frontend.ast-build`、`frontend.semantic`、`modeling.semantic-lower`、
 `modeling.dependency-graph`、`analysis.boundary-contracts`、`analysis.symbolic-paths`、
-`analysis.generic-proof`、`report.generic-analysis`、`analysis.acceptance`。依赖图能力从候选、函数模型和 Explorer 的选择 artifact 构造
+`analysis.generic-proof`、`report.generic-analysis`、`analysis.acceptance`、
+`evidence.conflict`、`evidence.reconcile` 和可选 `evidence.review`。依赖图能力从候选、函数模型和 Explorer 的选择 artifact 构造
 immutable 图；缺失模型、递归环和未决选择会以 `incomplete`/gap 保留。边界 capability
 从 semantic-model 生成契约 artifact，未知事实仍以 gap 保留。symbolic-paths capability
 从 semantic 和 boundary artifact 生成有限路径，sat 结果不等同于安全证明。generic-proof
 仅在当前 evidence chain 的所有 proof obligations 闭合时返回
 `supported_static`，否则保留 `unknown`。report capability 会将 proof、path 和 contract
 artifact 渲染为可追溯 JSON/Markdown，不覆盖原始证据。acceptance capability 根据 proof
-obligations 生成 `SUPPORTED_STATIC` 或 `UNKNOWN`，两者都可记录到 session graph；runtime
+obligations 生成 `BUG`、`CLEAN_REJECT`、`SUPPORTED_STATIC` 或 `UNKNOWN`，这些结果都可记录到 session graph；runtime
 同时执行 capability 的 effects、输入/输出 kind、artifact hash、结果状态和 session 状态
-约束；只有前者代表声明范围内义务全部闭合。通用静态命令仍可直接用于 fixture 和 artifact
+约束；未解决证据冲突会保留 blocking gap 并将 `SUPPORTED_STATIC` 降级为 `UNKNOWN`。通用静态命令仍可直接用于 fixture 和 artifact
 开发：
 
 ```bash

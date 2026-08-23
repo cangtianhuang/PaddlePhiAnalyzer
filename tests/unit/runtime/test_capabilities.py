@@ -9,6 +9,11 @@ from paddle_phi_analyzer.runtime.capabilities import (
 )
 from paddle_phi_analyzer.runtime.capability_api import CapabilityContext
 from paddle_phi_analyzer.runtime.contracts import CapabilityResult
+from paddle_phi_analyzer.runtime.execution import (
+    ArtifactBinding,
+    ExecutionRequest,
+    ExplorerRuntime,
+)
 from paddle_phi_analyzer.runtime.session import SessionStore
 
 COMMIT = 'a' * 40
@@ -1043,6 +1048,248 @@ def test_acceptance_evaluates_proof_and_allows_unknown_result(tmp_path):
     )
     assert tampered_result.status == 'integrity_error'
     assert tampered_result.diagnostics[0]['code'] == 'artifact-integrity-error'
+
+
+def _minimal_proof(store, session, result: str):
+    inputs = []
+    references = {}
+    for kind, field in (
+        ('semantic-model', 'semantic'),
+        ('boundary-contracts', 'contracts'),
+        ('symbolic-paths', 'paths'),
+    ):
+        artifact = store.artifacts.put_json(
+            kind,
+            f'{kind}-v1',
+            {'analysis_format': f'{kind}-v1'},
+            tool_id=f'fixture.{field}',
+            tool_version='1',
+            environment_fingerprint=session.identity.environment_id,
+        )
+        inputs.append(artifact.artifact_id)
+        references[field] = {
+            'kind': 'artifact',
+            'artifact_id': artifact.artifact_id,
+            'sha256': artifact.content_sha256,
+        }
+    return store.artifacts.put_json(
+        'generic-proof',
+        'generic-proof-manifest-v1',
+        {
+            'result': result,
+            'eligible': result != 'unknown',
+            **references,
+            'obligations': [],
+            'blockers': [],
+        },
+        tool_id=f'fixture.proof.{result}',
+        tool_version='1',
+        environment_fingerprint=session.identity.environment_id,
+        inputs=tuple(inputs),
+    )
+
+
+def test_evidence_conflict_reconciliation_and_acceptance(tmp_path):
+    source_lock, target, profile = _session_root(tmp_path)
+    store = SessionStore(tmp_path)
+    session = store.create(source_lock, target, profile)
+    left = store.artifacts.put_json(
+        'evidence-left',
+        'evidence-v1',
+        {'value': 'left'},
+        tool_id='fixture.left',
+        tool_version='1',
+        environment_fingerprint=session.identity.environment_id,
+    )
+    right = store.artifacts.put_json(
+        'evidence-right',
+        'evidence-v1',
+        {'value': 'right'},
+        tool_id='fixture.right',
+        tool_version='1',
+        environment_fingerprint=session.identity.environment_id,
+    )
+    runtime = ExplorerRuntime(tmp_path, store=store)
+    conflict_receipt = runtime.execute(
+        ExecutionRequest(
+            session_id=session.session_id,
+            capability_id='evidence.conflict',
+            inputs=(
+                ArtifactBinding(
+                    'source_artifacts', (left.artifact_id, right.artifact_id)
+                ),
+            ),
+            parameters={
+                'conflict_type': 'value-mismatch',
+                'statement': 'two adapters observed different values',
+                'observations': [
+                    {'source': 'left', 'value': 'left'},
+                    {'source': 'right', 'value': 'right'},
+                ],
+            },
+        )
+    )
+    assert conflict_receipt.status == 'incomplete'
+    conflict = conflict_receipt.result.artifacts[0]
+    conflict_payload = store.artifacts.load(conflict.artifact_id)['payload']
+    assert conflict_payload['resolution_state'] == 'unresolved'
+    assert store.audit(session.session_id)['status'] == 'ok'
+
+    reconciliation_receipt = runtime.execute(
+        ExecutionRequest(
+            session_id=session.session_id,
+            capability_id='evidence.reconcile',
+            inputs=(
+                ArtifactBinding('conflict_artifact', (conflict.artifact_id,)),
+                ArtifactBinding('evidence_artifacts', (left.artifact_id,)),
+            ),
+            parameters={
+                'resolution_state': 'resolved',
+                'statement': 'left value is confirmed by the source contract',
+            },
+        )
+    )
+    assert reconciliation_receipt.status == 'ok'
+    reconciliation = reconciliation_receipt.result.artifacts[0]
+
+    proof = _minimal_proof(store, session, 'supported_static')
+    acceptance = CapabilityRegistry().invoke(
+        'analysis.acceptance',
+        {
+            'proof_artifact': proof.artifact_id,
+            'conflict_artifacts': [conflict.artifact_id],
+            'reconciliation_artifacts': [reconciliation.artifact_id],
+        },
+        context=CapabilityContext(
+            project_root=tmp_path,
+            session=session,
+            artifacts=store.artifacts,
+            input_payload={},
+        ),
+    )
+    assert acceptance.status == 'ok'
+    payload = store.artifacts.load(acceptance.artifacts[0].artifact_id)[
+        'payload'
+    ]
+    assert payload['result'] == 'SUPPORTED_STATIC'
+    assert payload['conflicts'][0]['artifact_id'] == conflict.artifact_id
+
+
+def test_unresolved_conflict_downgrades_acceptance_to_unknown(tmp_path):
+    source_lock, target, profile = _session_root(tmp_path)
+    store = SessionStore(tmp_path)
+    session = store.create(source_lock, target, profile)
+    left = store.artifacts.put_json(
+        'evidence-left',
+        'evidence-v1',
+        {'value': 'left'},
+        tool_id='fixture.left',
+        tool_version='1',
+        environment_fingerprint=session.identity.environment_id,
+    )
+    right = store.artifacts.put_json(
+        'evidence-right',
+        'evidence-v1',
+        {'value': 'right'},
+        tool_id='fixture.right',
+        tool_version='1',
+        environment_fingerprint=session.identity.environment_id,
+    )
+    conflict = CapabilityRegistry().invoke(
+        'evidence.conflict',
+        {
+            'source_artifacts': [left.artifact_id, right.artifact_id],
+            'conflict_type': 'value-mismatch',
+            'statement': 'unresolved values differ',
+        },
+        context=CapabilityContext(
+            project_root=tmp_path,
+            session=session,
+            artifacts=store.artifacts,
+            input_payload={},
+        ),
+    )
+    assert conflict.status == 'incomplete'
+    proof = _minimal_proof(store, session, 'supported_static')
+    acceptance = CapabilityRegistry().invoke(
+        'analysis.acceptance',
+        {
+            'proof_artifact': proof.artifact_id,
+            'conflict_artifacts': [conflict.artifacts[0].artifact_id],
+        },
+        context=CapabilityContext(
+            project_root=tmp_path,
+            session=session,
+            artifacts=store.artifacts,
+            input_payload={},
+        ),
+    )
+    assert acceptance.status == 'incomplete'
+    payload = store.artifacts.load(acceptance.artifacts[0].artifact_id)[
+        'payload'
+    ]
+    assert payload['result'] == 'UNKNOWN'
+    assert any(
+        gap.code == 'evidence-conflict-unresolved' for gap in acceptance.gaps
+    )
+
+
+def test_acceptance_preserves_bug_and_clean_reject_outcomes(tmp_path):
+    source_lock, target, profile = _session_root(tmp_path)
+    store = SessionStore(tmp_path)
+    session = store.create(source_lock, target, profile)
+    registry = CapabilityRegistry()
+    for result in ('bug', 'clean_reject'):
+        proof = _minimal_proof(store, session, result)
+        acceptance = registry.invoke(
+            'analysis.acceptance',
+            {'proof_artifact': proof.artifact_id},
+            context=CapabilityContext(
+                project_root=tmp_path,
+                session=session,
+                artifacts=store.artifacts,
+                input_payload={},
+            ),
+        )
+        assert acceptance.status == 'ok'
+        assert (
+            store.artifacts.load(acceptance.artifacts[0].artifact_id)[
+                'payload'
+            ]['result']
+            == result.upper()
+        )
+
+
+def test_optional_evidence_review_is_append_only(tmp_path):
+    source_lock, target, profile = _session_root(tmp_path)
+    store = SessionStore(tmp_path)
+    session = store.create(source_lock, target, profile)
+    evidence = store.artifacts.put_json(
+        'evidence',
+        'evidence-v1',
+        {'observed': True},
+        tool_id='fixture.evidence',
+        tool_version='1',
+        environment_fingerprint=session.identity.environment_id,
+    )
+    review = CapabilityRegistry().invoke(
+        'evidence.review',
+        {
+            'reviewed_artifacts': [evidence.artifact_id],
+            'reviewer_id': 'optional-reviewer',
+            'statement': 'evidence is internally consistent',
+            'disposition': 'affirmed',
+        },
+        context=CapabilityContext(
+            project_root=tmp_path,
+            session=session,
+            artifacts=store.artifacts,
+            input_payload={},
+        ),
+    )
+    assert review.status == 'ok'
+    payload = store.artifacts.load(review.artifacts[0].artifact_id)['payload']
+    assert payload['reviewed'][0]['artifact_id'] == evidence.artifact_id
 
 
 def test_explorer_can_choose_capabilities_in_reverse_order_and_branch(tmp_path):

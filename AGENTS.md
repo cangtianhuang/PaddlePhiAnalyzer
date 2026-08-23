@@ -11,7 +11,8 @@ capability，工具负责安全策略、输入 lineage、artifact hash 和 accep
 graph append、scope 扩展、完整性审计，以及 inventory、kernel discovery、AST、semantic
 frontend、`modeling.semantic-lower`、`modeling.dependency-graph`、
 `analysis.boundary-contracts`、`analysis.symbolic-paths`、`analysis.generic-proof`、
-`report.generic-analysis` 和 `analysis.acceptance` capabilities；其余
+`report.generic-analysis`、`analysis.acceptance`、`evidence.conflict`、
+`evidence.reconcile` 和可选 `evidence.review` capabilities；其余
 modeling/analysis/reporting capability 会沿同一接口继续迁移。
 
 当前验收目标仍固定为：

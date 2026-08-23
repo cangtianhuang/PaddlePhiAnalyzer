@@ -111,7 +111,21 @@ gap 必须带 code、severity、影响的 proof obligations 和 recovery capabil
 `dependency-graph`、`boundary-contracts`、`symbolic-paths`、`generic-proof` 和
 `generic-report` 是确定性事实/证明工具。当前 registry 已暴露
 `modeling.dependency-graph`、`analysis.boundary-contracts` 和
-`analysis.symbolic-paths`、`analysis.generic-proof`、`report.generic-analysis` 和
-`analysis.acceptance`；它们消费 session 内 immutable artifact，输出新的依赖图、契约、路径、
-proof、report 或 acceptance artifact。尚未迁移的命令仍可直接用于 fixture 和 artifact 开发，
+`analysis.symbolic-paths`、`analysis.generic-proof`、`report.generic-analysis`、
+`analysis.acceptance`、`evidence.conflict`、`evidence.reconcile` 和可选 `evidence.review`；
+它们消费 session 内 immutable artifact，输出新的依赖图、契约、路径、proof、report、
+acceptance 或追加证据 artifact。尚未迁移的命令仍可直接用于 fixture 和 artifact 开发，
 且不编译、链接或运行代码。
+
+## Acceptance outcomes and conflicts
+
+`analysis.acceptance` 接受 generic proof 的 `supported_static`、`unknown`、`bug` 和
+`clean_reject` 结果，并分别输出大写的正式结果。`BUG` 和 `CLEAN_REJECT` 只有在 proof
+`eligible=true` 且证据引用完整时才有效；`UNKNOWN` 仍是可正式 finalize 的结果。
+
+`evidence.conflict` 的输入是至少两个 source artifact，参数提供 `conflict_type`、
+`statement`、可选 `source_claims` 和观察对象；输出始终是 unresolved conflict artifact 和
+blocking gap。`evidence.reconcile` 绑定一个 conflict 和新的 evidence artifacts，只能追加
+`resolved` 或 `dismissed` reconciliation。acceptance 绑定 conflict/reconciliation 数组后，
+未解决或互相矛盾的 resolution 会保留 blocking gap，并将 `SUPPORTED_STATIC` 降级为
+`UNKNOWN`。`evidence.review` 仅追加复核 artifact，不覆盖原始 claim，也不是必经角色。

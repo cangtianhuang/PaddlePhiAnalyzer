@@ -411,6 +411,124 @@ class ArtifactDraft:
 
 
 @dataclass(frozen=True)
+class EvidenceConflict:
+    """Immutable description of conflicting evidence sources."""
+
+    conflict_id: str
+    conflict_type: str
+    statement: str
+    source_artifacts: tuple[str, ...]
+    source_claims: tuple[str, ...] = ()
+    observations: tuple[dict[str, object], ...] = ()
+    resolution_state: str = 'unresolved'
+
+    def __post_init__(self) -> None:
+        validate_id(self.conflict_id, 'conflict_id')
+        required_string(self.conflict_type, 'conflict_type')
+        required_string(self.statement, 'conflict statement')
+        _string_tuple(list(self.source_artifacts), 'source_artifacts')
+        _string_tuple(list(self.source_claims), 'source_claims')
+        _object_tuple(list(self.observations), 'observations')
+        for artifact_id in self.source_artifacts:
+            validate_id(artifact_id, 'source_artifact')
+        for claim_id in self.source_claims:
+            validate_id(claim_id, 'source_claim')
+        if self.resolution_state not in {'unresolved', 'resolved', 'dismissed'}:
+            raise ContractError('conflict resolution state is invalid')
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            'schema_version': CONTRACT_VERSION,
+            'conflict_id': self.conflict_id,
+            'conflict_type': self.conflict_type,
+            'statement': self.statement,
+            'source_artifacts': list(self.source_artifacts),
+            'source_claims': list(self.source_claims),
+            'observations': list(self.observations),
+            'resolution_state': self.resolution_state,
+        }
+
+    @classmethod
+    def from_dict(cls, payload: dict[str, Any]) -> EvidenceConflict:
+        if not isinstance(payload, dict):
+            raise ContractError('evidence conflict must be an object')
+        return cls(
+            conflict_id=validate_id(payload.get('conflict_id'), 'conflict_id'),
+            conflict_type=required_string(
+                payload.get('conflict_type'), 'conflict_type'
+            ),
+            statement=required_string(
+                payload.get('statement'), 'conflict statement'
+            ),
+            source_artifacts=_string_tuple(
+                payload.get('source_artifacts', []), 'source_artifacts'
+            ),
+            source_claims=_string_tuple(
+                payload.get('source_claims', []), 'source_claims'
+            ),
+            observations=_object_tuple(
+                payload.get('observations', []), 'observations'
+            ),
+            resolution_state=required_string(
+                payload.get('resolution_state'), 'resolution_state'
+            ),
+        )
+
+
+@dataclass(frozen=True)
+class EvidenceReconciliation:
+    """Append-only resolution evidence for one immutable conflict."""
+
+    reconciliation_id: str
+    conflict_artifact: str
+    resolution_state: str
+    statement: str
+    evidence_artifacts: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        validate_id(self.reconciliation_id, 'reconciliation_id')
+        validate_id(self.conflict_artifact, 'conflict_artifact')
+        if self.resolution_state not in {'resolved', 'dismissed'}:
+            raise ContractError('reconciliation resolution state is invalid')
+        required_string(self.statement, 'reconciliation statement')
+        _string_tuple(list(self.evidence_artifacts), 'evidence_artifacts')
+        for artifact_id in self.evidence_artifacts:
+            validate_id(artifact_id, 'evidence_artifact')
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            'schema_version': CONTRACT_VERSION,
+            'reconciliation_id': self.reconciliation_id,
+            'conflict_artifact': self.conflict_artifact,
+            'resolution_state': self.resolution_state,
+            'statement': self.statement,
+            'evidence_artifacts': list(self.evidence_artifacts),
+        }
+
+    @classmethod
+    def from_dict(cls, payload: dict[str, Any]) -> EvidenceReconciliation:
+        if not isinstance(payload, dict):
+            raise ContractError('evidence reconciliation must be an object')
+        return cls(
+            reconciliation_id=validate_id(
+                payload.get('reconciliation_id'), 'reconciliation_id'
+            ),
+            conflict_artifact=validate_id(
+                payload.get('conflict_artifact'), 'conflict_artifact'
+            ),
+            resolution_state=required_string(
+                payload.get('resolution_state'), 'resolution_state'
+            ),
+            statement=required_string(
+                payload.get('statement'), 'reconciliation statement'
+            ),
+            evidence_artifacts=_string_tuple(
+                payload.get('evidence_artifacts', []), 'evidence_artifacts'
+            ),
+        )
+
+
+@dataclass(frozen=True)
 class ScopeExpansion:
     path: str
     reason: str

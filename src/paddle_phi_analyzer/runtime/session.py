@@ -677,6 +677,8 @@ class SessionStore:
                 )
             payload = self.artifacts.load(acceptance_artifact)['payload']
             if not isinstance(payload, dict) or payload.get('result') not in {
+                'BUG',
+                'CLEAN_REJECT',
                 'SUPPORTED_STATIC',
                 'UNKNOWN',
             }:
@@ -686,11 +688,7 @@ class SessionStore:
                 for event in events
             ):
                 raise SessionError('acceptance artifact is not in this session')
-            status = (
-                'ok'
-                if payload['result'] == 'SUPPORTED_STATIC'
-                else 'incomplete'
-            )
+            status = 'incomplete' if payload['result'] == 'UNKNOWN' else 'ok'
             event = _event(
                 session_id=session_id,
                 actor_id='explorer',

@@ -294,3 +294,33 @@ def test_session_finalize_accepts_unknown_acceptance_result(tmp_path):
     finalized = store.finalize(record.session_id, acceptance.artifact_id)
     assert finalized.status == 'FINALIZED'
     assert store.audit(record.session_id)['status'] == 'ok'
+
+
+@pytest.mark.parametrize('result_value', ['BUG', 'CLEAN_REJECT'])
+def test_session_finalize_accepts_deterministic_acceptance_results(
+    tmp_path, result_value
+):
+    source_lock, target, profile = _config(tmp_path)
+    store = SessionStore(tmp_path)
+    record = store.create(source_lock, target, profile)
+    acceptance = store.artifacts.put_json(
+        'acceptance',
+        'acceptance-gate-v1',
+        {
+            'result': result_value,
+            'objective_ids': ['boundary-safety-v1'],
+            'blockers': [],
+        },
+        tool_id='fixture.acceptance',
+        tool_version='1',
+        environment_fingerprint=record.identity.environment_id,
+    )
+    result = CapabilityResult(
+        capability_id='analysis.acceptance',
+        status='ok',
+        artifacts=(acceptance,),
+    )
+    store.append_result(record.session_id, result)
+    finalized = store.finalize(record.session_id, acceptance.artifact_id)
+    assert finalized.status == 'FINALIZED'
+    assert store.audit(record.session_id)['status'] == 'ok'

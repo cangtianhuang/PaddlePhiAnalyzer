@@ -8,7 +8,13 @@ from .capabilities import (
     CapabilityRegistry,
 )
 from .capability_api import CapabilityContext, CapabilityInputError
-from .contracts import ArtifactDraft, CapabilityResult, ScopeExpansion
+from .contracts import (
+    ArtifactDraft,
+    CapabilityResult,
+    EvidenceConflict,
+    EvidenceReconciliation,
+    ScopeExpansion,
+)
 from .execution import (
     ArtifactBinding,
     CapabilityExecution,
@@ -39,6 +45,8 @@ __all__ = [
     'CapabilityResult',
     'CapabilityRegistry',
     'ArtifactDraft',
+    'EvidenceConflict',
+    'EvidenceReconciliation',
     'ArtifactBinding',
     'CapabilityExecution',
     'DraftMaterializationError',

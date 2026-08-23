@@ -283,11 +283,13 @@ Each phase is independently committed and must leave a clean worktree.
 - Gate: subprocess matrix, draft staging/lineage tests and fixed-target read-only smoke.
 - Commit: `refactor: add local subprocess adapter`.
 
-### Phase 6: Acceptance results and evidence conflicts
+### Phase 6: Acceptance results and evidence conflicts (completed)
 
 - Extend acceptance to `BUG` and `CLEAN_REJECT`.
-- Add immutable evidence-conflict and reconciliation artifacts.
-- Ensure unresolved conflicts propagate as blocking gaps.
+- Add immutable `evidence-conflict-v1`, `evidence-reconciliation-v1` and optional
+  `evidence-review-v1` artifacts. Conflicts never overwrite source claims or artifacts.
+- Ensure unresolved or contradictory resolutions propagate as blocking gaps and downgrade
+  a would-be `SUPPORTED_STATIC` acceptance to `UNKNOWN`.
 - Add optional review capability as append-only evidence, never as a required role.
 - Gate: result/obligation/conflict matrix, finalize tests, full gates, fixed-target smoke.
 - Commit: `refactor: add acceptance outcomes and evidence conflicts`.
