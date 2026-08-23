@@ -37,6 +37,7 @@ from .contracts import (
     validate_id,
     validate_sha256,
 )
+from .evidence import EvidenceSnapshot
 
 
 class SessionError(ContractError):
@@ -396,6 +397,47 @@ class SessionStore:
 
     def load(self, session_id: str) -> SessionRecord:
         return self._read_graph(session_id)[0]
+
+    def read_evidence(self, session_id: str) -> EvidenceSnapshot:
+        """Read a validated committed-evidence projection without freezing state."""
+        with self._locked(session_id):
+            record, events, claims, gaps = self._read_graph(session_id)
+            audit = self._audit_unlocked(
+                session_id, record, events, claims, gaps, freeze=False
+            )
+            if audit['status'] != 'ok':
+                raise SessionError('session evidence integrity check failed')
+            artifact_ids: list[str] = []
+            artifact_events: dict[str, list[str]] = {}
+            for event in events:
+                for artifact_id in event.output_artifacts:
+                    if artifact_id not in artifact_events:
+                        artifact_ids.append(artifact_id)
+                        artifact_events[artifact_id] = []
+                    artifact_events[artifact_id].append(event.event_id)
+            refs = tuple(self.artifacts.ref(item) for item in artifact_ids)
+            committed_claims = {
+                claim_id for event in events for claim_id in event.claims
+            }
+            committed_gaps = {
+                gap_id for event in events for gap_id in event.gaps
+            }
+            return EvidenceSnapshot(
+                session_id=session_id,
+                artifacts=refs,
+                claims=tuple(
+                    claims[key]
+                    for key in sorted(committed_claims)
+                    if key in claims
+                ),
+                gaps=tuple(
+                    gaps[key] for key in sorted(committed_gaps) if key in gaps
+                ),
+                events=events,
+                artifact_events=tuple(
+                    (key, tuple(artifact_events[key])) for key in artifact_ids
+                ),
+            )
 
     def _require_open(self, record: SessionRecord) -> None:
         if record.status in {'FROZEN', 'FINALIZED', 'REVIEWED'}:

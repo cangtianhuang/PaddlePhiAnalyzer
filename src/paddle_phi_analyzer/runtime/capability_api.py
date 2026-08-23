@@ -4,10 +4,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from .artifacts import ArtifactStore
 from .contracts import SessionRecord
+
+if TYPE_CHECKING:
+    from .evidence import EvidenceSnapshot
 
 
 class CapabilityInputError(ValueError):
@@ -28,6 +31,7 @@ class CapabilityContext:
     input_payload: dict[str, object]
     input_artifacts: tuple[str, ...] = ()
     input_bindings: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    evidence: EvidenceSnapshot | None = None
 
     def required(self, field: str) -> object:
         value = self.input_payload.get(field)

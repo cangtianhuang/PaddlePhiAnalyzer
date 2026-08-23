@@ -574,6 +574,7 @@ class CapabilityResult:
     claims: tuple[Claim, ...] = ()
     gaps: tuple[Gap, ...] = ()
     mutations: tuple[ScopeExpansion, ...] = ()
+    observations: tuple[dict[str, object], ...] = ()
     diagnostics: tuple[dict[str, object], ...] = ()
     retryable: bool = False
 
@@ -587,6 +588,7 @@ class CapabilityResult:
             'claims': [item.to_dict() for item in self.claims],
             'gaps': [item.to_dict() for item in self.gaps],
             'mutations': [item.to_dict() for item in self.mutations],
+            'observations': list(self.observations),
             'diagnostics': list(self.diagnostics),
             'retryable': self.retryable,
         }

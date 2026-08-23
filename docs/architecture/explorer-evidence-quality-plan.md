@@ -31,6 +31,19 @@ lineage 和 session event 查询已提交资料。结果必须引用原 artifact
 验收重点是查询过滤的确定性、越权 artifact 阻断、空结果仍可解释，以及一次 capability
 invocation 内不产生 mutation。
 
+当前实现约束：`evidence.inspect` 是 `persistence=receipt` 的只读 capability。runtime 在
+调用前构造经过 session audit 和 artifact lineage 校验的 committed-evidence snapshot，handler
+只能返回 `CapabilityResult.observations`，不会追加 event、artifact、claim、gap 或 scope
+mutation。receipt 的 `committed=false` 且 `event_id=null` 是稳定的只读信号。
+
+查询参数为 `artifact_kind`、`artifact_id`/`artifact`、`gap_code`、`location`（或
+`source_location`）、`lineage_input`/`input_ref`、`event_id` 和 `limit`。artifact 过滤结果
+携带原始 `ArtifactRef`（包括 content SHA256 和 inputs）及其 session event IDs；claim、gap、
+event 结果携带各自的原始 graph node。所有 ID 必须来自当前 session 的已提交输出或事件，
+否则返回 `evidence-artifact-unauthorized`/`evidence-event-unauthorized`，不产生任何持久化
+副作用。合法但没有匹配项返回 `status=ok`、空 observations 和
+`evidence-query-empty` diagnostic。
+
 #### 8.2 Gap recovery contracts
 
 把 gap 统一扩展为结构化 recovery obligation：缺口原因、所需证据形态、可尝试的 capability
@@ -84,4 +97,3 @@ git diff --check
 - external adapter 如果省略适用范围、版本或效果，会使 dependency closure 产生错误的
   observed 状态。
 - 报告层聚合未知状态时必须按稳定 gap ID 去重，不能通过计数变化隐藏原始缺口。
-

@@ -86,6 +86,7 @@ def test_registry_exposes_frontend_adapters_and_unknown_is_blocked():
         'report.generic-analysis',
         'analysis.acceptance',
         'modeling.semantic-lower',
+        'evidence.inspect',
     } <= ids
     result = registry.invoke('frontend.inventory', {})
     assert result.status == 'blocked'

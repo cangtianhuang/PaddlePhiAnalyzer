@@ -5,7 +5,7 @@ PaddlePhiAnalyzer 的外部 seam 是 Explorer session，而不是固定的阶段
 
 | 能力域 | Python 包 | 责任 |
 |---|---|---|
-| Runtime | `runtime` | session policy、artifact lineage、claim/gap/event 和 capability registry |
+| Runtime | `runtime` | session policy、artifact lineage、claim/gap/event、capability registry 和只读 evidence inspection |
 | Frontend | `frontend` | target、inventory、注册发现、profile、AST 和语言事实 |
 | Modeling | `modeling` | IR、语义和依赖模型 |
 | Analysis | `analysis` | 边界契约、符号路径和 proof obligations |

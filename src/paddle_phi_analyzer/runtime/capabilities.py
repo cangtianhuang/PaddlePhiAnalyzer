@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from importlib.util import find_spec
 
-from .artifacts import ArtifactError, ArtifactIntegrityError
+from .artifacts import ArtifactError, ArtifactIntegrityError, canonical_json
 from .capability_api import (
     CapabilityContext,
     CapabilityHandler,
@@ -115,6 +115,7 @@ class CapabilityDescriptor:
     limits: CapabilityLimits = field(default_factory=CapabilityLimits)
     mutation_kinds: tuple[str, ...] = ()
     acceptance_obligations: tuple[str, ...] = ()
+    persistence: str = 'event'
 
     def __post_init__(self) -> None:
         validate_id(self.capability_id, 'capability_id')
@@ -134,6 +135,8 @@ class CapabilityDescriptor:
             raise ValueError('capability output kinds must be unique')
         if len(self.mutation_kinds) != len(set(self.mutation_kinds)):
             raise ValueError('capability mutation kinds must be unique')
+        if self.persistence not in {'event', 'receipt'}:
+            raise ValueError('capability persistence must be event or receipt')
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -151,6 +154,7 @@ class CapabilityDescriptor:
             'limits': self.limits.to_dict(),
             'mutation_kinds': list(self.mutation_kinds),
             'acceptance_obligations': list(self.acceptance_obligations),
+            'persistence': self.persistence,
         }
 
 
@@ -338,6 +342,41 @@ class CapabilityRegistry:
                 'capability-mutation-kind',
                 'undeclared mutation kinds: ' + ', '.join(undeclared_mutations),
             )
+        if not isinstance(result.observations, tuple) or not all(
+            isinstance(item, dict) for item in result.observations
+        ):
+            return CapabilityRegistry._blocked(
+                descriptor.capability_id,
+                'capability-contract-invalid',
+                'handler observations must be an object tuple',
+            )
+        try:
+            for item in result.observations:
+                canonical_json(item)
+        except (TypeError, ValueError) as error:
+            return CapabilityRegistry._blocked(
+                descriptor.capability_id,
+                'capability-contract-invalid',
+                f'handler observations must be JSON data: {error}',
+            )
+        if descriptor.persistence == 'receipt' and (
+            result.artifacts
+            or result.drafts
+            or result.claims
+            or result.gaps
+            or result.mutations
+        ):
+            return CapabilityRegistry._blocked(
+                descriptor.capability_id,
+                'capability-receipt-mutation',
+                'receipt-only capability cannot return persisted evidence',
+            )
+        if descriptor.persistence == 'event' and result.observations:
+            return CapabilityRegistry._blocked(
+                descriptor.capability_id,
+                'capability-observation-persistence',
+                'event capability must persist evidence instead of observations',
+            )
         outputs = tuple(
             (artifact.kind, artifact.schema) for artifact in result.artifacts
         ) + tuple((draft.kind, draft.schema) for draft in result.drafts)
@@ -466,6 +505,7 @@ class CapabilityRegistry:
             input_payload=dict(payload),
             input_artifacts=input_artifacts,
             input_bindings=input_bindings,
+            evidence=context.evidence,
         )
         if input_bindings != context.input_bindings:
             context = invocation

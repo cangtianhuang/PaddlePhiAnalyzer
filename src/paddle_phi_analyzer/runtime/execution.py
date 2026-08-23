@@ -283,6 +283,28 @@ class ExplorerRuntime:
             return self._receipt(
                 request, attempt_id, result, session, None, False
             )
+        descriptor = self.registry.descriptor(request.capability_id)
+        receipt_only = (
+            descriptor is not None and descriptor.persistence == 'receipt'
+        )
+        evidence = None
+        if receipt_only:
+            try:
+                evidence = self.store.read_evidence(request.session_id)
+            except (OSError, ValueError, SessionError) as error:
+                result = CapabilityResult(
+                    capability_id=request.capability_id,
+                    status='integrity_error',
+                    diagnostics=(
+                        {
+                            'code': 'evidence-integrity-error',
+                            'message': str(error),
+                        },
+                    ),
+                )
+                return self._receipt(
+                    request, attempt_id, result, session, None, False
+                )
         try:
             payload, input_ids, bindings = self._prepare_payload(request)
         except ExecutionError as error:
@@ -291,6 +313,10 @@ class ExplorerRuntime:
                 status='blocked',
                 diagnostics=({'code': 'input-invalid', 'message': str(error)},),
             )
+            if receipt_only:
+                return self._receipt(
+                    request, attempt_id, result, session, None, False
+                )
             return self._commit_result(
                 request,
                 attempt_id,
@@ -309,9 +335,9 @@ class ExplorerRuntime:
                 input_payload=payload,
                 input_artifacts=input_ids,
                 input_bindings=bindings,
+                evidence=evidence,
             ),
         )
-        descriptor = self.registry.descriptor(request.capability_id)
         if descriptor is not None and result.drafts:
             try:
                 result = self._materialize_drafts(
@@ -334,6 +360,10 @@ class ExplorerRuntime:
                         },
                     ),
                 )
+        if receipt_only:
+            return self._receipt(
+                request, attempt_id, result, session, None, False
+            )
         output_ids = tuple(
             dict.fromkeys(
                 input_id
@@ -427,6 +457,7 @@ class ExplorerRuntime:
             claims=result.claims,
             gaps=result.gaps,
             mutations=result.mutations,
+            observations=result.observations,
             diagnostics=result.diagnostics,
             retryable=result.retryable,
         )

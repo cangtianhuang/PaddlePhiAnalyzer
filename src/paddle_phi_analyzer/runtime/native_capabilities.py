@@ -7,6 +7,7 @@ from typing import Any
 from .capabilities import CapabilityDescriptor, CapabilityInputSpec
 from .capability_api import CapabilityContext, CapabilityInputError
 from .contracts import CapabilityResult, ScopeExpansion
+from .evidence import inspect_evidence
 
 
 def _scope_expand(context: CapabilityContext) -> CapabilityResult:
@@ -89,4 +90,22 @@ def register_native_capabilities(registry: Any) -> None:
             failure_modes=('blocked', 'recoverable'),
         ),
         _scope_expand,
+    )
+    registry.register(
+        CapabilityDescriptor(
+            capability_id='evidence.inspect',
+            version='1',
+            description='Inspect committed session evidence with deterministic filters',
+            inputs=(
+                CapabilityInputSpec(
+                    'artifact',
+                    cardinality='optional',
+                    required=False,
+                ),
+            ),
+            effects=('read-session-evidence',),
+            failure_modes=('blocked', 'integrity_error', 'recoverable'),
+            persistence='receipt',
+        ),
+        inspect_evidence,
     )
