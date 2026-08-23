@@ -168,3 +168,35 @@ def test_symbolic_paths_lower_structured_conditions_and_keep_arithmetic_gaps(
         'sat',
         'unsat',
     }
+
+
+def test_symbolic_paths_block_unproven_integer_casts(tmp_path):
+    conditions = [
+        {
+            'condition_id': 'condition-cast',
+            'kind': 'if',
+            'expression': {
+                'kind': 'cast',
+                'type': 'int32',
+                'integer_safety': {
+                    'status': 'unknown',
+                    'reason': 'narrowing',
+                },
+                'value': {
+                    'kind': 'variable',
+                    'name': 'value',
+                    'type': 'int64',
+                },
+            },
+            'location': {'path': 'kernel.cc', 'line': 5, 'column': 3},
+        }
+    ]
+    semantic, contracts = _make_inputs(tmp_path, conditions=conditions)
+    bundle = prepare_symbolic_paths(
+        project_root=tmp_path,
+        semantic=semantic,
+        contracts=contracts.directory,
+    )
+    record = json.loads((bundle.directory / 'symbolic-paths.json').read_text())
+
+    assert any(gap['code'] == 'integer-cast-unproven' for gap in record['gaps'])

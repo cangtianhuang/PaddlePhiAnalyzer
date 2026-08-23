@@ -160,6 +160,11 @@ Explorer session 使用 `analysis.symbolic-paths` capability，并显式绑定�
 }
 ```
 
+语义模型会额外记录 `observations.integer_operations`：每个整数算术或 integral cast 都带有
+目标类型域、数学区间和 `observed`/`unknown` 状态。符号变化、narrowing、可能溢出或除数
+包含零会作为 `integer-range` unknown contract 和 blocking gap 进入后续路径与 proof；不能
+用更宽的目标位数替代实际范围证明。
+
 输出的 `symbolic-paths` artifact 把 semantic、contracts、solver 配置、coverage 和 gap 纳入
 同一内容身份；任一上游 artifact 变化都会产生不同 lineage，而不会复用旧目录 bundle。
 

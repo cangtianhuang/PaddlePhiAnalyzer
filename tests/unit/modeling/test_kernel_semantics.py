@@ -1,0 +1,139 @@
+from pathlib import Path
+
+from paddle_phi_analyzer.modeling.ir import (
+    Binary,
+    Call,
+    Cast,
+    ExpressionStatement,
+    Function,
+    IntegerLiteral,
+    MachineIntegerType,
+    NodeMeta,
+    SourceRef,
+    UnknownType,
+    Variable,
+    VoidType,
+)
+from paddle_phi_analyzer.modeling.kernel_semantics import (
+    build_kernel_semantic_model,
+)
+from paddle_phi_analyzer.modeling.lowering import LoweringResult
+
+
+def _meta() -> NodeMeta:
+    return NodeMeta(SourceRef('/project/kernel.cu', 3, 5), 'int')
+
+
+def _model(expression):
+    function = Function(
+        name='Kernel',
+        parameters=(Variable('value', MachineIntegerType(32, True), _meta()),),
+        body=(ExpressionStatement(expression, _meta()),),
+        return_type=VoidType(),
+        meta=_meta(),
+    )
+    result = LoweringResult(
+        function=function,
+        ast_kind_counts={},
+        lowered_ast_kind_counts={},
+        opaque_ast_kind_counts={},
+        skipped_ast_kind_counts={},
+        unaccounted_ast_kind_counts={},
+        lowered_ast_kinds=(),
+        opaque_ast_kinds=(),
+        skipped_ast_kinds=(),
+        unaccounted_ast_kinds=(),
+        opaque_reasons=(),
+        skipped_reasons=(),
+    )
+    return build_kernel_semantic_model(
+        result,
+        source=Path('/project/kernel.cu'),
+        project_root=Path('/project'),
+    )
+
+
+def test_kernel_model_records_proved_integer_range():
+    expression = Binary(
+        '+',
+        IntegerLiteral(1, MachineIntegerType(32, True), _meta()),
+        IntegerLiteral(2, MachineIntegerType(32, True), _meta()),
+        MachineIntegerType(32, True),
+        _meta(),
+    )
+
+    model, gaps = _model(expression)
+    operation = model['observations']['integer_operations'][0]
+
+    assert operation['status'] == 'observed'
+    assert operation['observation']['mathematical_range'] == {
+        'min': 3,
+        'max': 3,
+    }
+    assert not any(
+        gap['code'] == 'kernel-model-integer-range-unknown' for gap in gaps
+    )
+
+
+def test_kernel_model_keeps_integer_overflow_unknown():
+    expression = Binary(
+        '+',
+        IntegerLiteral(2**31 - 1, MachineIntegerType(32, True), _meta()),
+        IntegerLiteral(1, MachineIntegerType(32, True), _meta()),
+        MachineIntegerType(32, True),
+        _meta(),
+    )
+
+    model, gaps = _model(expression)
+    operation = model['observations']['integer_operations'][0]
+
+    assert operation['status'] == 'unknown'
+    assert operation['observation']['mathematical_range'] == {
+        'min': 2**31,
+        'max': 2**31,
+    }
+    assert any(
+        gap['code'] == 'kernel-model-integer-range-unknown' for gap in gaps
+    )
+
+
+def test_signedness_change_is_not_accepted_by_type_width_alone():
+    expression = Cast(
+        Variable('value', MachineIntegerType(32, True), _meta()),
+        MachineIntegerType(64, False),
+        explicit=True,
+        cast_kind='IntegralCast',
+        meta=_meta(),
+    )
+
+    model, gaps = _model(expression)
+    operation = model['observations']['integer_operations'][0]
+
+    assert operation['status'] == 'unknown'
+    assert any(
+        gap['code'] == 'kernel-model-integer-range-unknown' for gap in gaps
+    )
+
+
+def test_unknown_integer_source_propagates_through_cast():
+    expression = Cast(
+        Call(
+            function='unresolved',
+            arguments=(),
+            value_type=UnknownType('dependent integer'),
+            meta=_meta(),
+            resolved=False,
+        ),
+        MachineIntegerType(32, True),
+        explicit=True,
+        cast_kind='IntegralCast',
+        meta=_meta(),
+    )
+
+    model, gaps = _model(expression)
+    operation = model['observations']['integer_operations'][0]
+
+    assert operation['status'] == 'unknown'
+    assert any(
+        gap['code'] == 'kernel-model-integer-range-unknown' for gap in gaps
+    )

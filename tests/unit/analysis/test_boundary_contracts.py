@@ -18,6 +18,7 @@ import pytest
 
 from paddle_phi_analyzer.analysis.boundary_contracts import (
     BoundaryContractError,
+    _cast_status,
     _load_bundle,
     prepare_boundary_contracts,
 )
@@ -111,3 +112,59 @@ def test_boundary_contracts_reject_changed_semantic_input(tmp_path):
 
     with pytest.raises(BoundaryContractError, match='语义 artifact 发生变化'):
         _load_bundle(directory=bundle.directory, project_root=tmp_path)
+
+
+def test_boundary_contracts_propagate_integer_range_unknown(tmp_path):
+    semantic_value = _semantic()
+    semantic_value['kernel_model']['observations']['integer_operations'] = [
+        {
+            'operation_id': 'integer-operation-1',
+            'operator': '+',
+            'status': 'unknown',
+            'location': {'path': 'kernel.cu', 'line': 4, 'column': 5},
+            'observation': {
+                'status': 'unknown',
+                'reason': '可能溢出',
+            },
+        }
+    ]
+    semantic = tmp_path / 'semantic.json'
+    semantic.write_text(json.dumps(semantic_value), encoding='utf-8')
+
+    bundle = prepare_boundary_contracts(
+        project_root=tmp_path, semantic=semantic
+    )
+    record = json.loads(
+        (bundle.directory / 'boundary-contracts.json').read_text()
+    )
+
+    assert any(
+        item['kind'] == 'integer-range' and item['status'] == 'unknown'
+        for item in record['contracts']
+    )
+    assert any(
+        item['code'] == 'integer-range-unknown' for item in record['gaps']
+    )
+
+
+def test_integral_cast_requires_signedness_compatibility():
+    assert (
+        _cast_status(
+            {
+                'cast_kind': 'IntegralCast',
+                'source_type': 'int',
+                'target_type': 'long long',
+            }
+        )
+        == 'observed'
+    )
+    assert (
+        _cast_status(
+            {
+                'cast_kind': 'IntegralCast',
+                'source_type': 'int',
+                'target_type': 'unsigned long long',
+            }
+        )
+        == 'unknown'
+    )

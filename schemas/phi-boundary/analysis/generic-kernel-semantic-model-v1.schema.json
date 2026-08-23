@@ -40,6 +40,7 @@
         "condition_count",
         "memory_operation_count",
         "launch_count",
+        "integer_operation_count",
         "unresolved_dependency_count",
         "function_candidate_count"
       ],
@@ -48,6 +49,7 @@
         "condition_count": {"type": "integer", "minimum": 0},
         "memory_operation_count": {"type": "integer", "minimum": 0},
         "launch_count": {"type": "integer", "minimum": 0},
+        "integer_operation_count": {"type": "integer", "minimum": 0},
         "unresolved_dependency_count": {"type": "integer", "minimum": 0},
         "function_candidate_count": {"type": "integer", "minimum": 0}
       },

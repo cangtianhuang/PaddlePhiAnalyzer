@@ -24,6 +24,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from ..modeling.integer_ranges import domain_for_type, interval_fits
+
 CONTRACT_SCHEMA_VERSION = 1
 _RECORD = Path('boundary-contracts.json')
 _MANIFEST = Path('boundary-contracts-manifest.json')
@@ -253,10 +255,12 @@ def _cast_status(cast: dict[str, object]) -> str:
     if kind in _SAFE_CAST_KINDS:
         return 'observed'
     if kind == 'IntegralCast':
-        source_width = _integer_width(cast.get('source_type'))
-        target_width = _integer_width(cast.get('target_type'))
-        if source_width is not None and target_width is not None:
-            return 'observed' if target_width >= source_width else 'unknown'
+        source = domain_for_type(cast.get('source_type'))
+        target = domain_for_type(cast.get('target_type'))
+        if source is not None and target is not None:
+            return (
+                'observed' if interval_fits(source.range, target) else 'unknown'
+            )
     return 'unknown'
 
 
@@ -379,6 +383,50 @@ def _extract_contracts(
                     str(dtype.get('reason') or 'dtype 未绑定。'),
                     dtype,
                 )
+        integer_operations = observations.get('integer_operations')
+        if integer_operations is not None:
+            if not isinstance(integer_operations, list):
+                add_gap(
+                    'integer-operations-invalid',
+                    '整数运算观察资料不是数组。',
+                    integer_operations,
+                )
+            else:
+                for operation in integer_operations:
+                    if not isinstance(operation, dict):
+                        add_gap(
+                            'integer-operation-invalid',
+                            '整数运算观察条目无效。',
+                            operation,
+                        )
+                        continue
+                    status = (
+                        'observed'
+                        if operation.get('status') == 'observed'
+                        else 'unknown'
+                    )
+                    contracts.append(
+                        _contract(
+                            kind='integer-range',
+                            subject=str(
+                                operation.get('operator') or 'integer-operation'
+                            ),
+                            status=status,
+                            observation=operation,
+                            location=operation.get('location'),
+                            reason=(
+                                None
+                                if status == 'observed'
+                                else '整数运算的类型域或范围尚未证明。'
+                            ),
+                        )
+                    )
+                    if status == 'unknown':
+                        add_gap(
+                            'integer-range-unknown',
+                            '整数运算的类型域或范围尚未证明。',
+                            operation,
+                        )
 
     for field, kind, reason in (
         ('dependencies', 'call', '调用目标或参数契约未完全绑定。'),

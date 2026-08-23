@@ -324,6 +324,15 @@ types remain `unknown`/blocking gaps and never become a guessed compatible model
 are represented as calls with a canonical `::<constructor>` target and their result type is
 preserved. The execution interface and Explorer-controlled ordering remain unchanged.
 
+- Slice 7.3 commit: `refactor: make integer range evidence conservative`.
+
+Slice 7.3 centralizes machine-integer domains and interval arithmetic behind
+`modeling.integer_ranges`. Semantic models emit `observations.integer_operations` for arithmetic
+and integral casts, including the target domain, mathematical range, and `observed`/`unknown`
+status. Signedness changes, narrowing conversions, division by a range containing zero, and
+intervals outside the target domain stay unknown. Boundary contracts turn those records into
+blocking gaps and symbolic paths preserve the same blockers; no fixed capability order is added.
+
 ## 11. Global Acceptance Gates
 
 Every implementation phase must run:

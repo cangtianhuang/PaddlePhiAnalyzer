@@ -9,9 +9,20 @@ from __future__ import annotations
 
 import hashlib
 import json
+from dataclasses import dataclass
 from pathlib import Path
 
 from .contracts import ContractIndex, contract_source_records
+from .integer_ranges import (
+    IntegerDomain,
+    IntegerRange,
+    domain_for_type,
+    domain_record,
+    interval_fits,
+    interval_for_operator,
+    is_arithmetic_operator,
+    range_record,
+)
 from .ir import (
     Assign,
     Binary,
@@ -84,90 +95,134 @@ def _type_name(value: object) -> str:
 
 
 def _integer_bounds(value: object) -> dict[str, int] | None:
-    if not isinstance(value, MachineIntegerType):
+    domain = domain_for_type(value)
+    return domain.range.to_dict() if domain is not None else None
+
+
+@dataclass(frozen=True)
+class _IntegerEvaluation:
+    value_range: IntegerRange | None
+    domain: IntegerDomain | None
+    status: str
+    reason: str | None = None
+
+
+def _integer_evaluation(expression: object) -> _IntegerEvaluation | None:
+    value_type = getattr(expression, 'value_type', None)
+    domain = domain_for_type(value_type)
+    if domain is None:
         return None
-    if value.signed:
-        return {
-            'min': -(1 << (value.bits - 1)),
-            'max': (1 << (value.bits - 1)) - 1,
-        }
-    return {'min': 0, 'max': (1 << value.bits) - 1}
+    if isinstance(expression, IntegerLiteral):
+        value_range = IntegerRange(expression.value, expression.value)
+        return _IntegerEvaluation(
+            value_range,
+            domain,
+            'proved' if interval_fits(value_range, domain) else 'unknown',
+            None
+            if interval_fits(value_range, domain)
+            else '整数字面量超出声明的机器整数域。',
+        )
+    if isinstance(expression, (Variable, TensorQuery, Call)):
+        return _IntegerEvaluation(domain.range, domain, 'proved')
+    if isinstance(expression, Cast):
+        source = _integer_evaluation(expression.value)
+        if source is None or source.value_range is None:
+            return _IntegerEvaluation(
+                domain.range,
+                domain,
+                'unknown',
+                '整数转换缺少源值范围。',
+            )
+        safe = source.status == 'proved' and interval_fits(
+            source.value_range, domain
+        )
+        return _IntegerEvaluation(
+            source.value_range if safe else domain.range,
+            domain,
+            'proved' if safe else 'unknown',
+            None if safe else '整数转换的源值范围不能证明落入目标整数域。',
+        )
+    if isinstance(expression, Unary) and expression.operator in {'+', '-'}:
+        source = _integer_evaluation(expression.value)
+        if source is None or source.value_range is None:
+            return _IntegerEvaluation(
+                None, domain, 'unknown', '一元整数运算缺少操作数范围。'
+            )
+        value_range = (
+            source.value_range
+            if expression.operator == '+'
+            else IntegerRange(
+                -source.value_range.maximum,
+                -source.value_range.minimum,
+            )
+        )
+        safe = source.status == 'proved' and interval_fits(value_range, domain)
+        return _IntegerEvaluation(
+            value_range,
+            domain,
+            'proved' if safe else 'unknown',
+            None if safe else '一元整数运算的数学范围可能超出结果整数域。',
+        )
+    if isinstance(expression, Binary) and is_arithmetic_operator(
+        expression.operator
+    ):
+        left = _integer_evaluation(expression.left)
+        right = _integer_evaluation(expression.right)
+        if (
+            left is None
+            or right is None
+            or left.value_range is None
+            or right.value_range is None
+        ):
+            return _IntegerEvaluation(
+                None, domain, 'unknown', '整数算术缺少完整操作数范围。'
+            )
+        value_range = interval_for_operator(
+            expression.operator, left.value_range, right.value_range
+        )
+        operands_proved = left.status == right.status == 'proved'
+        safe = operands_proved and interval_fits(value_range, domain)
+        reason = None
+        if value_range is None:
+            reason = '除数范围包含零或运算区间无法求值。'
+        elif not operands_proved:
+            reason = '整数算术的操作数范围包含未决转换或运算。'
+        elif not safe:
+            reason = '整数算术的数学范围可能超出结果整数域。'
+        return _IntegerEvaluation(
+            value_range,
+            domain,
+            'proved' if safe else 'unknown',
+            reason,
+        )
+    return _IntegerEvaluation(domain.range, domain, 'proved')
+
+
+def _attach_integer_safety(
+    result: dict[str, object], expression: object
+) -> None:
+    evaluation = _integer_evaluation(expression)
+    if evaluation is None:
+        return
+    result['integer_safety'] = {
+        'status': evaluation.status,
+        'type_domain': domain_record(evaluation.domain),
+        'mathematical_range': range_record(evaluation.value_range),
+        'reason': evaluation.reason,
+    }
+    if evaluation.status == 'proved' and evaluation.value_range is not None:
+        result['range'] = evaluation.value_range.to_dict()
 
 
 def _expression_bounds(expression: object) -> dict[str, int] | None:
-    if isinstance(expression, IntegerLiteral):
-        return {'min': expression.value, 'max': expression.value}
-    if isinstance(expression, Variable):
-        return _integer_bounds(expression.value_type)
-    if isinstance(expression, Cast):
-        source = _expression_bounds(expression.value)
-        target = _integer_bounds(expression.target_type)
-        if source is None or target is None:
-            return None
-        if source['min'] < target['min'] or source['max'] > target['max']:
-            return None
-        return source
-    if isinstance(expression, Unary):
-        value = _expression_bounds(expression.value)
-        if value is None:
-            return None
-        if expression.operator == '-':
-            result = {'min': -value['max'], 'max': -value['min']}
-        else:
-            result = value
-        target = _integer_bounds(expression.value_type)
-        if (
-            target is None
-            or result['min'] < target['min']
-            or result['max'] > target['max']
-        ):
-            return None
-        return result
-    if isinstance(expression, Binary):
-        left = _expression_bounds(expression.left)
-        right = _expression_bounds(expression.right)
-        if left is None or right is None:
-            return None
-        operator = expression.operator
-        if operator == '+':
-            result = {
-                'min': left['min'] + right['min'],
-                'max': left['max'] + right['max'],
-            }
-        elif operator == '-':
-            result = {
-                'min': left['min'] - right['max'],
-                'max': left['max'] - right['min'],
-            }
-        elif operator == '*':
-            values = [
-                left['min'] * right['min'],
-                left['min'] * right['max'],
-                left['max'] * right['min'],
-                left['max'] * right['max'],
-            ]
-            result = {'min': min(values), 'max': max(values)}
-        elif operator in {'/', '%'}:
-            if right['min'] <= 0 <= right['max']:
-                return None
-            values = [
-                left['min'] // right['min'],
-                left['min'] // right['max'],
-                left['max'] // right['min'],
-                left['max'] // right['max'],
-            ]
-            result = {'min': min(values), 'max': max(values)}
-        else:
-            return None
-        target = _integer_bounds(expression.value_type)
-        if (
-            target is None
-            or result['min'] < target['min']
-            or result['max'] > target['max']
-        ):
-            return None
-        return result
-    return None
+    evaluation = _integer_evaluation(expression)
+    if (
+        evaluation is None
+        or evaluation.status != 'proved'
+        or evaluation.value_range is None
+    ):
+        return None
+    return evaluation.value_range.to_dict()
 
 
 def _location(meta: object, *, project_root: Path) -> dict[str, object] | None:
@@ -210,7 +265,7 @@ def _expr_summary(
             'type': _type_name(expression.value_type),
             'location': _location(expression.meta, project_root=project_root),
         }
-        result['range'] = {'min': expression.value, 'max': expression.value}
+        _attach_integer_safety(result, expression)
         return result
     if isinstance(expression, StringLiteral):
         return {
@@ -232,9 +287,7 @@ def _expr_summary(
             'type': _type_name(expression.value_type),
             'location': _location(expression.meta, project_root=project_root),
         }
-        bounds = _expression_bounds(expression)
-        if bounds is not None:
-            result['range'] = bounds
+        _attach_integer_safety(result, expression)
         return result
     if isinstance(expression, TensorQuery):
         result: dict[str, object] = {
@@ -254,6 +307,7 @@ def _expr_summary(
                 project_root=project_root,
                 depth=depth + 1,
             )
+        _attach_integer_safety(result, expression)
         return result
     if isinstance(expression, Binary):
         result = {
@@ -272,9 +326,7 @@ def _expr_summary(
             'type': _type_name(expression.value_type),
             'location': _location(expression.meta, project_root=project_root),
         }
-        bounds = _expression_bounds(expression)
-        if bounds is not None:
-            result['range'] = bounds
+        _attach_integer_safety(result, expression)
         return result
     if isinstance(expression, Unary):
         result = {
@@ -288,9 +340,7 @@ def _expr_summary(
             'type': _type_name(expression.value_type),
             'location': _location(expression.meta, project_root=project_root),
         }
-        bounds = _expression_bounds(expression)
-        if bounds is not None:
-            result['range'] = bounds
+        _attach_integer_safety(result, expression)
         return result
     if isinstance(expression, Cast):
         result = {
@@ -305,12 +355,10 @@ def _expr_summary(
             'type': _type_name(expression.target_type),
             'location': _location(expression.meta, project_root=project_root),
         }
-        bounds = _expression_bounds(expression)
-        if bounds is not None:
-            result['range'] = bounds
+        _attach_integer_safety(result, expression)
         return result
     if isinstance(expression, Call):
-        return {
+        result = {
             'kind': 'call',
             'function': expression.function,
             'resolved': expression.resolved,
@@ -325,6 +373,8 @@ def _expr_summary(
             'type': _type_name(expression.value_type),
             'location': _location(expression.meta, project_root=project_root),
         }
+        _attach_integer_safety(result, expression)
+        return result
     if isinstance(expression, Opaque):
         return {
             'kind': 'opaque',
@@ -482,6 +532,53 @@ def _model_call(
     }
 
 
+def _is_integer_operation(expression: object) -> bool:
+    if isinstance(expression, Binary):
+        return is_arithmetic_operator(expression.operator)
+    if isinstance(expression, Unary):
+        return expression.operator in {'+', '-'}
+    if isinstance(expression, Cast):
+        return domain_for_type(expression.target_type) is not None
+    return False
+
+
+def _integer_operation_record(
+    expression: object, *, project_root: Path
+) -> dict[str, object] | None:
+    if not _is_integer_operation(expression):
+        return None
+    summary = _expr_summary(expression, project_root=project_root)
+    safety = summary.get('integer_safety')
+    if not isinstance(safety, dict):
+        return None
+    location = summary.get('location')
+    operation = {
+        'kind': 'integer-range',
+        'operator': (
+            expression.operator
+            if isinstance(expression, (Binary, Unary))
+            else expression.cast_kind
+            if isinstance(expression, Cast)
+            else None
+        ),
+        'status': (
+            'observed' if safety.get('status') == 'proved' else 'unknown'
+        ),
+        'observation': safety,
+        'expression': summary,
+        'location': location,
+    }
+    operation['operation_id'] = _stable_id(
+        'integer-operation-',
+        {
+            'operator': operation['operator'],
+            'location': location,
+            'expression': summary,
+        },
+    )
+    return operation
+
+
 def _function_model(
     function: Function, *, project_root: Path
 ) -> dict[str, object]:
@@ -531,6 +628,17 @@ def build_kernel_semantic_model(
         for expression in expression_nodes
         if isinstance(expression, Call)
     ]
+    integer_operations = []
+    seen_integer_operations: set[str] = set()
+    for expression in expression_nodes:
+        operation = _integer_operation_record(expression, project_root=root)
+        if operation is None:
+            continue
+        operation_id = str(operation['operation_id'])
+        if operation_id in seen_integer_operations:
+            continue
+        seen_integer_operations.add(operation_id)
+        integer_operations.append(operation)
     dependencies_by_target: dict[str, dict[str, object]] = {}
     for call in calls:
         target = str(call['target'])
@@ -738,6 +846,15 @@ def build_kernel_semantic_model(
                     'target': dependency['target'],
                 }
             )
+    for operation in integer_operations:
+        if operation['status'] != 'observed':
+            gaps.append(
+                {
+                    'code': 'kernel-model-integer-range-unknown',
+                    'message': '整数运算的范围或溢出条件尚未证明。',
+                    'operation_id': operation['operation_id'],
+                }
+            )
     if result.opaque_ast_kind_counts:
         gaps.append(
             {
@@ -764,6 +881,7 @@ def build_kernel_semantic_model(
         'observations': {
             'shape_queries': shape_queries,
             'byte_offset_calls': byte_offset_calls,
+            'integer_operations': integer_operations,
             'dtype': {
                 'status': 'observed' if target_dtype else 'unknown',
                 'value': target_dtype,
@@ -787,6 +905,7 @@ def build_kernel_semantic_model(
             'condition_count': len(conditions),
             'memory_operation_count': len(memory_operations),
             'launch_count': len(launches),
+            'integer_operation_count': len(integer_operations),
             'unresolved_dependency_count': sum(
                 1 for item in dependencies if item['resolved'] is False
             ),

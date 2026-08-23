@@ -65,6 +65,11 @@ backend/dtype 配置或切换其他证据能力；不能把缺失 variant 当成
 调用、条件、内存和 launch 事实归一化为 `boundary-contracts` artifact。无法从语义证据
 观察到的契约保留为 `unknown` 和 gap；Explorer 可以先补充语义或依赖证据，再重试该能力。
 
+当 semantic model 的 `observations.integer_operations` 出现时，检查每项的整数域、数学范围
+和 status。`unknown` 表示溢出、除零、符号变化或 narrowing cast 尚未证明；boundary artifact
+会把它保留为 `integer-range` unknown contract 和 blocking gap。Explorer 应补充输入范围或
+转换证据后再选择后续能力，不能仅凭目标位宽将它提升为 observed。
+
 `analysis.symbolic-paths` 绑定 `semantic-model` 和 `boundary-contracts` artifact，枚举有限
 分支并记录 Z3 `sat`/`unsat`/`unknown`。`sat` 只代表路径约束可满足，`safety` 仍是
 `unknown`；路径预算、表达式翻译、循环上界或契约缺口会继续传播。

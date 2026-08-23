@@ -43,6 +43,12 @@ from z3 import (
     unsat,
 )
 
+from ..modeling.integer_ranges import (
+    domain_for_type,
+    interval_fits,
+    interval_for_operator,
+    range_from,
+)
 from .boundary_contracts import (
     BoundaryContractBundle,
     BoundaryContractError,
@@ -291,16 +297,21 @@ def _integer_range(expression: object) -> tuple[int, int] | None:
     """Recover finite ranges emitted by the semantic frontend."""
     if not isinstance(expression, dict):
         return None
-    value = expression.get('range')
-    if (
-        isinstance(value, dict)
-        and isinstance(value.get('min'), int)
-        and isinstance(value.get('max'), int)
-    ):
-        return value['min'], value['max']
+    value = range_from(expression.get('range'))
+    if value is not None:
+        return value.minimum, value.maximum
     kind = expression.get('kind')
     if kind == 'cast':
-        return _integer_range(expression.get('value'))
+        nested = _integer_range(expression.get('value'))
+        target = domain_for_type(expression.get('type'))
+        if nested is None or target is None:
+            return None
+        from_range = range_from({'min': nested[0], 'max': nested[1]})
+        return (
+            (from_range.minimum, from_range.maximum)
+            if from_range is not None and interval_fits(from_range, target)
+            else None
+        )
     if kind == 'unary' and expression.get('operator') == '-':
         nested = _integer_range(expression.get('value'))
         if nested is not None:
@@ -311,26 +322,13 @@ def _integer_range(expression: object) -> tuple[int, int] | None:
         operator = expression.get('operator')
         if left is None or right is None:
             return None
-        if operator == '+':
-            return left[0] + right[0], left[1] + right[1]
-        if operator == '-':
-            return left[0] - right[1], left[1] - right[0]
-        if operator == '*':
-            values = [
-                left[0] * right[0],
-                left[0] * right[1],
-                left[1] * right[0],
-                left[1] * right[1],
-            ]
-            return min(values), max(values)
-        if operator in {'/', '%'} and not right[0] <= 0 <= right[1]:
-            values = [
-                left[0] // right[0],
-                left[0] // right[1],
-                left[1] // right[0],
-                left[1] // right[1],
-            ]
-            return min(values), max(values)
+        left_range = range_from({'min': left[0], 'max': left[1]})
+        right_range = range_from({'min': right[0], 'max': right[1]})
+        if left_range is None or right_range is None:
+            return None
+        result = interval_for_operator(operator, left_range, right_range)
+        if result is not None:
+            return result.minimum, result.maximum
     return None
 
 
@@ -338,21 +336,11 @@ def _range_proves_arithmetic(expression: object) -> bool:
     if not isinstance(expression, dict):
         return False
     bounds = _integer_range(expression)
-    if bounds is None:
+    domain = domain_for_type(expression.get('type'))
+    if bounds is None or domain is None:
         return False
-    type_name = expression.get('type')
-    if not isinstance(type_name, str):
-        return True
-    normalized = type_name.replace(' ', '')
-    if normalized in {'int32', 'signedint'}:
-        return bounds[0] >= -(1 << 31) and bounds[1] < (1 << 31)
-    if normalized in {'uint32', 'unsignedint', 'unsigned'}:
-        return bounds[0] >= 0 and bounds[1] < (1 << 32)
-    if normalized in {'int64', 'long', 'longint', 'longlong'}:
-        return bounds[0] >= -(1 << 63) and bounds[1] < (1 << 63)
-    if normalized in {'uint64', 'size_t', 'unsignedlong', 'unsignedlonglong'}:
-        return bounds[0] >= 0 and bounds[1] < (1 << 64)
-    return True
+    interval = range_from({'min': bounds[0], 'max': bounds[1]})
+    return interval_fits(interval, domain)
 
 
 def _expression_blockers(
@@ -390,6 +378,16 @@ def _expression_blockers(
             _expression_blockers(expression.get('right'), condition_id)
         )
     elif expression.get('kind') in {'unary', 'cast'}:
+        if expression.get('kind') == 'cast':
+            safety = expression.get('integer_safety')
+            if not isinstance(safety, dict) or safety.get('status') != 'proved':
+                blockers.append(
+                    {
+                        'code': 'integer-cast-unproven',
+                        'message': '整数转换的源值范围和目标域尚未证明。',
+                        'condition_id': condition_id,
+                    }
+                )
         blockers.extend(
             _expression_blockers(expression.get('value'), condition_id)
         )
