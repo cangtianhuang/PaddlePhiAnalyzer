@@ -55,6 +55,12 @@ Explorer 也可以选择注册的 local subprocess adapter 处理特殊实现模
 和待选择候选都会使结果保持 `incomplete` 并留下 gap，Explorer 可以据此扩展 scope、补充
 模型或选择替代能力。
 
+`frontend.kernel-discover` 对具体 `PD_REGISTER_KERNEL`/`PD_REGISTER_GENERAL_KERNEL` 生成
+确定性 variant；`PD_REGISTER_KERNEL_FOR_ALL_BACKEND_DTYPE` 和
+`PD_REGISTER_KERNEL_FOR_ALL_DTYPE` 依赖 Paddle 宏展开，当前不会猜测 backend/dtype，
+而是记录源码位置和参数的 unresolved diagnostic。Explorer 可以据此扩展 scope、选择实际
+backend/dtype 配置或切换其他证据能力；不能把缺失 variant 当成没有注册。
+
 `analysis.boundary-contracts` 消费 `semantic-model` artifact，并将输入、shape、dtype、
 调用、条件、内存和 launch 事实归一化为 `boundary-contracts` artifact。无法从语义证据
 观察到的契约保留为 `unknown` 和 gap；Explorer 可以先补充语义或依赖证据，再重试该能力。

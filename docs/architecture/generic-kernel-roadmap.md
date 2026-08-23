@@ -18,8 +18,9 @@
    `analysis.symbolic-paths` 已接入有限分支枚举和 Z3 可满足性，
    `analysis.generic-proof` 已接入 semantic/contract/path proof obligations，
    `report.generic-analysis` 已接入可追溯 JSON/Markdown 呈现，
-   `analysis.acceptance` 已接入 BUG/CLEAN_REJECT/SUPPORTED_STATIC/UNKNOWN gate；继续补全
-   重载/模板绑定、跨函数参数和类型范围；未知事实一律保留为 gap。
+   `analysis.acceptance` 已接入 BUG/CLEAN_REJECT/SUPPORTED_STATIC/UNKNOWN gate；注册宏的
+   未展开 backend/dtype 集合会以 kernel-discovery gap 保留；继续补全重载/模板绑定、跨函数
+   参数和类型范围；未知事实一律保留为 gap。
 5. **Path and proof**：扩展整数范围、溢出、循环摘要、内存和 launch 契约，建立 objective
    acceptance gate。
 6. **Explorer evaluation**：已测试动态顺序、图分支、替代工具、recoverable 重试路径、

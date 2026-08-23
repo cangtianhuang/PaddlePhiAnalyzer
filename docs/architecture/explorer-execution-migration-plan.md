@@ -296,6 +296,10 @@ Each phase is independently committed and must leave a clean worktree.
 
 ### Phase 7: Semantic coverage slices
 
+The first slice is registration binding. `kernel-discover` recognizes concrete registration
+calls and records `PD_REGISTER_KERNEL_FOR_ALL_BACKEND_DTYPE`/`PD_REGISTER_KERNEL_FOR_ALL_DTYPE`
+as explicit unresolved diagnostics instead of silently dropping variants.
+
 Implement one risk slice per commit, without changing the execution interface:
 
 1. overload/template and registration binding;
@@ -308,6 +312,8 @@ Implement one risk slice per commit, without changing the execution interface:
 
 Each slice must preserve unknowns as gaps, add focused fixture tests, run the fixed Paddle
 target smoke, and pass the complete repository gates.
+
+- Slice 7.1 commit: `refactor: preserve unresolved registration macro bindings`.
 
 ## 11. Global Acceptance Gates
 

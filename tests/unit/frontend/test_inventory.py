@@ -70,3 +70,21 @@ def test_inventory_output_is_sorted_by_stable_id():
     variants, _ = scan_registration_file(FIXTURE)
 
     assert variants == sorted(variants, key=lambda item: item.inventory_id)
+
+
+def test_unexpanded_registration_macros_remain_explicit_diagnostics(tmp_path):
+    source = tmp_path / 'macro_registration.cc'
+    source.write_text(
+        'PD_REGISTER_KERNEL_FOR_ALL_BACKEND_DTYPE(view_shape, '
+        'phi::ViewShapeKernel);\n'
+        'PD_REGISTER_KERNEL_FOR_ALL_DTYPE(shadow_feed, '
+        'phi::ShadowFeedKernel);\n',
+        encoding='utf-8',
+    )
+
+    variants, diagnostics = scan_registration_file(source)
+
+    assert variants == []
+    assert len(diagnostics) == 2
+    assert all('未展开' in item.reason for item in diagnostics)
+    assert [item.line for item in diagnostics] == [1, 2]

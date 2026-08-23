@@ -21,6 +21,10 @@ from ..domain import KernelVariant
 _REGISTER_PATTERN = re.compile(
     r'\b(?:PD_REGISTER_KERNEL|PD_REGISTER_GENERAL_KERNEL)\s*\('
 )
+_EXPANSION_REGISTER_PATTERN = re.compile(
+    r'\b(?:PD_REGISTER_KERNEL_FOR_ALL_BACKEND_DTYPE|'
+    r'PD_REGISTER_KERNEL_FOR_ALL_DTYPE)\s*\('
+)
 
 
 @dataclass(frozen=True)
@@ -190,7 +194,14 @@ def scan_registration_file(
     variants: list[KernelVariant] = []
     diagnostics: list[InventoryDiagnostic] = []
 
-    for match in _REGISTER_PATTERN.finditer(masked):
+    matches = [
+        (match, 'concrete') for match in _REGISTER_PATTERN.finditer(masked)
+    ] + [
+        (match, 'expansion')
+        for match in _EXPANSION_REGISTER_PATTERN.finditer(masked)
+    ]
+    matches.sort(key=lambda item: item[0].start())
+    for match, registration_kind in matches:
         line = masked.count('\n', 0, match.start()) + 1
         if _inside_ranges(match.start(), directive_ranges):
             diagnostics.append(
@@ -198,6 +209,23 @@ def scan_registration_file(
                     source=path,
                     line=line,
                     reason='注册位于宏定义中，阶段 0 不展开宏生成注册',
+                )
+            )
+            continue
+
+        if registration_kind == 'expansion':
+            parsed = _parenthesized_content(masked, match.end() - 1)
+            arguments = (
+                _split_top_level(parsed[0]) if parsed is not None else []
+            )
+            diagnostics.append(
+                InventoryDiagnostic(
+                    source=path,
+                    line=line,
+                    reason=(
+                        '注册宏依赖未展开的 backend/dtype 集合，无法生成具体 variant: '
+                        + ', '.join(arguments)
+                    ),
                 )
             )
             continue
