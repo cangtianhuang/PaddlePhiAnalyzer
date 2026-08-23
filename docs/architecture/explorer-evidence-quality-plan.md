@@ -78,6 +78,12 @@ artifact 并由另一项 capability 校验 applicability、版本和完整 effec
 双方保留 source artifact、claim 和 location；未解决冲突继续 blocking，reconcile 结果不能
 删除原始观察。
 
+当前实现沿用同一 `evidence.conflict`/`evidence.reconcile` seam，并要求显式 `domain` 和
+`locations`。domain 覆盖 `integer-range`、`loop`、`memory`、`launch`、`dependency` 与
+`generic`；reconciliation 继承 conflict domain，原始双方仍保留在 conflict artifact 的
+`source_artifacts`/`source_claims` 中。只有追加 resolution artifact 才能改变 acceptance 对
+冲突的解释，未解决或互相矛盾的 resolution 仍然降为 `UNKNOWN`。
+
 #### 8.5 Acceptance and report coverage
 
 让 acceptance/report 显示 obligation coverage、evidence provenance、unknown 分类和恢复

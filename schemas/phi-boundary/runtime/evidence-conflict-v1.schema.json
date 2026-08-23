@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://paddlephi.example/schemas/runtime/evidence-conflict-v1.schema.json",
+  "title": "Immutable evidence conflict",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "conflict_id", "conflict_type", "domain", "statement", "source_artifacts", "source_claims", "locations", "observations", "resolution_state"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "conflict_id": {"type": "string", "minLength": 1},
+    "conflict_type": {"type": "string", "minLength": 1},
+    "domain": {"enum": ["generic", "integer-range", "loop", "memory", "launch", "dependency"]},
+    "statement": {"type": "string", "minLength": 1},
+    "source_artifacts": {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 2, "uniqueItems": true},
+    "source_claims": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+    "locations": {"type": "array", "items": {"type": "object"}, "uniqueItems": true},
+    "observations": {"type": "array", "items": {"type": "object"}, "uniqueItems": true},
+    "resolution_state": {"enum": ["unresolved", "resolved", "dismissed"]}
+  }
+}

@@ -1158,7 +1158,11 @@ def test_evidence_conflict_reconciliation_and_acceptance(tmp_path):
             ),
             parameters={
                 'conflict_type': 'value-mismatch',
+                'domain': 'memory',
                 'statement': 'two adapters observed different values',
+                'locations': [
+                    {'path': 'paddle/kernel.cu', 'line': 12, 'column': 4}
+                ],
                 'observations': [
                     {'source': 'left', 'value': 'left'},
                     {'source': 'right', 'value': 'right'},
@@ -1177,6 +1181,8 @@ def test_evidence_conflict_reconciliation_and_acceptance(tmp_path):
     )
     conflict_payload = store.artifacts.load(conflict.artifact_id)['payload']
     assert conflict_payload['resolution_state'] == 'unresolved'
+    assert conflict_payload['domain'] == 'memory'
+    assert conflict_payload['locations'][0]['line'] == 12
     assert store.audit(session.session_id)['status'] == 'ok'
 
     reconciliation_receipt = runtime.execute(
@@ -1195,6 +1201,9 @@ def test_evidence_conflict_reconciliation_and_acceptance(tmp_path):
     )
     assert reconciliation_receipt.status == 'ok'
     reconciliation = reconciliation_receipt.result.artifacts[0]
+    assert store.artifacts.load(reconciliation.artifact_id)['payload'][
+        'domain'
+    ] == 'memory'
 
     proof = _minimal_proof(store, session, 'supported_static')
     acceptance = CapabilityRegistry().invoke(

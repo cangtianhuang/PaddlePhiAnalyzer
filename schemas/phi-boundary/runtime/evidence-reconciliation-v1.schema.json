@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://paddlephi.example/schemas/runtime/evidence-reconciliation-v1.schema.json",
+  "title": "Append-only evidence reconciliation",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "reconciliation_id", "conflict_artifact", "resolution_state", "statement", "evidence_artifacts", "domain"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "reconciliation_id": {"type": "string", "minLength": 1},
+    "conflict_artifact": {"type": "string", "minLength": 1},
+    "resolution_state": {"enum": ["resolved", "dismissed"]},
+    "statement": {"type": "string", "minLength": 1},
+    "evidence_artifacts": {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 1, "uniqueItems": true},
+    "domain": {"enum": ["generic", "integer-range", "loop", "memory", "launch", "dependency"]}
+  }
+}

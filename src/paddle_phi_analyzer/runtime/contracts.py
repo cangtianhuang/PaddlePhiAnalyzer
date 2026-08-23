@@ -581,7 +581,9 @@ class EvidenceConflict:
     conflict_type: str
     statement: str
     source_artifacts: tuple[str, ...]
+    domain: str = 'generic'
     source_claims: tuple[str, ...] = ()
+    locations: tuple[dict[str, object], ...] = ()
     observations: tuple[dict[str, object], ...] = ()
     resolution_state: str = 'unresolved'
 
@@ -589,8 +591,18 @@ class EvidenceConflict:
         validate_id(self.conflict_id, 'conflict_id')
         required_string(self.conflict_type, 'conflict_type')
         required_string(self.statement, 'conflict statement')
+        if self.domain not in {
+            'generic',
+            'integer-range',
+            'loop',
+            'memory',
+            'launch',
+            'dependency',
+        }:
+            raise ContractError('conflict domain is invalid')
         _string_tuple(list(self.source_artifacts), 'source_artifacts')
         _string_tuple(list(self.source_claims), 'source_claims')
+        _object_tuple(list(self.locations), 'conflict locations')
         _object_tuple(list(self.observations), 'observations')
         for artifact_id in self.source_artifacts:
             validate_id(artifact_id, 'source_artifact')
@@ -606,7 +618,9 @@ class EvidenceConflict:
             'conflict_type': self.conflict_type,
             'statement': self.statement,
             'source_artifacts': list(self.source_artifacts),
+            'domain': self.domain,
             'source_claims': list(self.source_claims),
+            'locations': list(self.locations),
             'observations': list(self.observations),
             'resolution_state': self.resolution_state,
         }
@@ -626,8 +640,12 @@ class EvidenceConflict:
             source_artifacts=_string_tuple(
                 payload.get('source_artifacts', []), 'source_artifacts'
             ),
+            domain=required_string(payload.get('domain'), 'domain'),
             source_claims=_string_tuple(
                 payload.get('source_claims', []), 'source_claims'
+            ),
+            locations=_object_tuple(
+                payload.get('locations'), 'conflict locations'
             ),
             observations=_object_tuple(
                 payload.get('observations', []), 'observations'
@@ -647,6 +665,7 @@ class EvidenceReconciliation:
     resolution_state: str
     statement: str
     evidence_artifacts: tuple[str, ...]
+    domain: str = 'generic'
 
     def __post_init__(self) -> None:
         validate_id(self.reconciliation_id, 'reconciliation_id')
@@ -654,6 +673,15 @@ class EvidenceReconciliation:
         if self.resolution_state not in {'resolved', 'dismissed'}:
             raise ContractError('reconciliation resolution state is invalid')
         required_string(self.statement, 'reconciliation statement')
+        if self.domain not in {
+            'generic',
+            'integer-range',
+            'loop',
+            'memory',
+            'launch',
+            'dependency',
+        }:
+            raise ContractError('reconciliation domain is invalid')
         _string_tuple(list(self.evidence_artifacts), 'evidence_artifacts')
         for artifact_id in self.evidence_artifacts:
             validate_id(artifact_id, 'evidence_artifact')
@@ -666,6 +694,7 @@ class EvidenceReconciliation:
             'resolution_state': self.resolution_state,
             'statement': self.statement,
             'evidence_artifacts': list(self.evidence_artifacts),
+            'domain': self.domain,
         }
 
     @classmethod
@@ -688,6 +717,7 @@ class EvidenceReconciliation:
             evidence_artifacts=_string_tuple(
                 payload.get('evidence_artifacts', []), 'evidence_artifacts'
             ),
+            domain=required_string(payload.get('domain'), 'domain'),
         )
 
 

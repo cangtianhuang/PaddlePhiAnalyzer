@@ -1379,7 +1379,22 @@ def _evidence_conflict(context: CapabilityContext) -> CapabilityResult:
             + ', '.join(unknown_claims)
         )
     conflict_type = context.text('conflict_type')
+    domain = context.text('domain', default='generic')
+    if domain not in {
+        'generic',
+        'integer-range',
+        'loop',
+        'memory',
+        'launch',
+        'dependency',
+    }:
+        raise CapabilityInputError('conflict domain is invalid')
     statement = context.text('statement')
+    locations_value = context.input_payload.get('locations', [])
+    if not isinstance(locations_value, list) or not all(
+        isinstance(item, dict) for item in locations_value
+    ):
+        raise CapabilityInputError('locations must be an object array')
     observations_value = context.input_payload.get('observations', [])
     if not isinstance(observations_value, list) or not all(
         isinstance(item, dict) for item in observations_value
@@ -1390,16 +1405,20 @@ def _evidence_conflict(context: CapabilityContext) -> CapabilityResult:
             'conflict',
             {
                 'type': conflict_type,
+                'domain': domain,
                 'statement': statement,
                 'source_artifacts': list(source_artifacts),
                 'source_claims': list(source_claims),
+                'locations': locations_value,
                 'observations': observations_value,
             },
         ),
         conflict_type=conflict_type,
         statement=statement,
         source_artifacts=source_artifacts,
+        domain=domain,
         source_claims=source_claims,
+        locations=tuple(dict(item) for item in locations_value),
         observations=tuple(dict(item) for item in observations_value),
     )
     payload = conflict.to_dict()
@@ -1417,6 +1436,7 @@ def _evidence_conflict(context: CapabilityContext) -> CapabilityResult:
         inputs=source_artifacts,
         parameters={
             'conflict_type': conflict_type,
+            'domain': domain,
             'source_claims': list(source_claims),
         },
     )
@@ -1480,6 +1500,7 @@ def _evidence_reconcile(context: CapabilityContext) -> CapabilityResult:
         resolution_state=resolution_state,
         statement=statement,
         evidence_artifacts=evidence_artifacts,
+        domain=conflict.domain,
     )
     payload = reconciliation.to_dict()
     payload['conflict'] = _artifact_reference(context, conflict_id)
@@ -1498,6 +1519,7 @@ def _evidence_reconcile(context: CapabilityContext) -> CapabilityResult:
         parameters={
             'conflict_artifact': conflict_id,
             'resolution_state': resolution_state,
+            'domain': conflict.domain,
         },
     )
     return CapabilityResult(
