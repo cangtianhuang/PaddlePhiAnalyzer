@@ -17,9 +17,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
-import shutil
-import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -51,6 +48,15 @@ from ..analysis.symbolic_paths import (
 )
 from ..analysis.symbolic_paths import (
     _load_bundle as _load_path_bundle,
+)
+from ..frontend.artifact_materialization import (
+    MaterializationError,
+    canonical_json,
+    project_path,
+    read_json_object,
+    sha256_file,
+    stage_directory,
+    write_json,
 )
 
 REPORT_SCHEMA_VERSION = 1
@@ -98,45 +104,29 @@ class GenericArtifactReportBundle:
 
 
 def _canonical(value: object) -> bytes:
-    return json.dumps(
-        value, ensure_ascii=False, separators=(',', ':'), sort_keys=True
-    ).encode('utf-8')
+    return canonical_json(value)
 
 
 def _sha256(path: Path) -> str:
     try:
-        return hashlib.sha256(path.read_bytes()).hexdigest()
-    except OSError as error:
+        return sha256_file(path)
+    except MaterializationError as error:
         raise GenericReportError(f'无法读取报告输入：{path}') from error
 
 
 def _read(path: Path, label: str) -> dict[str, Any]:
     try:
-        value: Any = json.loads(path.read_text(encoding='utf-8'))
-    except (
-        FileNotFoundError,
-        OSError,
-        UnicodeError,
-        json.JSONDecodeError,
-    ) as error:
+        value = read_json_object(path, label)
+    except MaterializationError as error:
         raise GenericReportError(f'无法读取{label}：{path}') from error
-    if not isinstance(value, dict):
-        raise GenericReportError(f'{label}根节点必须是对象')
     return value
 
 
 def _project_path(root: Path, value: object, label: str) -> Path:
-    if not isinstance(value, (str, Path)) or not value:
-        raise GenericReportError(f'{label}路径无效')
-    candidate = Path(value)
-    path = (
-        (root / candidate).resolve()
-        if not candidate.is_absolute()
-        else candidate.resolve()
-    )
-    if not path.is_relative_to(root.resolve()):
-        raise GenericReportError(f'{label}必须位于 project-root 内')
-    return path
+    try:
+        return project_path(root, value, label)
+    except MaterializationError as error:
+        raise GenericReportError(str(error)) from error
 
 
 def _load_inputs(
@@ -167,18 +157,15 @@ def _load_inputs(
     return contract_bundle, path_bundle, proof_bundle
 
 
-def _report_record(
+def build_report_record(
     *,
-    project_root: Path,
-    contracts: BoundaryContractBundle,
-    paths: SymbolicPathBundle,
-    proof: GenericProofBundle,
+    contract_record: dict[str, object],
+    path_record: dict[str, object],
+    proof_record: dict[str, object],
+    contract_reference: dict[str, object],
+    path_reference: dict[str, object],
+    proof_reference: dict[str, object],
 ) -> dict[str, object]:
-    contract_record = _read(
-        contracts.directory / 'boundary-contracts.json', '边界契约记录'
-    )
-    path_record = _read(paths.directory / 'symbolic-paths.json', '符号路径记录')
-    proof_record = _read(proof.directory / 'generic-proof.json', '通用证明记录')
     semantic = proof_record.get('evidence', {}).get('semantic')
     if not isinstance(semantic, dict):
         raise GenericReportError('通用证明缺少语义证据引用')
@@ -199,17 +186,17 @@ def _report_record(
         (
             'contracts',
             proof_record.get('evidence', {}).get('contracts'),
-            contracts.contract_id,
+            contract_reference.get('contract_id'),
         ),
         (
             'paths',
             proof_record.get('evidence', {}).get('paths'),
-            paths.path_id,
+            path_reference.get('path_id'),
         ),
         (
             'proof',
-            {'proof_id': proof.proof_id, 'record_sha256': proof.record_sha256},
-            proof.proof_id,
+            proof_reference,
+            proof_reference.get('proof_id'),
         ),
     ):
         if not isinstance(reference, dict):
@@ -242,21 +229,9 @@ def _report_record(
         'claim': proof_record.get('claim'),
         'semantic': semantic,
         'artifacts': {
-            'contracts': {
-                'contract_id': contracts.contract_id,
-                'manifest_sha256': contracts.manifest_sha256,
-                'record_sha256': contracts.record_sha256,
-            },
-            'paths': {
-                'path_id': paths.path_id,
-                'manifest_sha256': paths.manifest_sha256,
-                'record_sha256': paths.record_sha256,
-            },
-            'proof': {
-                'proof_id': proof.proof_id,
-                'manifest_sha256': proof.manifest_sha256,
-                'record_sha256': proof.record_sha256,
-            },
+            'contracts': contract_reference,
+            'paths': path_reference,
+            'proof': proof_reference,
         },
         'summary': {
             'contract_count': len(contract_record.get('contracts', [])),
@@ -296,7 +271,44 @@ def _report_record(
     return report
 
 
-def _markdown(report: dict[str, object]) -> str:
+def _report_record(
+    *,
+    project_root: Path,
+    contracts: BoundaryContractBundle,
+    paths: SymbolicPathBundle,
+    proof: GenericProofBundle,
+) -> dict[str, object]:
+    """Build a filesystem report through the shared record seam."""
+    del project_root
+    return build_report_record(
+        contract_record=_read(
+            contracts.directory / 'boundary-contracts.json', '边界契约记录'
+        ),
+        path_record=_read(
+            paths.directory / 'symbolic-paths.json', '符号路径记录'
+        ),
+        proof_record=_read(
+            proof.directory / 'generic-proof.json', '通用证明记录'
+        ),
+        contract_reference={
+            'contract_id': contracts.contract_id,
+            'manifest_sha256': contracts.manifest_sha256,
+            'record_sha256': contracts.record_sha256,
+        },
+        path_reference={
+            'path_id': paths.path_id,
+            'manifest_sha256': paths.manifest_sha256,
+            'record_sha256': paths.record_sha256,
+        },
+        proof_reference={
+            'proof_id': proof.proof_id,
+            'manifest_sha256': proof.manifest_sha256,
+            'record_sha256': proof.record_sha256,
+        },
+    )
+
+
+def render_markdown(report: dict[str, object]) -> str:
     summary = report['summary']
     lines = [
         '# Generic Kernel Analysis Report',
@@ -348,6 +360,9 @@ def _markdown(report: dict[str, object]) -> str:
         lines.append('- None')
     lines.extend(['', 'The report is generated from hashed generic artifacts.'])
     return '\n'.join(lines) + '\n'
+
+
+_markdown = render_markdown
 
 
 def _load_report(
@@ -449,16 +464,10 @@ def prepare_generic_artifact_report(
         return _load_report(
             directory=directory, project_root=root, inputs=inputs
         )
-    temporary = Path(
-        tempfile.mkdtemp(prefix='.generic-report.', dir=root_directory)
-    )
-    try:
+    with stage_directory(directory, prefix='.generic-report.') as temporary:
         json_path = temporary / _JSON
         markdown_path = temporary / _MARKDOWN
-        json_path.write_text(
-            json.dumps(report, ensure_ascii=False, indent=2) + '\n',
-            encoding='utf-8',
-        )
+        write_json(json_path, report)
         markdown_path.write_text(markdown, encoding='utf-8')
         manifest = {
             'schema_version': REPORT_SCHEMA_VERSION,
@@ -478,13 +487,6 @@ def prepare_generic_artifact_report(
                 ],
             },
         }
-        (temporary / _MANIFEST).write_text(
-            json.dumps(manifest, ensure_ascii=False, indent=2) + '\n',
-            encoding='utf-8',
-        )
-        temporary.rename(directory)
-    except Exception:
-        shutil.rmtree(temporary, ignore_errors=True)
-        raise
+        write_json(temporary / _MANIFEST, manifest)
     bundle = _load_report(directory=directory, project_root=root, inputs=inputs)
     return GenericArtifactReportBundle(**{**bundle.__dict__, 'cached': False})

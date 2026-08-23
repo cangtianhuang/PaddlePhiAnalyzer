@@ -4,17 +4,13 @@ from __future__ import annotations
 
 import hashlib
 import json
-import tempfile
 from pathlib import Path
 from typing import Any
 
 from z3 import get_version_string
 
 from .. import __version__
-from ..analysis.boundary_contracts import (
-    BoundaryContractBundle,
-    _extract_contracts,
-)
+from ..analysis.boundary_contracts import extract_contracts
 from ..analysis.evidence_coverage import (
     classify_unknown_blockers,
     gap_ids_from_records,
@@ -22,8 +18,8 @@ from ..analysis.evidence_coverage import (
     provenance_reference,
     recovery_recommendations,
 )
-from ..analysis.proof_bundle import GenericProofBundle, _build_proof
-from ..analysis.symbolic_paths import SymbolicPathBundle, _build_paths
+from ..analysis.proof_bundle import build_proof_record
+from ..analysis.symbolic_paths import build_symbolic_path_records
 from ..frontend.ast_artifact import prepare_ast_artifact
 from ..frontend.clang_ast import AstUnit
 from ..frontend.file_inventory import (
@@ -35,9 +31,12 @@ from ..frontend.kernel_discovery import discover_kernels
 from ..frontend.profile import load_locked_header_profile
 from ..frontend.semantic_analysis import analyze_ast_unit
 from ..frontend.target import TargetDescriptor, descriptor_from_path
-from ..modeling.dependency_graph import _graph_payload
+from ..modeling.dependency_graph import build_dependency_graph_record
 from ..modeling.semantic_analysis import analyze_semantic_ast
-from ..reporting.generic_artifact_report import _markdown, _report_record
+from ..reporting.generic_artifact_report import (
+    build_report_record,
+    render_markdown,
+)
 from .artifacts import ArtifactIntegrityError
 from .capabilities import (
     CapabilityDescriptor,
@@ -801,35 +800,6 @@ def _dependency_graph(context: CapabilityContext) -> CapabilityResult:
     model_payloads = [_payload(context, item) for item in model_ids]
     selection_payloads = [_payload(context, item) for item in selection_ids]
     input_ids = (candidate_id, *model_ids, *selection_ids)
-    with tempfile.TemporaryDirectory(
-        prefix='.dependency-inputs.',
-        dir=context.project_root / '.workspace',
-    ) as temporary:
-        temporary_root = Path(temporary)
-
-        def materialize(index: int, value: dict[str, object]) -> Path:
-            path = temporary_root / f'{index}.json'
-            path.write_text(
-                json.dumps(value, ensure_ascii=False, sort_keys=True),
-                encoding='utf-8',
-            )
-            return path
-
-        candidate_path = materialize(0, candidate_payload)
-        model_paths = tuple(
-            materialize(index + 1, value)
-            for index, value in enumerate(model_payloads)
-        )
-        selection_paths = tuple(
-            materialize(index + 1 + len(model_payloads), value)
-            for index, value in enumerate(selection_payloads)
-        )
-        graph = _graph_payload(
-            root_path=candidate_path,
-            model_paths=model_paths,
-            selection_paths=selection_paths,
-            project_root=context.project_root,
-        )
     artifact_refs = {
         artifact_id: {
             'kind': 'artifact',
@@ -838,35 +808,16 @@ def _dependency_graph(context: CapabilityContext) -> CapabilityResult:
         }
         for artifact_id in input_ids
     }
-    graph['input_refs'] = list(artifact_refs.values())
-    model_path_to_artifact = {
-        path.resolve()
-        .relative_to(context.project_root.resolve())
-        .as_posix(): artifact_id
-        for path, artifact_id in zip(model_paths, model_ids, strict=True)
-    }
-    for node in graph.get('nodes', []):
-        if not isinstance(node, dict):
-            continue
-        model_refs = node.get('model_refs')
-        if not isinstance(model_refs, list):
-            continue
-        rewritten: list[dict[str, object]] = []
-        for model_ref in model_refs:
-            if not isinstance(model_ref, dict):
-                continue
-            artifact_id = model_path_to_artifact.get(str(model_ref.get('path')))
-            if artifact_id is None:
-                rewritten.append(model_ref)
-                continue
-            rewritten_ref = {
-                key: value
-                for key, value in model_ref.items()
-                if key not in {'path', 'sha256'}
-            }
-            rewritten_ref.update(artifact_refs[artifact_id])
-            rewritten.append(rewritten_ref)
-        node['model_refs'] = rewritten
+    graph = build_dependency_graph_record(
+        candidate_record=candidate_payload,
+        model_records=tuple(model_payloads),
+        selection_records=tuple(selection_payloads),
+        candidate_reference=artifact_refs[candidate_id],
+        model_references=tuple(artifact_refs[item] for item in model_ids),
+        selection_references=tuple(
+            artifact_refs[item] for item in selection_ids
+        ),
+    )
     ref = context.artifacts.put_json(
         'dependency-graph',
         'dependency-graph-manifest-v1',
@@ -918,7 +869,7 @@ def _boundary_contracts(context: CapabilityContext) -> CapabilityResult:
         raise CapabilityInputError(
             'semantic artifact must contain a kernel model or analysis format'
         )
-    contracts, graph_gaps = _extract_contracts(
+    contracts, graph_gaps = extract_contracts(
         semantic_payload, semantic_path=context.project_root
     )
     semantic_ref = context.artifacts.ref(semantic_id)
@@ -1003,10 +954,12 @@ def _symbolic_paths(context: CapabilityContext) -> CapabilityResult:
         raise CapabilityInputError(
             'boundary contracts artifact must contain gaps'
         )
-    paths, gaps, branch_count, explored_branch_count = _build_paths(
-        model=model,
-        contracts=contract_values,
-        upstream_gaps=upstream_gaps,
+    paths, gaps, branch_count, explored_branch_count = (
+        build_symbolic_path_records(
+            model=model,
+            contracts=contract_values,
+            upstream_gaps=upstream_gaps,
+        )
     )
     semantic_ref = context.artifacts.ref(semantic_id)
     contracts_ref = context.artifacts.ref(contract_id)
@@ -1115,67 +1068,22 @@ def _generic_proof(context: CapabilityContext) -> CapabilityResult:
         'artifact_id': semantic_id,
         'sha256': semantic_ref.content_sha256,
     }
-    with tempfile.TemporaryDirectory(
-        prefix='.proof-inputs.',
-        dir=context.project_root / '.workspace',
-    ) as temporary:
-        root = Path(temporary)
-        semantic_path = root / 'semantic.json'
-        contract_directory = root / 'contracts'
-        paths_directory = root / 'paths'
-        contract_bundle = BoundaryContractBundle(
-            contract_id=contract_id,
-            directory=contract_directory,
-            manifest=contract_directory / 'manifest.json',
-            manifest_sha256=contract_ref.content_sha256,
-            record_sha256=contract_ref.content_sha256,
-            contract_count=len(contract_payload['contracts']),
-            observed_count=sum(
-                isinstance(item, dict) and item.get('status') == 'observed'
-                for item in contract_payload['contracts']
-            ),
-            unknown_count=sum(
-                isinstance(item, dict) and item.get('status') == 'unknown'
-                for item in contract_payload['contracts']
-            ),
-            gap_count=len(contract_payload['gaps']),
-            readiness=str(contract_payload.get('readiness') or 'with_gaps'),
-        )
-        paths_bundle = SymbolicPathBundle(
-            path_id=paths_id,
-            directory=paths_directory,
-            manifest=paths_directory / 'manifest.json',
-            manifest_sha256=paths_ref.content_sha256,
-            record_sha256=paths_ref.content_sha256,
-            path_count=len(paths_payload['paths']),
-            branch_count=int(path_coverage.get('branch_count', 0)),
-            explored_branch_count=int(
-                path_coverage.get('explored_branch_count', 0)
-            ),
-            blocker_count=len(paths_payload['gaps']),
-            gap_count=len(paths_payload['gaps']),
-            readiness=str(paths_payload.get('readiness') or 'with_gaps'),
-        )
-        contract_bundle.directory.mkdir()
-        paths_bundle.directory.mkdir()
-        semantic_path.write_text(
-            json.dumps(semantic_payload, ensure_ascii=False, sort_keys=True),
-            encoding='utf-8',
-        )
-        (contract_bundle.directory / 'boundary-contracts.json').write_text(
-            json.dumps(contract_payload, ensure_ascii=False, sort_keys=True),
-            encoding='utf-8',
-        )
-        (paths_bundle.directory / 'symbolic-paths.json').write_text(
-            json.dumps(paths_payload, ensure_ascii=False, sort_keys=True),
-            encoding='utf-8',
-        )
-        proof = _build_proof(
-            semantic_path=semantic_path,
-            semantic_ref=semantic_ref_payload,
-            contracts=contract_bundle,
-            paths=paths_bundle,
-        )
+    proof = build_proof_record(
+        semantic=semantic_payload,
+        semantic_ref=semantic_ref_payload,
+        contract_record=contract_payload,
+        contract_reference={
+            'contract_id': contract_id,
+            'manifest_sha256': contract_ref.content_sha256,
+            'record_sha256': contract_ref.content_sha256,
+        },
+        path_record=paths_payload,
+        path_reference={
+            'path_id': paths_id,
+            'manifest_sha256': paths_ref.content_sha256,
+            'record_sha256': paths_ref.content_sha256,
+        },
+    )
     payload = {
         'schema_version': 1,
         'semantic': semantic_ref_payload,
@@ -1289,83 +1197,27 @@ def _generic_report(context: CapabilityContext) -> CapabilityResult:
         raise CapabilityInputError(
             'symbolic paths artifact must contain coverage metadata'
         )
-    with tempfile.TemporaryDirectory(
-        prefix='.report-inputs.',
-        dir=context.project_root / '.workspace',
-    ) as temporary:
-        root = Path(temporary)
-        contract_directory = root / 'contracts'
-        paths_directory = root / 'paths'
-        proof_directory = root / 'proof'
-        contract_bundle = BoundaryContractBundle(
-            contract_id=contract_id,
-            directory=contract_directory,
-            manifest=contract_directory / 'manifest.json',
-            manifest_sha256=contract_ref.content_sha256,
-            record_sha256=contract_ref.content_sha256,
-            contract_count=len(contract_payload['contracts']),
-            observed_count=sum(
-                isinstance(item, dict) and item.get('status') == 'observed'
-                for item in contract_payload['contracts']
-            ),
-            unknown_count=sum(
-                isinstance(item, dict) and item.get('status') == 'unknown'
-                for item in contract_payload['contracts']
-            ),
-            gap_count=len(contract_payload['gaps']),
-            readiness=str(contract_payload.get('readiness') or 'with_gaps'),
-        )
-        path_bundle = SymbolicPathBundle(
-            path_id=paths_id,
-            directory=paths_directory,
-            manifest=paths_directory / 'manifest.json',
-            manifest_sha256=paths_ref.content_sha256,
-            record_sha256=paths_ref.content_sha256,
-            path_count=len(paths_payload['paths']),
-            branch_count=int(path_coverage.get('branch_count', 0)),
-            explored_branch_count=int(
-                path_coverage.get('explored_branch_count', 0)
-            ),
-            blocker_count=len(paths_payload['gaps']),
-            gap_count=len(paths_payload['gaps']),
-            readiness=str(paths_payload.get('readiness') or 'with_gaps'),
-        )
-        proof_bundle = GenericProofBundle(
-            proof_id=proof_id,
-            directory=proof_directory,
-            manifest=proof_directory / 'manifest.json',
-            manifest_sha256=proof_ref.content_sha256,
-            record_sha256=proof_ref.content_sha256,
-            result=str(proof_payload.get('result') or 'unknown'),
-            eligible=bool(proof_payload.get('eligible', False)),
-            obligation_count=len(proof_payload['obligations']),
-            blocker_count=len(proof_payload['blockers']),
-        )
-        for directory in (
-            contract_bundle.directory,
-            path_bundle.directory,
-            proof_bundle.directory,
-        ):
-            directory.mkdir()
-        (contract_bundle.directory / 'boundary-contracts.json').write_text(
-            json.dumps(contract_payload, ensure_ascii=False, sort_keys=True),
-            encoding='utf-8',
-        )
-        (path_bundle.directory / 'symbolic-paths.json').write_text(
-            json.dumps(paths_payload, ensure_ascii=False, sort_keys=True),
-            encoding='utf-8',
-        )
-        (proof_bundle.directory / 'generic-proof.json').write_text(
-            json.dumps(proof_payload, ensure_ascii=False, sort_keys=True),
-            encoding='utf-8',
-        )
-        report = _report_record(
-            project_root=context.project_root,
-            contracts=contract_bundle,
-            paths=path_bundle,
-            proof=proof_bundle,
-        )
-        markdown = _markdown(report)
+    report = build_report_record(
+        contract_record=contract_payload,
+        path_record=paths_payload,
+        proof_record=proof_payload,
+        contract_reference={
+            'contract_id': contract_id,
+            'manifest_sha256': contract_ref.content_sha256,
+            'record_sha256': contract_ref.content_sha256,
+        },
+        path_reference={
+            'path_id': paths_id,
+            'manifest_sha256': paths_ref.content_sha256,
+            'record_sha256': paths_ref.content_sha256,
+        },
+        proof_reference={
+            'proof_id': proof_id,
+            'manifest_sha256': proof_ref.content_sha256,
+            'record_sha256': proof_ref.content_sha256,
+        },
+    )
+    markdown = render_markdown(report)
     payload = {
         'schema_version': 1,
         'format': 'generic-kernel-analysis-report-v1',

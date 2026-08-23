@@ -17,13 +17,19 @@
 from __future__ import annotations
 
 import hashlib
-import json
-import shutil
-import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from ..frontend.artifact_materialization import (
+    MaterializationError,
+    canonical_json,
+    project_path,
+    read_json_object,
+    sha256_file,
+    stage_directory,
+    write_json,
+)
 from .boundary_contracts import (
     BoundaryContractBundle,
     BoundaryContractError,
@@ -82,45 +88,29 @@ class GenericProofBundle:
 
 
 def _canonical(value: object) -> bytes:
-    return json.dumps(
-        value, ensure_ascii=False, separators=(',', ':'), sort_keys=True
-    ).encode('utf-8')
+    return canonical_json(value)
 
 
 def _sha256(path: Path) -> str:
     try:
-        return hashlib.sha256(path.read_bytes()).hexdigest()
-    except OSError as error:
+        return sha256_file(path)
+    except MaterializationError as error:
         raise GenericProofError(f'无法读取证明输入：{path}') from error
 
 
 def _read(path: Path, label: str) -> dict[str, Any]:
     try:
-        value: Any = json.loads(path.read_text(encoding='utf-8'))
-    except (
-        FileNotFoundError,
-        OSError,
-        UnicodeError,
-        json.JSONDecodeError,
-    ) as error:
+        value = read_json_object(path, label)
+    except MaterializationError as error:
         raise GenericProofError(f'无法读取{label}：{path}') from error
-    if not isinstance(value, dict):
-        raise GenericProofError(f'{label}根节点必须是对象')
     return value
 
 
 def _project_path(root: Path, value: object, label: str) -> Path:
-    if not isinstance(value, (str, Path)) or not value:
-        raise GenericProofError(f'{label}路径无效')
-    candidate = Path(value)
-    path = (
-        (root / candidate).resolve()
-        if not candidate.is_absolute()
-        else candidate.resolve()
-    )
-    if not path.is_relative_to(root.resolve()):
-        raise GenericProofError(f'{label}必须位于 project-root 内')
-    return path
+    try:
+        return project_path(root, value, label)
+    except MaterializationError as error:
+        raise GenericProofError(str(error)) from error
 
 
 def _obligation(
@@ -159,14 +149,15 @@ def _semantic_ref(root: Path, path: Path) -> dict[str, str]:
     }
 
 
-def _build_proof(
+def build_proof_record(
     *,
-    semantic_path: Path,
-    semantic_ref: dict[str, str],
-    contracts: BoundaryContractBundle,
-    paths: SymbolicPathBundle,
+    semantic: dict[str, object],
+    semantic_ref: dict[str, object],
+    contract_record: dict[str, object],
+    contract_reference: dict[str, object],
+    path_record: dict[str, object],
+    path_reference: dict[str, object],
 ) -> dict[str, object]:
-    semantic = _read(semantic_path, '语义 artifact')
     model = semantic.get('kernel_model')
     if not isinstance(model, dict):
         if (
@@ -176,10 +167,6 @@ def _build_proof(
             model = semantic
         else:
             model = None
-    contract_record = _read(
-        contracts.directory / 'boundary-contracts.json', '边界契约记录'
-    )
-    path_record = _read(paths.directory / 'symbolic-paths.json', '符号路径记录')
     semantic_gap_ids = gap_ids_from_records(semantic)
     contract_gap_ids = gap_ids_from_records(contract_record)
     path_gap_ids = gap_ids_from_records(path_record)
@@ -188,8 +175,8 @@ def _build_proof(
     blockers: list[dict[str, object]] = []
     evidence = [
         semantic_ref['sha256'],
-        contracts.contract_id,
-        paths.path_id,
+        contract_reference['contract_id'],
+        path_reference['path_id'],
     ]
 
     semantic_complete = (
@@ -236,7 +223,7 @@ def _build_proof(
             'boundary-contracts-observed',
             contracts_complete,
             '所有边界契约必须为 observed，且不能存在契约 gap。',
-            [contracts.contract_id],
+            [str(contract_reference['contract_id'])],
             gap_ids=contract_gap_ids,
         )
     )
@@ -283,7 +270,7 @@ def _build_proof(
             'symbolic-paths-covered',
             paths_complete,
             '所有有限路径必须覆盖且可满足；sat 仍不单独代表安全。',
-            [paths.path_id],
+            [str(path_reference['path_id'])],
             gap_ids=path_gap_ids,
         )
     )
@@ -315,16 +302,8 @@ def _build_proof(
         'recovery_recommendations': recovery_recommendations(blockers),
         'evidence': {
             'semantic': semantic_ref,
-            'contracts': {
-                'contract_id': contracts.contract_id,
-                'manifest_sha256': contracts.manifest_sha256,
-                'record_sha256': contracts.record_sha256,
-            },
-            'paths': {
-                'path_id': paths.path_id,
-                'manifest_sha256': paths.manifest_sha256,
-                'record_sha256': paths.record_sha256,
-            },
+            'contracts': contract_reference,
+            'paths': path_reference,
         },
         'reason': (
             '所有通用证明义务已满足。'
@@ -332,6 +311,36 @@ def _build_proof(
             else f'仍有 {len(blockers)} 个通用证明义务未满足。'
         ),
     }
+
+
+def _build_proof(
+    *,
+    semantic_path: Path,
+    semantic_ref: dict[str, str],
+    contracts: BoundaryContractBundle,
+    paths: SymbolicPathBundle,
+) -> dict[str, object]:
+    """Build a filesystem proof record through the shared record seam."""
+    return build_proof_record(
+        semantic=_read(semantic_path, '语义 artifact'),
+        semantic_ref=semantic_ref,
+        contract_record=_read(
+            contracts.directory / 'boundary-contracts.json', '边界契约记录'
+        ),
+        contract_reference={
+            'contract_id': contracts.contract_id,
+            'manifest_sha256': contracts.manifest_sha256,
+            'record_sha256': contracts.record_sha256,
+        },
+        path_record=_read(
+            paths.directory / 'symbolic-paths.json', '符号路径记录'
+        ),
+        path_reference={
+            'path_id': paths.path_id,
+            'manifest_sha256': paths.manifest_sha256,
+            'record_sha256': paths.record_sha256,
+        },
+    )
 
 
 def _load_bundle(
@@ -464,15 +473,9 @@ def prepare_generic_proof(
             contracts=contract_bundle,
             paths=path_bundle,
         )
-    temporary = Path(
-        tempfile.mkdtemp(prefix='.generic-proof.', dir=root_directory)
-    )
-    try:
+    with stage_directory(directory, prefix='.generic-proof.') as temporary:
         record_path = temporary / _RECORD
-        record_path.write_text(
-            json.dumps(record, ensure_ascii=False, indent=2) + '\n',
-            encoding='utf-8',
-        )
+        write_json(record_path, record)
         summary = {
             'path': _RECORD.as_posix(),
             'sha256': _sha256(record_path),
@@ -488,14 +491,7 @@ def prepare_generic_proof(
             'references': references,
             'record': summary,
         }
-        (temporary / _MANIFEST).write_text(
-            json.dumps(manifest, ensure_ascii=False, indent=2) + '\n',
-            encoding='utf-8',
-        )
-        temporary.rename(directory)
-    except Exception:
-        shutil.rmtree(temporary, ignore_errors=True)
-        raise
+        write_json(temporary / _MANIFEST, manifest)
     return _load_bundle(
         directory=directory,
         project_root=root,

@@ -24,8 +24,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import shutil
-import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -43,6 +41,15 @@ from z3 import (
     unsat,
 )
 
+from ..frontend.artifact_materialization import (
+    MaterializationError,
+    canonical_json,
+    project_path,
+    read_json_object,
+    sha256_file,
+    stage_directory,
+    write_json,
+)
 from ..modeling.integer_ranges import (
     domain_for_type,
     interval_fits,
@@ -97,9 +104,7 @@ class SymbolicPathBundle:
 
 
 def _canonical(value: object) -> bytes:
-    return json.dumps(
-        value, ensure_ascii=False, separators=(',', ':'), sort_keys=True
-    ).encode('utf-8')
+    return canonical_json(value)
 
 
 def _stable(prefix: str, value: object, length: int = 16) -> str:
@@ -108,38 +113,24 @@ def _stable(prefix: str, value: object, length: int = 16) -> str:
 
 def _sha256(path: Path) -> str:
     try:
-        return hashlib.sha256(path.read_bytes()).hexdigest()
-    except OSError as error:
+        return sha256_file(path)
+    except MaterializationError as error:
         raise SymbolicPathError(f'无法读取路径输入：{path}') from error
 
 
 def _read(path: Path, label: str) -> dict[str, Any]:
     try:
-        value: Any = json.loads(path.read_text(encoding='utf-8'))
-    except (
-        FileNotFoundError,
-        OSError,
-        UnicodeError,
-        json.JSONDecodeError,
-    ) as error:
+        value = read_json_object(path, label)
+    except MaterializationError as error:
         raise SymbolicPathError(f'无法读取{label}：{path}') from error
-    if not isinstance(value, dict):
-        raise SymbolicPathError(f'{label}根节点必须是对象')
     return value
 
 
 def _project_path(root: Path, value: object, label: str) -> Path:
-    if not isinstance(value, (str, Path)) or not value:
-        raise SymbolicPathError(f'{label}路径无效')
-    candidate = Path(value)
-    path = (
-        (root / candidate).resolve()
-        if not candidate.is_absolute()
-        else candidate.resolve()
-    )
-    if not path.is_relative_to(root.resolve()):
-        raise SymbolicPathError(f'{label}必须位于 project-root 内')
-    return path
+    try:
+        return project_path(root, value, label)
+    except MaterializationError as error:
+        raise SymbolicPathError(str(error)) from error
 
 
 def _location_key(location: object) -> tuple[str, int, int]:
@@ -465,7 +456,7 @@ def _operation_records(
     return operations, gaps
 
 
-def _build_paths(
+def build_symbolic_path_records(
     *,
     model: dict[str, Any],
     contracts: list[dict[str, Any]],
@@ -687,6 +678,9 @@ def _build_paths(
     )
 
 
+_build_paths = build_symbolic_path_records
+
+
 def _load_bundle(
     *, directory: Path, project_root: Path, contracts: BoundaryContractBundle
 ) -> SymbolicPathBundle:
@@ -857,15 +851,9 @@ def prepare_symbolic_paths(
         return _load_bundle(
             directory=directory, project_root=root, contracts=contract_bundle
         )
-    temporary = Path(
-        tempfile.mkdtemp(prefix='.symbolic-paths.', dir=root_directory)
-    )
-    try:
+    with stage_directory(directory, prefix='.symbolic-paths.') as temporary:
         record_path = temporary / _RECORD
-        record_path.write_text(
-            json.dumps(record, ensure_ascii=False, indent=2) + '\n',
-            encoding='utf-8',
-        )
+        write_json(record_path, record)
         summary = {
             'path': _RECORD.as_posix(),
             'sha256': _sha256(record_path),
@@ -885,14 +873,7 @@ def prepare_symbolic_paths(
             'contracts': contract_reference,
             'record': summary,
         }
-        (temporary / _MANIFEST).write_text(
-            json.dumps(manifest, ensure_ascii=False, indent=2) + '\n',
-            encoding='utf-8',
-        )
-        temporary.rename(directory)
-    except Exception:
-        shutil.rmtree(temporary, ignore_errors=True)
-        raise
+        write_json(temporary / _MANIFEST, manifest)
     return _load_bundle(
         directory=directory, project_root=root, contracts=contract_bundle
     )

@@ -17,12 +17,19 @@
 from __future__ import annotations
 
 import hashlib
-import json
-import shutil
-import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+from ..frontend.artifact_materialization import (
+    MaterializationError,
+    canonical_json,
+    project_path,
+    read_json_object,
+    sha256_file,
+    stage_directory,
+    write_json,
+)
 
 GRAPH_SCHEMA_VERSION = 1
 _GRAPH = Path('dependency-graph.json')
@@ -61,39 +68,29 @@ class DependencyGraphBundle:
 
 
 def _canonical(value: object) -> bytes:
-    return json.dumps(
-        value, ensure_ascii=False, separators=(',', ':'), sort_keys=True
-    ).encode('utf-8')
+    return canonical_json(value)
 
 
 def _sha256(path: Path) -> str:
     try:
-        return hashlib.sha256(path.read_bytes()).hexdigest()
-    except OSError as error:
+        return sha256_file(path)
+    except MaterializationError as error:
         raise DependencyGraphError(f'无法读取依赖图输入：{path}') from error
 
 
 def _read(path: Path, label: str) -> dict[str, Any]:
     try:
-        value: Any = json.loads(path.read_text(encoding='utf-8'))
-    except (
-        FileNotFoundError,
-        OSError,
-        UnicodeError,
-        json.JSONDecodeError,
-    ) as error:
+        value = read_json_object(path, label)
+    except MaterializationError as error:
         raise DependencyGraphError(f'无法读取{label}：{path}') from error
-    if not isinstance(value, dict):
-        raise DependencyGraphError(f'{label}根节点必须是对象')
     return value
 
 
 def _project_path(project_root: Path, path: Path, label: str) -> Path:
-    root = project_root.resolve()
-    resolved = (path if path.is_absolute() else root / path).resolve()
-    if not resolved.is_relative_to(root):
-        raise DependencyGraphError(f'{label}必须位于 project-root 内')
-    return resolved
+    try:
+        return project_path(project_root, path, label)
+    except MaterializationError as error:
+        raise DependencyGraphError(str(error)) from error
 
 
 def _ref(project_root: Path, path: Path, kind: str) -> dict[str, str]:
@@ -117,10 +114,18 @@ def _candidate_id(value: object, *, parent: str | None, function: str) -> str:
 def _selection_map(
     paths: tuple[Path, ...], *, project_root: Path
 ) -> tuple[dict[str, str], list[dict[str, object]]]:
+    records = tuple(_read(path, '依赖选择记录') for path in paths)
+    references = tuple(_ref(project_root, path, '选择记录') for path in paths)
+    return _selection_map_from_records(records, references)
+
+
+def _selection_map_from_records(
+    records: tuple[dict[str, object], ...],
+    references: tuple[dict[str, object], ...],
+) -> tuple[dict[str, str], list[dict[str, object]]]:
     decisions: dict[str, str] = {}
     refs: list[dict[str, object]] = []
-    for path in paths:
-        payload = _read(path, '依赖选择记录')
+    for payload, reference in zip(records, references, strict=True):
         values = payload.get('decisions')
         if not isinstance(values, list):
             raise DependencyGraphError('选择记录缺少 decisions 数组')
@@ -138,25 +143,31 @@ def _selection_map(
             if candidate in decisions and decisions[candidate] != decision:
                 raise DependencyGraphError(f'候选存在冲突选择：{candidate}')
             decisions[candidate] = decision
-        refs.append(
-            {'kind': 'selection', **_ref(project_root, path, '选择记录')}
-        )
+        refs.append({'kind': 'selection', **reference})
     return decisions, refs
 
 
-def _graph_payload(
+def build_dependency_graph_record(
     *,
-    root_path: Path,
-    model_paths: tuple[Path, ...],
-    selection_paths: tuple[Path, ...],
-    project_root: Path,
+    candidate_record: dict[str, object],
+    model_records: tuple[dict[str, object], ...] = (),
+    selection_records: tuple[dict[str, object], ...] = (),
+    candidate_reference: dict[str, object] | None = None,
+    model_references: tuple[dict[str, object], ...] = (),
+    selection_references: tuple[dict[str, object], ...] = (),
 ) -> dict[str, object]:
-    root = _read(root_path, '依赖候选记录')
+    if len(model_records) != len(model_references):
+        raise DependencyGraphError('函数模型记录和引用数量不一致')
+    if len(selection_records) != len(selection_references):
+        raise DependencyGraphError('选择记录和引用数量不一致')
+    if candidate_reference is None:
+        raise DependencyGraphError('候选记录缺少输入引用')
+    root = candidate_record
     candidates = root.get('candidates')
     if not isinstance(candidates, list):
         raise DependencyGraphError('依赖候选记录缺少 candidates 数组')
-    decisions, selection_refs = _selection_map(
-        selection_paths, project_root=project_root
+    decisions, selection_refs = _selection_map_from_records(
+        selection_records, selection_references
     )
     nodes: dict[str, dict[str, object]] = {}
     edges: dict[tuple[str, str, str], dict[str, object]] = {}
@@ -231,8 +242,7 @@ def _graph_payload(
             )
 
     model_refs: list[dict[str, object]] = []
-    for path in model_paths:
-        record = _read(path, '函数模型记录')
+    for record, reference in zip(model_records, model_references, strict=True):
         candidate = record.get('candidate')
         if not isinstance(candidate, dict):
             raise DependencyGraphError('函数模型记录缺少 candidate')
@@ -248,7 +258,7 @@ def _graph_payload(
         resolution = record.get('resolution')
         if resolution not in {'modeled', 'modeled_with_gaps', 'gap_recorded'}:
             raise DependencyGraphError('函数模型 resolution 无效')
-        ref = _ref(project_root, path, '函数模型')
+        ref = dict(reference)
         ref.update({'candidate_id': candidate_id, 'resolution': resolution})
         model_refs.append(ref)
         model_decision = decisions.get(candidate_id)
@@ -379,10 +389,14 @@ def _graph_payload(
         visit(node)
     input_refs = [
         {
-            'kind': 'candidate-record',
-            **_ref(project_root, root_path, '候选记录'),
+            **(
+                {'kind': 'candidate-record'}
+                if 'kind' not in candidate_reference
+                else {}
+            ),
+            **candidate_reference,
         },
-        *sorted(model_refs, key=lambda item: str(item['path'])),
+        *model_refs,
         *selection_refs,
     ]
     return {
@@ -393,6 +407,37 @@ def _graph_payload(
         'gaps': [gaps[key] for key in sorted(gaps)],
         'readiness': 'with_gaps' if gaps else 'complete',
     }
+
+
+def _graph_payload(
+    *,
+    root_path: Path,
+    model_paths: tuple[Path, ...],
+    selection_paths: tuple[Path, ...],
+    project_root: Path,
+) -> dict[str, object]:
+    model_pairs = sorted(
+        zip(
+            model_paths,
+            (_read(path, '函数模型记录') for path in model_paths),
+            strict=True,
+        ),
+        key=lambda item: item[0].as_posix(),
+    )
+    return build_dependency_graph_record(
+        candidate_record=_read(root_path, '依赖候选记录'),
+        model_records=tuple(record for _, record in model_pairs),
+        selection_records=tuple(
+            _read(path, '依赖选择记录') for path in selection_paths
+        ),
+        candidate_reference=_ref(project_root, root_path, '候选记录'),
+        model_references=tuple(
+            _ref(project_root, path, '函数模型') for path, _ in model_pairs
+        ),
+        selection_references=tuple(
+            _ref(project_root, path, '选择记录') for path in selection_paths
+        ),
+    )
 
 
 def _bundle_from_directory(
@@ -514,16 +559,9 @@ def prepare_dependency_graph(
         if bundle.graph_id != graph_id:
             raise DependencyGraphError('已有依赖图身份不一致')
         return bundle
-    temporary = Path(
-        tempfile.mkdtemp(prefix='.dependency-graph.', dir=graph_root)
-    )
-    try:
+    with stage_directory(directory, prefix='.dependency-graph.') as temporary:
         graph_path = temporary / _GRAPH
-        _write = graph_path.write_text
-        _write(
-            json.dumps(payload, ensure_ascii=False, indent=2) + '\n',
-            encoding='utf-8',
-        )
+        write_json(graph_path, payload)
         manifest = {
             'schema_version': GRAPH_SCHEMA_VERSION,
             'graph_id': graph_id,
@@ -536,12 +574,5 @@ def prepare_dependency_graph(
                 'readiness': payload['readiness'],
             },
         }
-        (temporary / _MANIFEST).write_text(
-            json.dumps(manifest, ensure_ascii=False, indent=2) + '\n',
-            encoding='utf-8',
-        )
-        temporary.rename(directory)
-    except Exception:
-        shutil.rmtree(temporary, ignore_errors=True)
-        raise
+        write_json(temporary / _MANIFEST, manifest)
     return _bundle_from_directory(directory=directory, project_root=root)

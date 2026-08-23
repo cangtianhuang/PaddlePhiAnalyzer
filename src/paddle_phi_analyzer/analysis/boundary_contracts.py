@@ -17,13 +17,19 @@
 from __future__ import annotations
 
 import hashlib
-import json
-import shutil
-import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from ..frontend.artifact_materialization import (
+    MaterializationError,
+    canonical_json,
+    project_path,
+    read_json_object,
+    sha256_file,
+    stage_directory,
+    write_json,
+)
 from ..modeling.integer_ranges import domain_for_type, interval_fits
 
 CONTRACT_SCHEMA_VERSION = 1
@@ -64,42 +70,29 @@ class BoundaryContractBundle:
 
 
 def _canonical(value: object) -> bytes:
-    return json.dumps(
-        value, ensure_ascii=False, separators=(',', ':'), sort_keys=True
-    ).encode('utf-8')
+    return canonical_json(value)
 
 
 def _sha256(path: Path) -> str:
     try:
-        return hashlib.sha256(path.read_bytes()).hexdigest()
-    except OSError as error:
+        return sha256_file(path)
+    except MaterializationError as error:
         raise BoundaryContractError(f'无法读取语义 artifact：{path}') from error
 
 
 def _read(path: Path, label: str) -> dict[str, Any]:
     try:
-        value: Any = json.loads(path.read_text(encoding='utf-8'))
-    except (
-        FileNotFoundError,
-        OSError,
-        UnicodeError,
-        json.JSONDecodeError,
-    ) as error:
+        value = read_json_object(path, label)
+    except MaterializationError as error:
         raise BoundaryContractError(f'无法读取{label}：{path}') from error
-    if not isinstance(value, dict):
-        raise BoundaryContractError(f'{label}根节点必须是对象')
     return value
 
 
 def _path(root: Path, value: str, label: str) -> Path:
-    path = (
-        (root / value).resolve()
-        if not Path(value).is_absolute()
-        else Path(value).resolve()
-    )
-    if not path.is_relative_to(root.resolve()):
-        raise BoundaryContractError(f'{label}必须位于 project-root 内')
-    return path
+    try:
+        return project_path(root, value, label)
+    except MaterializationError as error:
+        raise BoundaryContractError(str(error)) from error
 
 
 def _stable(prefix: str, value: object) -> str:
@@ -264,7 +257,7 @@ def _cast_status(cast: dict[str, object]) -> str:
     return 'unknown'
 
 
-def _extract_contracts(
+def extract_contracts(
     semantic: dict[str, Any], *, semantic_path: Path
 ) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
     model = semantic.get('kernel_model')
@@ -975,6 +968,9 @@ def _extract_contracts(
     return contracts, gaps
 
 
+_extract_contracts = extract_contracts
+
+
 def _load_bundle(
     *, directory: Path, project_root: Path
 ) -> BoundaryContractBundle:
@@ -1081,10 +1077,7 @@ def prepare_boundary_contracts(
     directory = root_directory / contract_id
     if directory.exists():
         return _load_bundle(directory=directory, project_root=root)
-    temporary = Path(
-        tempfile.mkdtemp(prefix='.boundary-contracts.', dir=root_directory)
-    )
-    try:
+    with stage_directory(directory, prefix='.boundary-contracts.') as temporary:
         record = {
             'schema_version': CONTRACT_SCHEMA_VERSION,
             'semantic': semantic_ref,
@@ -1093,10 +1086,7 @@ def prepare_boundary_contracts(
             'readiness': readiness,
         }
         record_path = temporary / _RECORD
-        record_path.write_text(
-            json.dumps(record, ensure_ascii=False, indent=2) + '\n',
-            encoding='utf-8',
-        )
+        write_json(record_path, record)
         manifest = {
             'schema_version': CONTRACT_SCHEMA_VERSION,
             'contract_id': contract_id,
@@ -1115,12 +1105,5 @@ def prepare_boundary_contracts(
                 'readiness': readiness,
             },
         }
-        (temporary / _MANIFEST).write_text(
-            json.dumps(manifest, ensure_ascii=False, indent=2) + '\n',
-            encoding='utf-8',
-        )
-        temporary.rename(directory)
-    except Exception:
-        shutil.rmtree(temporary, ignore_errors=True)
-        raise
+        write_json(temporary / _MANIFEST, manifest)
     return _load_bundle(directory=directory, project_root=root)
