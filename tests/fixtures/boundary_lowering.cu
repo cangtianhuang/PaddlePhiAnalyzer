@@ -64,4 +64,8 @@ void BoundaryKernel(const TensorMeta& input) {
     int local = 2;
     local;
   });
+
+  for (int index = 0; index < 4; ++index) {
+    enabled = index < 2;
+  }
 }

@@ -501,6 +501,10 @@ def _build_paths(
             'location': condition.get('location'),
             'branches': ['true', 'false'],
         }
+        if isinstance(kind, str) and kind in {'for', 'while', 'do', 'range'}:
+            loop_summary_id = condition.get('loop_summary_id')
+            if isinstance(loop_summary_id, str):
+                decision['loop_summary_id'] = loop_summary_id
         decisions.append(decision)
         if expression in {'None', '', 'null'} or not _has_location(condition):
             gap = {
@@ -523,17 +527,52 @@ def _build_paths(
                 'condition_id': condition_id,
             }
             gaps.append({'gap_id': _stable('gap-', gap), **gap})
-    unresolved_loop = any(
-        condition.get('kind') in {'for', 'while', 'do', 'range'}
-        and _constant_bool(condition.get('expression')) is not False
-        for condition in conditions
+    observations = model.get('observations')
+    loop_summaries = (
+        observations.get('loop_summaries')
+        if isinstance(observations, dict)
+        else None
     )
-    if unresolved_loop:
-        gap = {
-            'code': 'loop-bound-unproven',
-            'message': '循环存在，但有限迭代上界和摘要尚未证明。',
+    loop_by_id = (
+        {
+            str(item.get('loop_id')): item
+            for item in loop_summaries
+            if isinstance(item, dict) and isinstance(item.get('loop_id'), str)
         }
-        gaps.append({'gap_id': _stable('gap-', gap), **gap})
+        if isinstance(loop_summaries, list)
+        else {}
+    )
+    for condition in conditions:
+        if condition.get('kind') not in {'for', 'while', 'do', 'range'}:
+            continue
+        loop_summary_id = condition.get('loop_summary_id')
+        summary = (
+            loop_by_id.get(loop_summary_id)
+            if isinstance(loop_summary_id, str)
+            else None
+        )
+        bound = summary.get('iteration_bound') if summary else None
+        if not isinstance(bound, dict) or bound.get('status') != 'observed':
+            gap = {
+                'code': 'loop-bound-unproven',
+                'message': '循环存在，但有限迭代上界和摘要尚未证明。',
+                'loop_id': loop_summary_id,
+            }
+            gaps.append({'gap_id': _stable('gap-', gap), **gap})
+        invariants = summary.get('invariants') if summary else None
+        if not isinstance(invariants, list):
+            invariants = [None]
+        for invariant in invariants:
+            if (
+                not isinstance(invariant, dict)
+                or invariant.get('status') != 'observed'
+            ):
+                gap = {
+                    'code': 'loop-invariant-unproven',
+                    'message': '循环归纳不变量尚未证明。',
+                    'loop_id': loop_summary_id,
+                }
+                gaps.append({'gap_id': _stable('gap-', gap), **gap})
 
     # Keep the path set finite and deterministic.  Large branch products are
     # represented by an explicit coverage blocker instead of being truncated

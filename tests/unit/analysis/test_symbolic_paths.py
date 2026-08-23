@@ -200,3 +200,58 @@ def test_symbolic_paths_block_unproven_integer_casts(tmp_path):
     record = json.loads((bundle.directory / 'symbolic-paths.json').read_text())
 
     assert any(gap['code'] == 'integer-cast-unproven' for gap in record['gaps'])
+
+
+def test_symbolic_paths_accept_proved_finite_loop_summary(tmp_path):
+    conditions = [
+        {
+            'condition_id': 'condition-loop',
+            'kind': 'for',
+            'loop_summary_id': 'loop-1',
+            'expression': {
+                'kind': 'binary',
+                'operator': '<',
+                'left': {'kind': 'variable', 'name': 'index', 'type': 'int32'},
+                'right': {'kind': 'integer', 'value': 4, 'type': 'int32'},
+            },
+            'location': {'path': 'kernel.cc', 'line': 9, 'column': 3},
+        }
+    ]
+    semantic_value = _semantic(conditions=conditions)
+    semantic_value['kernel_model']['observations']['loop_summaries'] = [
+        {
+            'loop_id': 'loop-1',
+            'location': {'path': 'kernel.cc', 'line': 9, 'column': 3},
+            'iteration_bound': {
+                'status': 'observed',
+                'minimum': 0,
+                'maximum': 4,
+                'reason': None,
+            },
+            'invariants': [
+                {
+                    'kind': 'induction-progress',
+                    'status': 'observed',
+                    'variable': 'index',
+                    'step': 1,
+                }
+            ],
+        }
+    ]
+    semantic = tmp_path / 'semantic.json'
+    semantic.write_text(json.dumps(semantic_value), encoding='utf-8')
+    contracts = prepare_boundary_contracts(
+        project_root=tmp_path, semantic=semantic
+    )
+
+    bundle = prepare_symbolic_paths(
+        project_root=tmp_path,
+        semantic=semantic,
+        contracts=contracts.directory,
+    )
+    record = json.loads((bundle.directory / 'symbolic-paths.json').read_text())
+
+    assert not any(
+        gap['code'] in {'loop-bound-unproven', 'loop-invariant-unproven'}
+        for gap in record['gaps']
+    )

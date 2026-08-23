@@ -199,6 +199,8 @@ class Loop:
     condition: IRExpression | Opaque | None
     body: tuple[IRStatement, ...]
     meta: NodeMeta
+    initialization: tuple[IRStatement, ...] = ()
+    updates: tuple[IRExpression | Opaque, ...] = ()
 
 
 @dataclass(frozen=True)

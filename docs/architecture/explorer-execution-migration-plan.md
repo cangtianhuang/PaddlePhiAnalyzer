@@ -333,6 +333,15 @@ status. Signedness changes, narrowing conversions, division by a range containin
 intervals outside the target domain stay unknown. Boundary contracts turn those records into
 blocking gaps and symbolic paths preserve the same blockers; no fixed capability order is added.
 
+- Slice 7.4 commit: `refactor: preserve loop bounds and invariants conservatively`.
+
+Slice 7.4 preserves `for` initialization/update clauses in the IR and adds the deep
+`modeling.loop_summaries` seam. Canonical constant induction loops can expose a finite
+iteration bound and progress invariant only when the induction variable, direction, step,
+machine domain, and terminal value are all proven. Dynamic bounds, missing updates, direction
+mismatches, and terminal overflow remain `unknown`; boundary contracts and symbolic paths carry
+those loop-bound and loop-invariant gaps without imposing a capability order.
+
 ## 11. Global Acceptance Gates
 
 Every implementation phase must run:

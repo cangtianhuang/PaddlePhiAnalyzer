@@ -643,16 +643,34 @@ class _Lowerer:
             self.mark(node)
             body_node = node.children[-1]
             prefix = node.children[:-1]
-            for child in prefix:
+            condition_index = next(
+                (
+                    index
+                    for index, child in enumerate(prefix)
+                    if child.type_name == 'bool'
+                ),
+                None,
+            )
+            initialization = []
+            updates = []
+            for index, child in enumerate(prefix):
                 if child.kind == 'Unknown':
                     self.mark(child)
                     continue
-                if child.kind in {'DeclStmt', 'VarDecl'}:
-                    self.statements(child)
+                if condition_index is not None and index == condition_index:
+                    continue
+                if condition_index is None or index < condition_index:
+                    if child.kind in {'DeclStmt', 'VarDecl'}:
+                        initialization.extend(self.statements(child))
+                    else:
+                        expression = self.expression(child)
+                        initialization.append(
+                            ExpressionStatement(expression, self.meta(child))
+                        )
                 else:
-                    self.expression(child)
-            condition_node = next(
-                (child for child in prefix if child.type_name == 'bool'), None
+                    updates.append(self.expression(child))
+            condition_node = (
+                prefix[condition_index] if condition_index is not None else None
             )
             condition = (
                 self.expression(condition_node)
@@ -665,6 +683,8 @@ class _Lowerer:
                     condition,
                     self.statements(body_node),
                     self.meta(node),
+                    tuple(initialization),
+                    tuple(updates),
                 ),
             )
         if (

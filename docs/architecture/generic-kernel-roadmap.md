@@ -21,7 +21,8 @@
    `analysis.acceptance` 已接入 BUG/CLEAN_REJECT/SUPPORTED_STATIC/UNKNOWN gate；注册宏的
    未展开 backend/dtype 集合会以 kernel-discovery gap 保留；重载/模板绑定已保留未决注册
    宏，跨函数参数与返回值现在显式保存契约和 unknown gap；整数域、区间运算和溢出证据
-   已统一保守建模；继续补全循环和内存范围；未知事实一律保留为 gap。
+   已统一保守建模；循环初始化、步长、有限上界和归纳不变量已统一保守建模；继续补全
+   内存范围；未知事实一律保留为 gap。
 5. **Path and proof**：扩展整数范围、溢出、循环摘要、内存和 launch 契约，建立 objective
    acceptance gate。
 6. **Explorer evaluation**：已测试动态顺序、图分支、替代工具、recoverable 重试路径、

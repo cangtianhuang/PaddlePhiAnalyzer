@@ -35,6 +35,7 @@ from paddle_phi_analyzer.modeling.ir import (
     TensorQuery,
     TensorQueryKind,
     TensorType,
+    Unary,
     Variable,
 )
 from paddle_phi_analyzer.modeling.lowering import lower_function
@@ -189,6 +190,20 @@ def test_lowering_preserves_loop_and_accounts_for_its_body(tmp_path):
     )
     assert result.ast_kind_counts['WhileStmt'] == 1
     assert 'CUDAKernelCallExpr' in result.lowered_ast_kinds
+
+
+def test_lowering_preserves_for_initialization_and_updates(tmp_path):
+    result = lower_fixture(tmp_path)
+
+    loop = result.function.body[7]
+    assert isinstance(loop, Loop)
+    assert loop.kind == 'for'
+    assert len(loop.initialization) == 1
+    assert isinstance(loop.initialization[0], Assign)
+    assert loop.initialization[0].target.name == 'index'
+    assert len(loop.updates) == 1
+    assert isinstance(loop.updates[0], Unary)
+    assert loop.updates[0].operator == '++'
 
 
 def test_lowering_accepts_boolean_ast_values(tmp_path):

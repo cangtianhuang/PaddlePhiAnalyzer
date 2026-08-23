@@ -427,6 +427,98 @@ def _extract_contracts(
                             '整数运算的类型域或范围尚未证明。',
                             operation,
                         )
+        loop_summaries = observations.get('loop_summaries')
+        has_loops = any(
+            isinstance(condition, dict)
+            and condition.get('kind') in {'for', 'while', 'do', 'range'}
+            for condition in model.get('conditions', [])
+        )
+        if loop_summaries is None:
+            if has_loops:
+                add_gap(
+                    'loop-summaries-missing',
+                    '语义模型包含循环但缺少 loop_summaries。',
+                )
+        elif not isinstance(loop_summaries, list):
+            add_gap(
+                'loop-summaries-invalid',
+                '循环摘要观察资料不是数组。',
+                loop_summaries,
+            )
+        else:
+            for loop in loop_summaries:
+                if not isinstance(loop, dict):
+                    add_gap('loop-summary-invalid', '循环摘要条目无效。', loop)
+                    continue
+                loop_id = str(loop.get('loop_id') or 'loop-summary')
+                bound = loop.get('iteration_bound')
+                bound_status = (
+                    'observed'
+                    if isinstance(bound, dict)
+                    and bound.get('status') == 'observed'
+                    else 'unknown'
+                )
+                contracts.append(
+                    _contract(
+                        kind='loop-bound',
+                        subject=loop_id,
+                        status=bound_status,
+                        observation=loop,
+                        location=loop.get('location'),
+                        reason=(
+                            None
+                            if bound_status == 'observed'
+                            else '循环有限迭代上界尚未证明。'
+                        ),
+                    )
+                )
+                if bound_status == 'unknown':
+                    add_gap(
+                        'loop-bound-unknown',
+                        '循环有限迭代上界尚未证明。',
+                        loop,
+                    )
+                invariants = loop.get('invariants')
+                if not isinstance(invariants, list):
+                    add_gap(
+                        'loop-invariants-missing',
+                        '循环摘要缺少 invariants 数组。',
+                        loop,
+                    )
+                    continue
+                for invariant in invariants:
+                    if not isinstance(invariant, dict):
+                        add_gap(
+                            'loop-invariant-invalid',
+                            '循环不变量条目无效。',
+                            invariant,
+                        )
+                        continue
+                    invariant_status = (
+                        'observed'
+                        if invariant.get('status') == 'observed'
+                        else 'unknown'
+                    )
+                    contracts.append(
+                        _contract(
+                            kind='loop-invariant',
+                            subject=f'{loop_id}:{invariant.get("kind", "unknown")}',
+                            status=invariant_status,
+                            observation=invariant,
+                            location=loop.get('location'),
+                            reason=(
+                                None
+                                if invariant_status == 'observed'
+                                else '循环归纳不变量尚未证明。'
+                            ),
+                        )
+                    )
+                    if invariant_status == 'unknown':
+                        add_gap(
+                            'loop-invariant-unknown',
+                            '循环归纳不变量尚未证明。',
+                            invariant,
+                        )
 
     for field, kind, reason in (
         ('dependencies', 'call', '调用目标或参数契约未完全绑定。'),

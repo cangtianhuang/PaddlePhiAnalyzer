@@ -41,6 +41,9 @@
         "memory_operation_count",
         "launch_count",
         "integer_operation_count",
+        "loop_count",
+        "loop_bound_count",
+        "loop_invariant_count",
         "unresolved_dependency_count",
         "function_candidate_count"
       ],
@@ -50,6 +53,9 @@
         "memory_operation_count": {"type": "integer", "minimum": 0},
         "launch_count": {"type": "integer", "minimum": 0},
         "integer_operation_count": {"type": "integer", "minimum": 0},
+        "loop_count": {"type": "integer", "minimum": 0},
+        "loop_bound_count": {"type": "integer", "minimum": 0},
+        "loop_invariant_count": {"type": "integer", "minimum": 0},
         "unresolved_dependency_count": {"type": "integer", "minimum": 0},
         "function_candidate_count": {"type": "integer", "minimum": 0}
       },

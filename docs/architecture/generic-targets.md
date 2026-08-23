@@ -165,6 +165,13 @@ Explorer session 使用 `analysis.symbolic-paths` capability，并显式绑定�
 包含零会作为 `integer-range` unknown contract 和 blocking gap 进入后续路径与 proof；不能
 用更宽的目标位数替代实际范围证明。
 
+当语义模型包含循环时，还会记录 `observations.loop_summaries`。每个摘要保留循环条件、`for`
+初始化与更新、归纳变量、执行形态、有限迭代上界和 progress invariant。只有常量初值、常量
+步长、方向一致且终止前后的机器整数范围可证明时，`iteration_bound`/`invariants` 才是
+`observed`；动态上界、缺失控制项或溢出风险会生成 `loop-bound`/`loop-invariant` unknown
+contract 和 blocking gap。symbolic paths 不展开不可控的迭代组合，只保留这些缺口和有限分支
+覆盖证据，Explorer 可根据缺口动态补充范围或切换证据能力。
+
 输出的 `symbolic-paths` artifact 把 semantic、contracts、solver 配置、coverage 和 gap 纳入
 同一内容身份；任一上游 artifact 变化都会产生不同 lineage，而不会复用旧目录 bundle。
 

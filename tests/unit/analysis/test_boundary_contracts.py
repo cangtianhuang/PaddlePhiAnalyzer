@@ -168,3 +168,56 @@ def test_integral_cast_requires_signedness_compatibility():
         )
         == 'unknown'
     )
+
+
+def test_boundary_contracts_preserve_loop_bound_and_invariant_gaps(tmp_path):
+    semantic_value = _semantic()
+    semantic_value['kernel_model']['conditions'] = [
+        {
+            'condition_id': 'condition-loop',
+            'kind': 'while',
+            'expression': None,
+            'location': {'path': 'kernel.cu', 'line': 4, 'column': 1},
+        }
+    ]
+    semantic_value['kernel_model']['observations']['loop_summaries'] = [
+        {
+            'loop_id': 'loop-1',
+            'location': {'path': 'kernel.cu', 'line': 4, 'column': 1},
+            'iteration_bound': {
+                'status': 'unknown',
+                'minimum': 0,
+                'maximum': None,
+                'reason': 'dynamic bound',
+            },
+            'invariants': [
+                {
+                    'kind': 'induction-progress',
+                    'status': 'unknown',
+                    'reason': 'missing update',
+                }
+            ],
+        }
+    ]
+    semantic = tmp_path / 'semantic.json'
+    semantic.write_text(json.dumps(semantic_value), encoding='utf-8')
+
+    bundle = prepare_boundary_contracts(
+        project_root=tmp_path, semantic=semantic
+    )
+    record = json.loads(
+        (bundle.directory / 'boundary-contracts.json').read_text()
+    )
+
+    assert any(
+        item['kind'] == 'loop-bound' and item['status'] == 'unknown'
+        for item in record['contracts']
+    )
+    assert any(
+        item['kind'] == 'loop-invariant' and item['status'] == 'unknown'
+        for item in record['contracts']
+    )
+    assert any(item['code'] == 'loop-bound-unknown' for item in record['gaps'])
+    assert any(
+        item['code'] == 'loop-invariant-unknown' for item in record['gaps']
+    )

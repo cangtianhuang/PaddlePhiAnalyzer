@@ -70,6 +70,12 @@ backend/dtype 配置或切换其他证据能力；不能把缺失 variant 当成
 会把它保留为 `integer-range` unknown contract 和 blocking gap。Explorer 应补充输入范围或
 转换证据后再选择后续能力，不能仅凭目标位宽将它提升为 observed。
 
+当 semantic model 的 `observations.loop_summaries` 出现时，检查每项的初始化、更新、归纳变量、
+`iteration_bound` 和 `invariants`。只有常量步长、比较方向、终止值和机器整数域全部有证据时，
+才能接受 `observed`；动态上界、缺失更新或终止溢出必须保留为 `loop-bound`/`loop-invariant`
+unknown contract。symbolic paths 不会静默展开无限迭代，Explorer 应依据 gap 补充控制流/范围
+证据或选择其他 capability。
+
 `analysis.symbolic-paths` 绑定 `semantic-model` 和 `boundary-contracts` artifact，枚举有限
 分支并记录 Z3 `sat`/`unsat`/`unknown`。`sat` 只代表路径约束可满足，`safety` 仍是
 `unknown`；路径预算、表达式翻译、循环上界或契约缺口会继续传播。

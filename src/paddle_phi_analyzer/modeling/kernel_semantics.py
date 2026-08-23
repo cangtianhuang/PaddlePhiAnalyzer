@@ -48,6 +48,7 @@ from .ir import (
     Variable,
     VoidType,
 )
+from .loop_summaries import summarize_loop
 from .lowering import LoweringResult
 
 KERNEL_SEMANTIC_SCHEMA_VERSION = 1
@@ -403,8 +404,11 @@ def _walk_expressions(value: object) -> tuple[object, ...]:
     elif isinstance(value, If):
         found.append(value.condition)
     elif isinstance(value, Loop):
+        for statement in value.initialization:
+            found.extend(_walk_expressions(statement))
         if value.condition is not None:
             found.append(value.condition)
+        found.extend(value.updates)
     elif isinstance(value, Launch):
         found.extend(value.grid)
         found.extend(value.block)
@@ -425,6 +429,8 @@ def _walk_ir(value: object) -> tuple[object, ...]:
             for statement in (*value.then_body, *value.else_body):
                 values.extend(_walk_ir(statement))
         elif isinstance(value, Loop):
+            for statement in value.initialization:
+                values.extend(_walk_ir(statement))
             for statement in value.body:
                 values.extend(_walk_ir(statement))
     return tuple(values)
@@ -639,6 +645,30 @@ def build_kernel_semantic_model(
             continue
         seen_integer_operations.add(operation_id)
         integer_operations.append(operation)
+    loop_summaries: list[dict[str, object]] = []
+    loop_records_by_object: dict[int, dict[str, object]] = {}
+    for loop_index, statement in enumerate(
+        item for item in statements if isinstance(item, Loop)
+    ):
+        location = _location(statement.meta, project_root=root)
+        summary = summarize_loop(
+            statement,
+            expression_summary=lambda expression: _expr_summary(
+                expression, project_root=root
+            ),
+            location=location,
+        )
+        loop_id = _stable_id(
+            'loop-',
+            {
+                'index': loop_index,
+                'kind': statement.kind,
+                'location': location,
+            },
+        )
+        summary['loop_id'] = loop_id
+        loop_summaries.append(summary)
+        loop_records_by_object[id(statement)] = summary
     dependencies_by_target: dict[str, dict[str, object]] = {}
     for call in calls:
         target = str(call['target'])
@@ -732,19 +762,21 @@ def build_kernel_semantic_model(
                 }
             )
         elif isinstance(statement, Loop):
+            loop_summary = loop_records_by_object.get(id(statement))
             condition_count += 1
-            conditions.append(
-                {
-                    'condition_id': f'condition-{condition_count:04d}',
-                    'kind': statement.kind,
-                    'expression': (
-                        _expr_summary(statement.condition, project_root=root)
-                        if statement.condition is not None
-                        else None
-                    ),
-                    'location': _location(statement.meta, project_root=root),
-                }
-            )
+            condition_record = {
+                'condition_id': f'condition-{condition_count:04d}',
+                'kind': statement.kind,
+                'expression': (
+                    _expr_summary(statement.condition, project_root=root)
+                    if statement.condition is not None
+                    else None
+                ),
+                'location': _location(statement.meta, project_root=root),
+            }
+            if loop_summary is not None:
+                condition_record['loop_summary_id'] = loop_summary['loop_id']
+            conditions.append(condition_record)
         elif isinstance(statement, Launch):
             launches.append(
                 {
@@ -855,6 +887,31 @@ def build_kernel_semantic_model(
                     'operation_id': operation['operation_id'],
                 }
             )
+    for loop_summary in loop_summaries:
+        bound = loop_summary.get('iteration_bound')
+        if not isinstance(bound, dict) or bound.get('status') != 'observed':
+            gaps.append(
+                {
+                    'code': 'kernel-model-loop-bound-unknown',
+                    'message': '循环有限迭代上界尚未证明。',
+                    'loop_id': loop_summary['loop_id'],
+                }
+            )
+        invariants = loop_summary.get('invariants')
+        if isinstance(invariants, list):
+            for invariant in invariants:
+                if (
+                    isinstance(invariant, dict)
+                    and invariant.get('status') != 'observed'
+                ):
+                    gaps.append(
+                        {
+                            'code': 'kernel-model-loop-invariant-unknown',
+                            'message': '循环归纳不变量尚未证明。',
+                            'loop_id': loop_summary['loop_id'],
+                            'kind': invariant.get('kind'),
+                        }
+                    )
     if result.opaque_ast_kind_counts:
         gaps.append(
             {
@@ -882,6 +939,7 @@ def build_kernel_semantic_model(
             'shape_queries': shape_queries,
             'byte_offset_calls': byte_offset_calls,
             'integer_operations': integer_operations,
+            'loop_summaries': loop_summaries,
             'dtype': {
                 'status': 'observed' if target_dtype else 'unknown',
                 'value': target_dtype,
@@ -906,6 +964,18 @@ def build_kernel_semantic_model(
             'memory_operation_count': len(memory_operations),
             'launch_count': len(launches),
             'integer_operation_count': len(integer_operations),
+            'loop_count': len(loop_summaries),
+            'loop_bound_count': sum(
+                1
+                for item in loop_summaries
+                if isinstance(item.get('iteration_bound'), dict)
+                and item['iteration_bound'].get('status') == 'observed'
+            ),
+            'loop_invariant_count': sum(
+                len(item.get('invariants', []))
+                for item in loop_summaries
+                if isinstance(item.get('invariants'), list)
+            ),
             'unresolved_dependency_count': sum(
                 1 for item in dependencies if item['resolved'] is False
             ),
