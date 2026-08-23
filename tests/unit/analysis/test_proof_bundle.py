@@ -19,6 +19,9 @@ from paddle_phi_analyzer.analysis.boundary_contracts import (
 )
 from paddle_phi_analyzer.analysis.proof_bundle import prepare_generic_proof
 from paddle_phi_analyzer.analysis.symbolic_paths import prepare_symbolic_paths
+from paddle_phi_analyzer.reporting.generic_artifact_report import (
+    prepare_generic_artifact_report,
+)
 
 
 def _semantic(*, complete=True):
@@ -90,3 +93,54 @@ def test_generic_proof_keeps_unknown_when_semantic_is_incomplete(tmp_path):
         blocker['code'] == 'proof-semantic-incomplete'
         for blocker in record['blockers']
     )
+
+
+def test_gap_identity_is_preserved_through_proof_and_report(tmp_path):
+    semantic_value = _semantic()
+    root_gap = {
+        'gap_id': 'gap-semantic-root',
+        'code': 'missing-fact',
+        'message': 'source fact is missing',
+    }
+    semantic_value['gaps'] = [root_gap]
+    semantic_value['kernel_model']['gaps'] = [root_gap]
+    semantic = tmp_path / 'semantic.json'
+    semantic.write_text(json.dumps(semantic_value), encoding='utf-8')
+    contracts = prepare_boundary_contracts(
+        project_root=tmp_path, semantic=semantic
+    )
+    paths = prepare_symbolic_paths(
+        project_root=tmp_path,
+        semantic=semantic,
+        contracts=contracts.directory,
+    )
+    proof = prepare_generic_proof(
+        project_root=tmp_path,
+        semantic=semantic,
+        contracts=contracts.directory,
+        paths=paths.directory,
+    )
+    report = prepare_generic_artifact_report(
+        project_root=tmp_path,
+        contracts=contracts.directory,
+        paths=paths.directory,
+        proof=proof.directory,
+    )
+    contract_record = json.loads(
+        (contracts.directory / 'boundary-contracts.json').read_text()
+    )
+    path_record = json.loads(
+        (paths.directory / 'symbolic-paths.json').read_text()
+    )
+    proof_record = json.loads(
+        (proof.directory / 'generic-proof.json').read_text()
+    )
+    report_record = json.loads(report.report_json.read_text())
+    assert 'gap-semantic-root' in {
+        item['gap_id'] for item in contract_record['gaps']
+    }
+    assert 'gap-semantic-root' in {
+        item['gap_id'] for item in path_record['gaps']
+    }
+    assert 'gap-semantic-root' in proof_record['gap_ids']
+    assert 'gap-semantic-root' in report_record['gap_ids']

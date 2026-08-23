@@ -9,6 +9,12 @@ from __future__ import annotations
 
 from typing import Any
 
+from .evidence_coverage import (
+    classify_unknown_blockers,
+    obligation_coverage,
+    recovery_recommendations,
+)
+
 GENERIC_PROOF_FORMAT = 'generic-static-proof-v1'
 
 
@@ -47,7 +53,7 @@ def assess_generic_static_proof(
     Kernel correctness.
     """
     obligations: list[dict[str, object]] = []
-    blockers: list[dict[str, str]] = []
+    blockers: list[dict[str, object]] = []
     effective_gaps = [
         item
         for item in existing_gaps
@@ -56,6 +62,13 @@ def assess_generic_static_proof(
             and item.get('code') == 'compile-command-required'
         )
     ]
+    stable_gap_ids = sorted(
+        {
+            item.get('gap_id')
+            for item in effective_gaps
+            if isinstance(item.get('gap_id'), str) and item.get('gap_id')
+        }
+    )
     if target.get('kind') != 'kernel':
         blockers.append(
             _blocker(
@@ -115,7 +128,7 @@ def assess_generic_static_proof(
                 '必须提供绑定到当前源文件的语义资料。',
             )
         )
-        return _record(obligations, blockers)
+        return _record(obligations, blockers, gap_ids=stable_gap_ids)
 
     required_hashes = ('source_sha256', 'ast_sha256', 'command_sha256')
     missing_hashes = [
@@ -187,7 +200,7 @@ def assess_generic_static_proof(
         )
     )
     if not isinstance(model, dict):
-        return _record(obligations, blockers)
+        return _record(obligations, blockers, gap_ids=stable_gap_ids)
 
     dependencies = model.get('dependencies')
     dependency_blockers = (
@@ -281,13 +294,23 @@ def assess_generic_static_proof(
             ),
         ]
     )
-    return _record(obligations, blockers)
+    return _record(obligations, blockers, gap_ids=stable_gap_ids)
 
 
 def _record(
-    obligations: list[dict[str, object]], blockers: list[dict[str, str]]
+    obligations: list[dict[str, object]],
+    blockers: list[dict[str, object]],
+    *,
+    gap_ids: list[str] | None = None,
 ) -> dict[str, object]:
     eligible = not blockers
+    stable_gap_ids = sorted(set(gap_ids or []))
+    for item in obligations:
+        if item.get('status') == 'blocked' and stable_gap_ids:
+            item['gap_ids'] = stable_gap_ids
+    for item in blockers:
+        if stable_gap_ids and 'gap_ids' not in item:
+            item['gap_ids'] = stable_gap_ids
     return {
         'format': GENERIC_PROOF_FORMAT,
         'eligible': eligible,
@@ -298,6 +321,12 @@ def _record(
         ),
         'obligations': obligations,
         'blockers': blockers,
+        'gap_ids': stable_gap_ids,
+        'obligation_coverage': obligation_coverage(obligations),
+        'unknown_classification': classify_unknown_blockers(
+            'supported_static' if eligible else 'unknown', blockers
+        ),
+        'recovery_recommendations': recovery_recommendations(blockers),
         'reason': (
             '所有通用证明义务已满足。'
             if eligible

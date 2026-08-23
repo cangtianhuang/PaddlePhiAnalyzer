@@ -13,6 +13,9 @@
 # limitations under the License.
 
 import json
+from pathlib import Path
+
+from jsonschema import Draft202012Validator
 
 from paddle_phi_analyzer.analysis.boundary_contracts import (
     prepare_boundary_contracts,
@@ -91,3 +94,18 @@ def test_generic_report_is_deterministic_and_cached(tmp_path):
     report = json.loads(first.report_json.read_text())
     assert report['format'] == 'generic-kernel-analysis-report-v1'
     assert report['paths'][0]['safety'] == 'unknown'
+    schema = json.loads(
+        (
+            Path(__file__).parents[3] / 'schemas/phi-boundary/reporting/'
+            'generic-kernel-analysis-report-v1.schema.json'
+        ).read_text(encoding='utf-8')
+    )
+    Draft202012Validator(schema).validate(report)
+    manifest_schema = json.loads(
+        (
+            Path(__file__).parents[3] / 'schemas/phi-boundary/reporting/'
+            'generic-report-manifest-v1.schema.json'
+        ).read_text(encoding='utf-8')
+    )
+    manifest = json.loads(first.manifest.read_text(encoding='utf-8'))
+    Draft202012Validator(manifest_schema).validate(manifest)

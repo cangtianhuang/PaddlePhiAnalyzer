@@ -295,11 +295,25 @@ def _extract_contracts(
     if isinstance(upstream, list):
         for item in upstream:
             if isinstance(item, dict):
-                add_gap(
-                    'semantic-gap',
-                    str(item.get('message') or '上游语义缺口。'),
-                    item,
-                )
+                source_gap_id = item.get('gap_id')
+                if isinstance(source_gap_id, str) and source_gap_id:
+                    gaps.append(
+                        {
+                            'gap_id': source_gap_id,
+                            'code': 'semantic-gap',
+                            'message': str(
+                                item.get('message') or '上游语义缺口。'
+                            ),
+                            'evidence': item,
+                            'source_gap_id': source_gap_id,
+                        }
+                    )
+                else:
+                    add_gap(
+                        'semantic-gap',
+                        str(item.get('message') or '上游语义缺口。'),
+                        item,
+                    )
     else:
         add_gap('semantic-gaps-missing', '语义模型缺少 gaps 数组。')
 

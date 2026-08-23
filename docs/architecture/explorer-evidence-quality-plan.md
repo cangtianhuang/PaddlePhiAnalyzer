@@ -89,6 +89,17 @@ artifact 并由另一项 capability 校验 applicability、版本和完整 effec
 让 acceptance/report 显示 obligation coverage、evidence provenance、unknown 分类和恢复
 建议，而不是只显示 gap 数量。报告是呈现 adapter，不得改变 proof 或 acceptance 结果。
 
+当前实现把这些字段作为确定性派生投影：`obligation_coverage` 只统计 obligation 状态和
+稳定 ID，`unknown_classification` 只依据 blocker code 分类，`evidence_provenance` 只引用
+artifact ID 与 content SHA256，`recovery_recommendations` 只携带
+`RecoveryObligation` contract，不包含执行顺序或自动重试动作。acceptance 会重新计算并校验
+report 的这些字段，report 不能通过改写摘要改变 proof 结果。
+
+上游已有 `gap_id` 时，boundary/path 保留该根 ID；本阶段新增的 gap 仍按其内容生成稳定 ID。
+proof、report 和 acceptance 传递 stable gap ID 集合，因此 Explorer 可以从呈现层回到原始
+缺口，而无需复制证据事实。`UNKNOWN` 的分类和 recovery recommendation 在没有足够证据时
+仍然保留为未知，不会升级为 `SUPPORTED_STATIC`。
+
 ## 通用验收协议
 
 每个阶段独立 commit，提交前后工作区必须干净：

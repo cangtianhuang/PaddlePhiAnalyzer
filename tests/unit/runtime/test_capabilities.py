@@ -1,6 +1,8 @@
 import json
 from pathlib import Path
 
+from jsonschema import Draft202012Validator
+
 from paddle_phi_analyzer.runtime.capabilities import (
     CapabilityDescriptor,
     CapabilityInputSpec,
@@ -938,6 +940,12 @@ def test_generic_report_consumes_proof_lineage_without_temp_paths(tmp_path):
     assert report.status == 'ok'
     payload = store.artifacts.load(report.artifacts[0].artifact_id)['payload']
     assert payload['report']['result'] == 'supported_static'
+    assert payload['report']['obligation_coverage']['total'] == 3
+    assert payload['report']['unknown_classification']['status'] == (
+        'not_applicable'
+    )
+    assert payload['report']['evidence_provenance'][0]['artifact_id']
+    assert payload['report']['gap_ids'] == []
     assert 'supported_static' in payload['markdown']
     assert '.report-inputs.' not in str(payload)
     acceptance = registry.invoke(
@@ -958,6 +966,28 @@ def test_generic_report_consumes_proof_lineage_without_temp_paths(tmp_path):
         acceptance.artifacts[0].artifact_id
     )['payload']
     assert acceptance_payload['result'] == 'SUPPORTED_STATIC'
+    assert acceptance_payload['obligation_coverage']['satisfied'] == 3
+    assert acceptance_payload['unknown_classification']['status'] == (
+        'not_applicable'
+    )
+    assert {
+        item['artifact_id']
+        for item in acceptance_payload['evidence_provenance']
+    } >= {
+        proof.artifacts[0].artifact_id,
+        semantic.artifact_id,
+        contracts.artifacts[0].artifact_id,
+        paths.artifacts[0].artifact_id,
+        report.artifacts[0].artifact_id,
+    }
+    assert acceptance_payload['recovery_recommendations'] == []
+    acceptance_schema = json.loads(
+        (
+            Path(__file__).parents[3]
+            / 'schemas/phi-boundary/runtime/acceptance-gate-v1.schema.json'
+        ).read_text(encoding='utf-8')
+    )
+    Draft202012Validator(acceptance_schema).validate(acceptance_payload)
     for result in (contracts, paths, proof, report, acceptance):
         store.append_result(
             session.session_id,
@@ -1049,6 +1079,12 @@ def test_acceptance_evaluates_proof_and_allows_unknown_result(tmp_path):
     assert payload['result'] == 'UNKNOWN'
     assert payload['objective_ids'] == ['boundary-safety-v1']
     assert payload['blockers'][0]['code'] == 'proof-semantic-incomplete'
+    assert payload['unknown_classification']['status'] == 'classified'
+    assert 'missing-evidence' in payload['unknown_classification']['categories']
+    assert payload['obligation_coverage']['blocked'] == 1
+    assert payload['recovery_recommendations'][0]['blocker_code'] == (
+        'proof-semantic-incomplete'
+    )
     store.append_result(
         session.session_id,
         result,
@@ -1201,9 +1237,10 @@ def test_evidence_conflict_reconciliation_and_acceptance(tmp_path):
     )
     assert reconciliation_receipt.status == 'ok'
     reconciliation = reconciliation_receipt.result.artifacts[0]
-    assert store.artifacts.load(reconciliation.artifact_id)['payload'][
-        'domain'
-    ] == 'memory'
+    assert (
+        store.artifacts.load(reconciliation.artifact_id)['payload']['domain']
+        == 'memory'
+    )
 
     proof = _minimal_proof(store, session, 'supported_static')
     acceptance = CapabilityRegistry().invoke(
@@ -1282,6 +1319,10 @@ def test_unresolved_conflict_downgrades_acceptance_to_unknown(tmp_path):
         'payload'
     ]
     assert payload['result'] == 'UNKNOWN'
+    assert 'conflict' in payload['unknown_classification']['categories']
+    assert payload['recovery_recommendations'][0]['blocker_code'] == (
+        'evidence-conflict-unresolved'
+    )
     assert any(
         gap.code == 'evidence-conflict-unresolved' for gap in acceptance.gaps
     )
@@ -1305,12 +1346,13 @@ def test_acceptance_preserves_bug_and_clean_reject_outcomes(tmp_path):
             ),
         )
         assert acceptance.status == 'ok'
-        assert (
-            store.artifacts.load(acceptance.artifacts[0].artifact_id)[
-                'payload'
-            ]['result']
-            == result.upper()
-        )
+        payload = store.artifacts.load(acceptance.artifacts[0].artifact_id)[
+            'payload'
+        ]
+        assert payload['result'] == result.upper()
+        assert payload['unknown_classification']['status'] == 'not_applicable'
+        assert payload['obligation_coverage']['total'] == 0
+        assert payload['recovery_recommendations'] == []
 
 
 def test_optional_evidence_review_is_append_only(tmp_path):

@@ -15,6 +15,13 @@ from ..analysis.boundary_contracts import (
     BoundaryContractBundle,
     _extract_contracts,
 )
+from ..analysis.evidence_coverage import (
+    classify_unknown_blockers,
+    gap_ids_from_records,
+    obligation_coverage,
+    provenance_reference,
+    recovery_recommendations,
+)
 from ..analysis.proof_bundle import GenericProofBundle, _build_proof
 from ..analysis.symbolic_paths import SymbolicPathBundle, _build_paths
 from ..frontend.ast_artifact import prepare_ast_artifact
@@ -207,6 +214,63 @@ def _conflict_recovery() -> RecoveryObligation:
         ),
         prohibited_assumptions=(
             'Do not select either conflict source without an immutable reconciliation.',
+        ),
+    )
+
+
+def _proof_recovery(code: str) -> RecoveryObligation:
+    """Return a candidate evidence contract for one proof blocker."""
+    capability = {
+        'proof-semantic-incomplete': (
+            'frontend.semantic',
+            ('ast-artifact',),
+            ('semantic-model',),
+        ),
+        'proof-artifact-binding-incomplete': (
+            'frontend.semantic',
+            ('ast-artifact',),
+            ('semantic-model',),
+        ),
+        'proof-boundary-contracts-incomplete': (
+            'analysis.boundary-contracts',
+            ('semantic-model',),
+            ('boundary-contracts',),
+        ),
+        'proof-path-coverage-incomplete': (
+            'analysis.symbolic-paths',
+            ('boundary-contracts',),
+            ('symbolic-paths',),
+        ),
+        'proof-dependency-unmodeled': (
+            'modeling.dependency-graph',
+            ('semantic-model',),
+            ('dependency-graph',),
+        ),
+        'proof-control-flow-uncovered': (
+            'analysis.symbolic-paths',
+            ('boundary-contracts',),
+            ('symbolic-paths',),
+        ),
+    }.get(code)
+    capability_contracts = ()
+    required_evidence = ('additional-evidence',)
+    if capability is not None:
+        capability_id, input_evidence, output_evidence = capability
+        capability_contracts = (
+            RecoveryCapability(
+                capability_id=capability_id,
+                input_evidence=input_evidence,
+                output_evidence=output_evidence,
+            ),
+        )
+        required_evidence = output_evidence
+    return RecoveryObligation(
+        obligation_id=content_id('recovery', {'blocker_code': code}),
+        reason=f'Provide evidence that closes proof blocker {code}.',
+        required_evidence=required_evidence,
+        capability_contracts=capability_contracts,
+        prohibited_assumptions=(
+            'Do not infer the missing proof fact from the blocker message alone.',
         ),
     )
 
@@ -1149,6 +1213,11 @@ def _generic_proof(context: CapabilityContext) -> CapabilityResult:
                 item.get('message') or 'generic proof obligation is unresolved'
             ),
             evidence=(ref.artifact_id, semantic_id, contract_id, paths_id),
+            recovery_obligations=(
+                _proof_recovery(
+                    str(item.get('code') or 'proof-obligation-blocked')
+                ),
+            ),
         )
         for item in proof.get('blockers', [])
         if isinstance(item, dict)
@@ -1663,6 +1732,18 @@ def _acceptance(context: CapabilityContext) -> CapabilityResult:
         isinstance(item, dict) for item in obligations
     ):
         raise CapabilityInputError('generic proof obligations must be objects')
+    proof_gap_ids = gap_ids_from_records(proof_payload)
+    expected_coverage = obligation_coverage(obligations)
+    expected_unknown_classification = classify_unknown_blockers(
+        str(result), blockers
+    )
+    expected_recovery_recommendations = proof_payload.get(
+        'recovery_recommendations', recovery_recommendations(blockers)
+    )
+    if not isinstance(expected_recovery_recommendations, list):
+        raise CapabilityInputError(
+            'generic proof recovery_recommendations must be an array'
+        )
     report_payload: dict[str, object] | None = None
     inputs = [proof_id, *conflict_ids, *reconciliation_ids]
     report_ref_payload: dict[str, object] | None = None
@@ -1688,6 +1769,17 @@ def _acceptance(context: CapabilityContext) -> CapabilityResult:
         ):
             raise ArtifactIntegrityError(
                 'report result does not match generic proof result'
+            )
+        if (
+            report_record.get('gap_ids') != proof_gap_ids
+            or report_record.get('obligation_coverage') != expected_coverage
+            or report_record.get('unknown_classification')
+            != expected_unknown_classification
+            or report_record.get('recovery_recommendations')
+            != expected_recovery_recommendations
+        ):
+            raise ArtifactIntegrityError(
+                'report coverage does not match generic proof coverage'
             )
         report_ref = context.artifacts.ref(report_id)
         report_ref_payload = {
@@ -1752,8 +1844,16 @@ def _acceptance(context: CapabilityContext) -> CapabilityResult:
         raise ArtifactIntegrityError(
             'generic proof claims supported_static with blockers'
         )
-    effective_blockers = list(blockers)
-    conflict_blockers: list[dict[str, str]] = []
+    effective_blockers: list[dict[str, object]] = []
+    for item in blockers:
+        blocker = dict(item)
+        code = str(blocker.get('code') or 'proof-obligation-blocked')
+        if not isinstance(blocker.get('gap_ids'), list):
+            blocker['gap_ids'] = list(proof_gap_ids)
+        if not isinstance(blocker.get('recovery_obligations'), list):
+            blocker['recovery_obligations'] = [_proof_recovery(code).to_dict()]
+        effective_blockers.append(blocker)
+    conflict_blockers: list[dict[str, object]] = []
     for conflict_id, conflict in conflicts.items():
         states = resolutions.get(conflict_id, set())
         if len(states) > 1:
@@ -1761,6 +1861,8 @@ def _acceptance(context: CapabilityContext) -> CapabilityResult:
                 {
                     'code': 'evidence-conflict-resolution-conflict',
                     'message': f'conflict has contradictory resolutions: {conflict_id}',
+                    'gap_ids': [],
+                    'recovery_obligations': [_conflict_recovery().to_dict()],
                 }
             )
         elif not states:
@@ -1768,6 +1870,8 @@ def _acceptance(context: CapabilityContext) -> CapabilityResult:
                 {
                     'code': 'evidence-conflict-unresolved',
                     'message': conflict.statement,
+                    'gap_ids': [],
+                    'recovery_obligations': [_conflict_recovery().to_dict()],
                 }
             )
     effective_blockers.extend(conflict_blockers)
@@ -1778,8 +1882,54 @@ def _acceptance(context: CapabilityContext) -> CapabilityResult:
             {
                 'code': 'proof-result-unknown',
                 'message': 'generic proof did not close all obligations',
+                'gap_ids': list(proof_gap_ids),
+                'recovery_obligations': [
+                    _proof_recovery('proof-result-unknown').to_dict()
+                ],
             }
         )
+    acceptance_gap_ids = list(proof_gap_ids)
+    unknown_classification = classify_unknown_blockers(
+        formal_result, effective_blockers
+    )
+    acceptance_recovery_recommendations = recovery_recommendations(
+        effective_blockers
+    )
+    evidence_provenance: list[dict[str, str]] = []
+    for role, artifact_id in (
+        ('proof', proof_id),
+        ('semantic', proof_binding_ids[0]),
+        ('contracts', proof_binding_ids[1]),
+        ('paths', proof_binding_ids[2]),
+    ):
+        reference = context.artifacts.ref(artifact_id)
+        evidence_provenance.append(
+            provenance_reference(
+                role=role,
+                artifact_id=artifact_id,
+                sha256=reference.content_sha256,
+            )
+        )
+    if isinstance(report_id, str):
+        evidence_provenance.append(
+            provenance_reference(
+                role='report',
+                artifact_id=report_id,
+                sha256=context.artifacts.ref(report_id).content_sha256,
+            )
+        )
+    for role, artifact_ids in (
+        ('conflict', conflict_ids),
+        ('reconciliation', reconciliation_ids),
+    ):
+        for artifact_id in artifact_ids:
+            evidence_provenance.append(
+                provenance_reference(
+                    role=role,
+                    artifact_id=artifact_id,
+                    sha256=context.artifacts.ref(artifact_id).content_sha256,
+                )
+            )
     payload = {
         'schema_version': 1,
         'objective_ids': list(context.session.policy.objective_ids),
@@ -1800,6 +1950,11 @@ def _acceptance(context: CapabilityContext) -> CapabilityResult:
         ],
         'obligations': obligations,
         'blockers': effective_blockers,
+        'gap_ids': acceptance_gap_ids,
+        'obligation_coverage': expected_coverage,
+        'evidence_provenance': evidence_provenance,
+        'unknown_classification': unknown_classification,
+        'recovery_recommendations': acceptance_recovery_recommendations,
         'reason': (
             'all declared proof obligations are closed'
             if formal_result == 'SUPPORTED_STATIC'
@@ -1836,10 +1991,10 @@ def _acceptance(context: CapabilityContext) -> CapabilityResult:
                 *reconciliation_ids,
             ),
             required_for=context.session.policy.objective_ids,
-            recovery_obligations=(
-                (_conflict_recovery(),)
-                if str(item.get('code') or '').startswith('evidence-conflict')
-                else ()
+            recovery_obligations=tuple(
+                RecoveryObligation.from_dict(value)
+                for value in item.get('recovery_obligations', [])
+                if isinstance(value, dict)
             ),
         )
         for item in effective_blockers

@@ -31,6 +31,13 @@ from ..analysis.boundary_contracts import (
 from ..analysis.boundary_contracts import (
     _load_bundle as _load_contract_bundle,
 )
+from ..analysis.evidence_coverage import (
+    classify_unknown_blockers,
+    gap_ids_from_records,
+    obligation_coverage,
+    provenance_reference,
+    recovery_recommendations,
+)
 from ..analysis.proof_bundle import (
     GenericProofBundle,
     GenericProofError,
@@ -175,6 +182,58 @@ def _report_record(
     semantic = proof_record.get('evidence', {}).get('semantic')
     if not isinstance(semantic, dict):
         raise GenericReportError('通用证明缺少语义证据引用')
+    obligations = proof_record.get('obligations', [])
+    blockers = proof_record.get('blockers', [])
+    coverage = obligation_coverage(obligations)
+    unknown_classification = classify_unknown_blockers(
+        str(proof_record.get('result', 'unknown')), blockers
+    )
+    gap_ids = gap_ids_from_records(
+        contract_record,
+        path_record,
+        proof_record,
+    )
+    provenance: list[dict[str, str]] = []
+    for role, reference, fallback_id in (
+        ('semantic', semantic, semantic.get('path')),
+        (
+            'contracts',
+            proof_record.get('evidence', {}).get('contracts'),
+            contracts.contract_id,
+        ),
+        (
+            'paths',
+            proof_record.get('evidence', {}).get('paths'),
+            paths.path_id,
+        ),
+        (
+            'proof',
+            {'proof_id': proof.proof_id, 'record_sha256': proof.record_sha256},
+            proof.proof_id,
+        ),
+    ):
+        if not isinstance(reference, dict):
+            continue
+        identifier = (
+            reference.get('artifact_id')
+            or reference.get('contract_id')
+            or reference.get('path_id')
+            or reference.get('proof_id')
+            or fallback_id
+        )
+        sha256 = (
+            reference.get('sha256')
+            or reference.get('record_sha256')
+            or reference.get('manifest_sha256')
+        )
+        if isinstance(identifier, str) and isinstance(sha256, str):
+            provenance.append(
+                provenance_reference(
+                    role=role,
+                    artifact_id=identifier,
+                    sha256=sha256,
+                )
+            )
     report = {
         'schema_version': REPORT_SCHEMA_VERSION,
         'format': REPORT_FORMAT,
@@ -224,8 +283,15 @@ def _report_record(
             for item in path_record.get('paths', [])
             if isinstance(item, dict)
         ],
-        'obligations': proof_record.get('obligations', []),
-        'blockers': proof_record.get('blockers', []),
+        'obligations': obligations,
+        'blockers': blockers,
+        'gap_ids': gap_ids,
+        'obligation_coverage': coverage,
+        'evidence_provenance': provenance,
+        'unknown_classification': unknown_classification,
+        'recovery_recommendations': proof_record.get(
+            'recovery_recommendations', recovery_recommendations(blockers)
+        ),
     }
     return report
 
@@ -242,6 +308,10 @@ def _markdown(report: dict[str, object]) -> str:
         f'- Branch coverage: {summary["explored_branch_count"]}/{summary["branch_count"]}',
         f'- Proof obligations: {summary["obligation_count"]}',
         f'- Blockers: {summary["blocker_count"]}',
+        f'- Obligation coverage: {report["obligation_coverage"]["satisfied"]}/'
+        f'{report["obligation_coverage"]["total"]}',
+        f'- Unknown classification: {", ".join(report["unknown_classification"]["categories"]) or "none"}',
+        f'- Stable gaps: {len(report["gap_ids"])}',
         '',
         '## Paths',
         '',
@@ -260,6 +330,20 @@ def _markdown(report: dict[str, object]) -> str:
     if report['blockers']:
         for item in report['blockers']:
             lines.append(f'- `{item["code"]}`: {item["message"]}')
+    else:
+        lines.append('- None')
+    lines.extend(['', '## Evidence Provenance', ''])
+    for item in report['evidence_provenance']:
+        lines.append(
+            f'- `{item["role"]}`: `{item["artifact_id"]}` (`{item["sha256"]}`)'
+        )
+    lines.extend(['', '## Recovery Recommendations', ''])
+    if report['recovery_recommendations']:
+        for item in report['recovery_recommendations']:
+            lines.append(
+                f'- `{item["blocker_code"]}`: '
+                f'{len(item["obligations"])} obligation contract(s)'
+            )
     else:
         lines.append('- None')
     lines.extend(['', 'The report is generated from hashed generic artifacts.'])
@@ -313,6 +397,9 @@ def _load_report(
     expected_summary = {
         'result': expected['result'],
         'blocker_count': expected['summary']['blocker_count'],
+        'gap_count': len(expected['gap_ids']),
+        'obligation_count': expected['obligation_coverage']['total'],
+        'unknown_categories': expected['unknown_classification']['categories'],
     }
     if any(
         summary.get(field) != value for field, value in expected_summary.items()
@@ -384,6 +471,11 @@ def prepare_generic_artifact_report(
             'summary': {
                 'result': report['result'],
                 'blocker_count': report['summary']['blocker_count'],
+                'gap_count': len(report['gap_ids']),
+                'obligation_count': report['obligation_coverage']['total'],
+                'unknown_categories': report['unknown_classification'][
+                    'categories'
+                ],
             },
         }
         (temporary / _MANIFEST).write_text(

@@ -484,7 +484,13 @@ def _build_paths(
                 'message': str(item.get('message') or '边界契约存在缺口。'),
                 'source_gap_id': item.get('gap_id'),
             }
-            gaps.append({'gap_id': _stable('gap-', payload), **payload})
+            source_gap_id = item.get('gap_id')
+            gap_id = (
+                source_gap_id
+                if isinstance(source_gap_id, str) and source_gap_id
+                else _stable('gap-', payload)
+            )
+            gaps.append({'gap_id': gap_id, **payload})
     for item in operation_gaps:
         gaps.append({'gap_id': _stable('gap-', item), **item})
 

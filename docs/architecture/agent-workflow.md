@@ -135,6 +135,11 @@ acceptance 检查 objective 的 proof obligations，而不是检查执行顺序�
 的冲突会把原本的 `SUPPORTED_STATIC` 降为 `UNKNOWN`。`evidence.review` 是可选的
 append-only review artifact，不是执行角色，也不阻塞 `UNKNOWN` finalize。
 
+acceptance artifact 还固定记录 obligation coverage、stable gap IDs、unknown blocker 分类、
+artifact provenance（ID 与 content SHA256）和结构化 recovery recommendations。report 只呈现
+同一组派生字段；acceptance 会校验 report 与 proof 的派生值一致，任何呈现差异都不能改变
+proof 结果或将 `UNKNOWN` 提升为支持结论。
+
 ## 7. 阶段迁移
 
 1. hard cutover：删除旧产物、角色编排、线性 runtime、旧契约和旧测试；建立新 schema。

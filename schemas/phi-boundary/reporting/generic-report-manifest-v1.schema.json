@@ -11,10 +11,23 @@
     "markdown": {"$ref": "#/$defs/file"},
     "summary": {
       "type": "object",
-      "required": ["result", "blocker_count"],
+      "required": [
+        "result",
+        "blocker_count",
+        "gap_count",
+        "obligation_count",
+        "unknown_categories"
+      ],
       "properties": {
         "result": {"enum": ["supported_static", "unknown"]},
-        "blocker_count": {"type": "integer", "minimum": 0}
+        "blocker_count": {"type": "integer", "minimum": 0},
+        "gap_count": {"type": "integer", "minimum": 0},
+        "obligation_count": {"type": "integer", "minimum": 0},
+        "unknown_categories": {
+          "type": "array",
+          "items": {"type": "string"},
+          "uniqueItems": true
+        }
       },
       "additionalProperties": false
     }

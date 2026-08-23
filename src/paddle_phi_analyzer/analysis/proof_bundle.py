@@ -31,6 +31,12 @@ from .boundary_contracts import (
 from .boundary_contracts import (
     _load_bundle as _load_contract_bundle,
 )
+from .evidence_coverage import (
+    classify_unknown_blockers,
+    gap_ids_from_records,
+    obligation_coverage,
+    recovery_recommendations,
+)
 from .symbolic_paths import (
     SymbolicPathBundle,
     SymbolicPathError,
@@ -122,17 +128,27 @@ def _obligation(
     satisfied: bool,
     reason: str,
     evidence: list[str],
+    *,
+    gap_ids: list[str] | None = None,
 ) -> dict[str, object]:
-    return {
+    value: dict[str, object] = {
         'id': obligation_id,
         'status': 'satisfied' if satisfied else 'blocked',
         'reason': reason,
         'evidence': evidence,
     }
+    if gap_ids:
+        value['gap_ids'] = sorted(set(gap_ids))
+    return value
 
 
-def _blocker(code: str, message: str) -> dict[str, str]:
-    return {'code': code, 'message': message}
+def _blocker(
+    code: str, message: str, *, gap_ids: list[str] | None = None
+) -> dict[str, object]:
+    value: dict[str, object] = {'code': code, 'message': message}
+    if gap_ids:
+        value['gap_ids'] = sorted(set(gap_ids))
+    return value
 
 
 def _semantic_ref(root: Path, path: Path) -> dict[str, str]:
@@ -164,8 +180,12 @@ def _build_proof(
         contracts.directory / 'boundary-contracts.json', '边界契约记录'
     )
     path_record = _read(paths.directory / 'symbolic-paths.json', '符号路径记录')
+    semantic_gap_ids = gap_ids_from_records(semantic)
+    contract_gap_ids = gap_ids_from_records(contract_record)
+    path_gap_ids = gap_ids_from_records(path_record)
+    gap_ids = gap_ids_from_records(semantic, contract_record, path_record)
     obligations: list[dict[str, object]] = []
-    blockers: list[dict[str, str]] = []
+    blockers: list[dict[str, object]] = []
     evidence = [
         semantic_ref['sha256'],
         contracts.contract_id,
@@ -187,11 +207,16 @@ def _build_proof(
             semantic_complete,
             '语义 artifact 和通用 Kernel model 必须完整且没有 gap。',
             evidence,
+            gap_ids=semantic_gap_ids,
         )
     )
     if not semantic_complete:
         blockers.append(
-            _blocker('proof-semantic-incomplete', '语义模型存在缺口或未绑定。')
+            _blocker(
+                'proof-semantic-incomplete',
+                '语义模型存在缺口或未绑定。',
+                gap_ids=semantic_gap_ids,
+            )
         )
 
     contract_values = contract_record.get('contracts')
@@ -212,6 +237,7 @@ def _build_proof(
             contracts_complete,
             '所有边界契约必须为 observed，且不能存在契约 gap。',
             [contracts.contract_id],
+            gap_ids=contract_gap_ids,
         )
     )
     if not contracts_complete:
@@ -219,6 +245,7 @@ def _build_proof(
             _blocker(
                 'proof-boundary-contracts-incomplete',
                 '边界契约存在 unknown 或未解决 gap。',
+                gap_ids=contract_gap_ids,
             )
         )
 
@@ -257,6 +284,7 @@ def _build_proof(
             paths_complete,
             '所有有限路径必须覆盖且可满足；sat 仍不单独代表安全。',
             [paths.path_id],
+            gap_ids=path_gap_ids,
         )
     )
     if not paths_complete:
@@ -264,6 +292,7 @@ def _build_proof(
             _blocker(
                 'proof-path-coverage-incomplete',
                 '符号路径存在 blocker、覆盖缺口或非 sat 结果。',
+                gap_ids=path_gap_ids,
             )
         )
 
@@ -278,6 +307,12 @@ def _build_proof(
         ),
         'obligations': obligations,
         'blockers': blockers,
+        'gap_ids': gap_ids,
+        'obligation_coverage': obligation_coverage(obligations),
+        'unknown_classification': classify_unknown_blockers(
+            'supported_static' if eligible else 'unknown', blockers
+        ),
+        'recovery_recommendations': recovery_recommendations(blockers),
         'evidence': {
             'semantic': semantic_ref,
             'contracts': {

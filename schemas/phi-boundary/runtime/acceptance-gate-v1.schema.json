@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://paddlephi.example/schemas/runtime/acceptance-gate-v1.schema.json",
+  "title": "Explorer acceptance gate",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "objective_ids",
+    "result",
+    "proof",
+    "report",
+    "conflicts",
+    "reconciliations",
+    "obligations",
+    "blockers",
+    "gap_ids",
+    "obligation_coverage",
+    "evidence_provenance",
+    "unknown_classification",
+    "recovery_recommendations",
+    "reason"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "objective_ids": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+    "result": {"enum": ["BUG", "CLEAN_REJECT", "SUPPORTED_STATIC", "UNKNOWN"]},
+    "proof": {"$ref": "#/$defs/reference"},
+    "report": {"type": ["object", "null"]},
+    "conflicts": {"type": "array", "items": {"$ref": "#/$defs/reference"}},
+    "reconciliations": {"type": "array", "items": {"$ref": "#/$defs/reference"}},
+    "obligations": {"type": "array", "items": {"type": "object"}},
+    "blockers": {"type": "array", "items": {"type": "object"}},
+    "gap_ids": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+    "obligation_coverage": {"$ref": "#/$defs/coverage"},
+    "evidence_provenance": {"type": "array", "items": {"$ref": "#/$defs/provenance"}},
+    "unknown_classification": {"$ref": "#/$defs/unknown"},
+    "recovery_recommendations": {"type": "array", "items": {"type": "object"}},
+    "reason": {"type": "string", "minLength": 1}
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "reference": {
+      "type": "object",
+      "required": ["kind", "artifact_id", "sha256"],
+      "properties": {
+        "kind": {"const": "artifact"},
+        "artifact_id": {"type": "string", "minLength": 1},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      },
+      "additionalProperties": false
+    },
+    "coverage": {
+      "type": "object",
+      "required": ["total", "satisfied", "blocked", "satisfied_ids", "blocked_ids"],
+      "properties": {
+        "total": {"type": "integer", "minimum": 0},
+        "satisfied": {"type": "integer", "minimum": 0},
+        "blocked": {"type": "integer", "minimum": 0},
+        "satisfied_ids": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+        "blocked_ids": {"type": "array", "items": {"type": "string"}, "uniqueItems": true}
+      },
+      "additionalProperties": false
+    },
+    "unknown": {
+      "type": "object",
+      "required": ["status", "categories", "blocker_codes"],
+      "properties": {
+        "status": {"enum": ["classified", "not_applicable"]},
+        "categories": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+        "blocker_codes": {"type": "array", "items": {"type": "string"}, "uniqueItems": true}
+      },
+      "additionalProperties": false
+    },
+    "provenance": {
+      "type": "object",
+      "required": ["role", "artifact_id", "sha256"],
+      "properties": {
+        "role": {"type": "string", "minLength": 1},
+        "artifact_id": {"type": "string", "minLength": 1},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      },
+      "additionalProperties": false
+    }
+  }
+}
