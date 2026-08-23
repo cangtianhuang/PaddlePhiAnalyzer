@@ -31,6 +31,10 @@ from ..frontend.artifact_materialization import (
     write_json,
 )
 from ..modeling.integer_ranges import domain_for_type, interval_fits
+from ..modeling.structured_expression import (
+    constant_bool,
+    is_structured_expression,
+)
 
 CONTRACT_SCHEMA_VERSION = 1
 _RECORD = Path('boundary-contracts.json')
@@ -127,74 +131,6 @@ def _status(value: object, *, observed_values: set[str]) -> str:
     if isinstance(value, str) and value in observed_values:
         return value
     return 'unknown'
-
-
-def _constant_bool(expression: object) -> bool | None:
-    if not isinstance(expression, dict):
-        return None
-    kind = expression.get('kind')
-    if kind == 'integer' and isinstance(expression.get('value'), int):
-        return expression['value'] != 0
-    if kind == 'cast':
-        return _constant_bool(expression.get('value'))
-    if kind == 'unary':
-        value = _constant_bool(expression.get('value'))
-        if value is None:
-            return None
-        if expression.get('operator') in {'!', 'not'}:
-            return not value
-        return value
-    if kind != 'binary':
-        return None
-    left = expression.get('left')
-    right = expression.get('right')
-    if (
-        isinstance(left, dict)
-        and isinstance(right, dict)
-        and left.get('kind') == 'integer'
-        and right.get('kind') == 'integer'
-        and isinstance(left.get('value'), int)
-        and isinstance(right.get('value'), int)
-    ):
-        left_value = left['value']
-        right_value = right['value']
-        operator = expression.get('operator')
-        if operator == '==':
-            return left_value == right_value
-        if operator == '!=':
-            return left_value != right_value
-        if operator == '<':
-            return left_value < right_value
-        if operator == '<=':
-            return left_value <= right_value
-        if operator == '>':
-            return left_value > right_value
-        if operator == '>=':
-            return left_value >= right_value
-    left_bool = _constant_bool(left)
-    right_bool = _constant_bool(right)
-    if left_bool is None or right_bool is None:
-        return None
-    if expression.get('operator') == '&&':
-        return left_bool and right_bool
-    if expression.get('operator') == '||':
-        return left_bool or right_bool
-    return None
-
-
-def _structured_expression(expression: object) -> bool:
-    if not isinstance(expression, dict):
-        return False
-    kind = expression.get('kind')
-    if kind in {'integer', 'variable'}:
-        return True
-    if kind in {'cast', 'unary'}:
-        return _structured_expression(expression.get('value'))
-    if kind == 'binary':
-        return _structured_expression(
-            expression.get('left')
-        ) and _structured_expression(expression.get('right'))
-    return False
 
 
 _SAFE_CAST_KINDS = {
@@ -863,10 +799,10 @@ def extract_contracts(
             condition_expression = value.get('expression')
             condition_supported = (
                 field == 'conditions'
-                and _structured_expression(condition_expression)
+                and is_structured_expression(condition_expression)
             )
             constant_value = (
-                _constant_bool(condition_expression)
+                constant_bool(condition_expression)
                 if field == 'conditions'
                 else None
             )
