@@ -266,3 +266,65 @@ def test_boundary_contracts_split_memory_bytes_offset_and_capacity(tmp_path):
     assert any(
         item['code'] == 'memory-capacity-unknown' for item in record['gaps']
     )
+
+
+def test_boundary_contracts_preserve_launch_geometry_and_thread_index_gaps(
+    tmp_path,
+):
+    semantic_value = _semantic()
+    semantic_value['kernel_model']['launches'] = [
+        {
+            'kernel': 'DeviceKernel',
+            'location': {'path': 'kernel.cu', 'line': 10, 'column': 2},
+        }
+    ]
+    semantic_value['kernel_model']['observations']['launch_contracts'] = [
+        {
+            'launch_id': 'launch-1',
+            'kernel': 'DeviceKernel',
+            'location': {'path': 'kernel.cu', 'line': 10, 'column': 2},
+            'geometry_status': 'observed',
+            'geometry': {
+                'grid': [
+                    {
+                        'status': 'observed',
+                        'range': {'min': 4, 'max': 4},
+                    }
+                ],
+                'block': [
+                    {
+                        'status': 'observed',
+                        'range': {'min': 32, 'max': 32},
+                    }
+                ],
+            },
+            'thread_indices': [
+                {
+                    'name': 'threadIdx.x',
+                    'status': 'unknown',
+                    'reason': 'coverage missing',
+                }
+            ],
+        }
+    ]
+    semantic = tmp_path / 'semantic.json'
+    semantic.write_text(json.dumps(semantic_value), encoding='utf-8')
+
+    bundle = prepare_boundary_contracts(
+        project_root=tmp_path, semantic=semantic
+    )
+    record = json.loads(
+        (bundle.directory / 'boundary-contracts.json').read_text()
+    )
+
+    assert any(
+        item['kind'] == 'launch-geometry' and item['status'] == 'observed'
+        for item in record['contracts']
+    )
+    assert any(
+        item['kind'] == 'thread-index' and item['status'] == 'unknown'
+        for item in record['contracts']
+    )
+    assert any(
+        item['code'] == 'thread-index-unknown' for item in record['gaps']
+    )

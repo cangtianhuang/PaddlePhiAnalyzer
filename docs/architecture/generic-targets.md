@@ -179,6 +179,12 @@ provenance 和 lifetime 证据。三类状态分别进入 `memory-bytes`、`memo
 `memory-capacity` contracts；任何未知项都会阻塞后续 proof，不能把 bytes 参数范围当成完整
 内存访问安全证明。
 
+Launch 还会生成 `observations.launch_contracts`：正数且有范围证据的 grid/block 维度可以记录
+为 `observed`，识别到的 `threadIdx`/`blockIdx`/`blockDim`/`gridDim` 等 built-in index 则保留
+其源码表达式，但 index 覆盖、同步、边界关系和实际访问范围默认是 `unknown`。后续契约按
+`launch-geometry`、`launch-dimension` 和 `thread-index` 分拆，不能用 launch 配置数值替代
+线程安全证明。
+
 输出的 `symbolic-paths` artifact 把 semantic、contracts、solver 配置、coverage 和 gap 纳入
 同一内容身份；任一上游 artifact 变化都会产生不同 lineage，而不会复用旧目录 bundle。
 

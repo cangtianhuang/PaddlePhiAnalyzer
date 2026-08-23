@@ -417,6 +417,132 @@ def _extract_contracts(
                         )
                         if status == 'unknown':
                             add_gap(code, message, memory_range)
+        launch_contracts = observations.get('launch_contracts')
+        has_launches = isinstance(model.get('launches'), list) and bool(
+            model.get('launches')
+        )
+        if launch_contracts is None:
+            if has_launches:
+                add_gap(
+                    'launch-contracts-missing',
+                    '语义模型包含 launch 但缺少 launch_contracts。',
+                )
+        elif not isinstance(launch_contracts, list):
+            add_gap(
+                'launch-contracts-invalid',
+                'launch contract 观察资料不是数组。',
+                launch_contracts,
+            )
+        else:
+            for launch in launch_contracts:
+                if not isinstance(launch, dict):
+                    add_gap(
+                        'launch-contract-invalid',
+                        'launch contract 条目无效。',
+                        launch,
+                    )
+                    continue
+                launch_id = str(launch.get('launch_id') or 'launch-contract')
+                geometry_status = (
+                    'observed'
+                    if launch.get('geometry_status') == 'observed'
+                    else 'unknown'
+                )
+                contracts.append(
+                    _contract(
+                        kind='launch-geometry',
+                        subject=launch_id,
+                        status=geometry_status,
+                        observation=launch,
+                        location=launch.get('location'),
+                        reason=(
+                            None
+                            if geometry_status == 'observed'
+                            else 'launch grid/block 几何范围尚未证明。'
+                        ),
+                    )
+                )
+                geometry = launch.get('geometry')
+                if isinstance(geometry, dict):
+                    for axis, dimensions in (
+                        ('grid', geometry.get('grid')),
+                        ('block', geometry.get('block')),
+                    ):
+                        if not isinstance(dimensions, list):
+                            add_gap(
+                                'launch-dimensions-invalid',
+                                f'launch {axis} 维度条目无效。',
+                                launch,
+                            )
+                            continue
+                        for index, dimension in enumerate(dimensions):
+                            status = (
+                                'observed'
+                                if isinstance(dimension, dict)
+                                and dimension.get('status') == 'observed'
+                                else 'unknown'
+                            )
+                            contracts.append(
+                                _contract(
+                                    kind='launch-dimension',
+                                    subject=f'{launch_id}:{axis}[{index}]',
+                                    status=status,
+                                    observation=dimension,
+                                    location=launch.get('location'),
+                                    reason=(
+                                        None
+                                        if status == 'observed'
+                                        else 'launch 维度可能为零、负数或未知。'
+                                    ),
+                                )
+                            )
+                            if status == 'unknown':
+                                add_gap(
+                                    'launch-dimension-unknown',
+                                    'launch 维度可能为零、负数或未知。',
+                                    dimension,
+                                )
+                indices = launch.get('thread_indices')
+                if not isinstance(indices, list):
+                    add_gap(
+                        'thread-indices-missing',
+                        'launch contract 缺少 thread_indices 数组。',
+                        launch,
+                    )
+                    indices = []
+                for index in indices:
+                    if not isinstance(index, dict):
+                        add_gap(
+                            'thread-index-invalid',
+                            'thread/block index 条目无效。',
+                            index,
+                        )
+                        continue
+                    status = (
+                        'observed'
+                        if index.get('status') == 'observed'
+                        else 'unknown'
+                    )
+                    contracts.append(
+                        _contract(
+                            kind='thread-index',
+                            subject=f'{launch_id}:{index.get("name", "unknown")}',
+                            status=status,
+                            observation=index,
+                            location=launch.get('location'),
+                            reason=(
+                                None
+                                if status == 'observed'
+                                else 'thread/block index 与 launch geometry 的覆盖关系尚未证明。'
+                            ),
+                        )
+                    )
+                    if status == 'unknown':
+                        add_gap(
+                            'thread-index-unknown',
+                            'thread/block index 与 launch geometry 的覆盖关系尚未证明。',
+                            index,
+                        )
         dtype = observations.get('dtype')
         if not isinstance(dtype, dict):
             add_gap('dtype-observation-missing', 'dtype 观察资料缺失。')

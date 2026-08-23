@@ -48,6 +48,7 @@ from .ir import (
     Variable,
     VoidType,
 )
+from .launch_contracts import summarize_launch
 from .loop_summaries import summarize_loop
 from .lowering import LoweringResult
 from .memory_ranges import summarize_memory_call
@@ -799,33 +800,46 @@ def build_kernel_semantic_model(
                 condition_record['loop_summary_id'] = loop_summary['loop_id']
             conditions.append(condition_record)
         elif isinstance(statement, Launch):
-            launches.append(
+            launch = {
+                'kernel': statement.kernel,
+                'grid': [
+                    _expr_summary(item, project_root=root)
+                    for item in statement.grid
+                ],
+                'block': [
+                    _expr_summary(item, project_root=root)
+                    for item in statement.block
+                ],
+                'shared_memory': _expr_summary(
+                    statement.shared_memory, project_root=root
+                ),
+                'stream': _expr_summary(statement.stream, project_root=root),
+                'arguments': [
+                    _expr_summary(item, project_root=root)
+                    for item in statement.arguments
+                ],
+                'location': _location(statement.meta, project_root=root),
+            }
+            launch['launch_id'] = _stable_id(
+                'launch-',
                 {
-                    'kernel': statement.kernel,
-                    'grid': [
-                        _expr_summary(item, project_root=root)
-                        for item in statement.grid
-                    ],
-                    'block': [
-                        _expr_summary(item, project_root=root)
-                        for item in statement.block
-                    ],
-                    'shared_memory': _expr_summary(
-                        statement.shared_memory, project_root=root
-                    ),
-                    'stream': _expr_summary(
-                        statement.stream, project_root=root
-                    ),
-                    'arguments': [
-                        _expr_summary(item, project_root=root)
-                        for item in statement.arguments
-                    ],
-                    'location': _location(statement.meta, project_root=root),
-                }
+                    'index': len(launches),
+                    'kernel': launch['kernel'],
+                    'location': launch['location'],
+                },
             )
+            launches.append(launch)
     for call in calls:
         if call['category'] == 'memory':
             memory_operations.append(call)
+    thread_index_expressions = [
+        _expr_summary(expression, project_root=root)
+        for expression in expression_nodes
+    ]
+    launch_contracts = [
+        summarize_launch(launch, thread_indices=thread_index_expressions)
+        for launch in launches
+    ]
 
     parameter_usage: list[dict[str, object]] = []
     for parameter in function.parameters:
@@ -933,6 +947,34 @@ def build_kernel_semantic_model(
                         'memory_range_id': memory_range['memory_range_id'],
                     }
                 )
+    for launch_contract in launch_contracts:
+        geometry = launch_contract.get('geometry')
+        if isinstance(geometry, dict):
+            for dimension in (
+                *geometry.get('grid', []),
+                *geometry.get('block', []),
+            ):
+                if (
+                    isinstance(dimension, dict)
+                    and dimension.get('status') != 'observed'
+                ):
+                    gaps.append(
+                        {
+                            'code': 'kernel-model-launch-dimension-unknown',
+                            'message': 'launch grid/block 维度尚未证明为正数。',
+                            'launch_id': launch_contract['launch_id'],
+                        }
+                    )
+        for index in launch_contract.get('thread_indices', []):
+            if isinstance(index, dict) and index.get('status') != 'observed':
+                gaps.append(
+                    {
+                        'code': 'kernel-model-thread-index-unknown',
+                        'message': 'thread/block index 与 launch geometry 的覆盖关系尚未证明。',
+                        'launch_id': launch_contract['launch_id'],
+                        'index': index.get('name'),
+                    }
+                )
     for loop_summary in loop_summaries:
         bound = loop_summary.get('iteration_bound')
         if not isinstance(bound, dict) or bound.get('status') != 'observed':
@@ -986,6 +1028,7 @@ def build_kernel_semantic_model(
             'byte_offset_calls': byte_offset_calls,
             'integer_operations': integer_operations,
             'memory_ranges': memory_ranges,
+            'launch_contracts': launch_contracts,
             'loop_summaries': loop_summaries,
             'dtype': {
                 'status': 'observed' if target_dtype else 'unknown',
@@ -1012,6 +1055,7 @@ def build_kernel_semantic_model(
             'launch_count': len(launches),
             'integer_operation_count': len(integer_operations),
             'memory_range_count': len(memory_ranges),
+            'launch_contract_count': len(launch_contracts),
             'loop_count': len(loop_summaries),
             'loop_bound_count': sum(
                 1

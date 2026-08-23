@@ -82,6 +82,11 @@ unknown contract。symbolic paths 不会静默展开无限迭代，Explorer 应�
 `cudaMemcpy`/`malloc` 的长度参数直接提升为安全访问结论。unknown 项会生成对应的 blocking
 contract gap，Explorer 应补充范围或来源证据后再选择后续 capability。
 
+当 semantic model 的 `observations.launch_contracts` 出现时，检查 grid/block 每一维的范围和
+`thread_indices`。正数维度只是 launch geometry evidence；`threadIdx`、`blockIdx`、`blockDim`
+和 `gridDim` 的覆盖关系、同步与访问边界仍须单独证明。对应的 `launch-geometry`、
+`launch-dimension`、`thread-index` unknown contract 不得被 launch 参数本身消除。
+
 `analysis.symbolic-paths` 绑定 `semantic-model` 和 `boundary-contracts` artifact，枚举有限
 分支并记录 Z3 `sat`/`unsat`/`unknown`。`sat` 只代表路径约束可满足，`safety` 仍是
 `unknown`；路径预算、表达式翻译、循环上界或契约缺口会继续传播。

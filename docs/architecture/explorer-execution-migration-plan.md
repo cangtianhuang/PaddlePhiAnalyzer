@@ -351,6 +351,14 @@ and unbound offsets remain unknown. Boundary contracts expose separate bytes, of
 records, and symbolic paths inherit their gaps without turning argument evidence into an access
 safety proof.
 
+- Slice 7.6 commit: `refactor: preserve launch geometry and thread index evidence conservatively`.
+
+Slice 7.6 adds `modeling.launch_contracts` for positive grid/block dimension ranges and recognized
+CUDA built-in index expressions. Geometry can be observed from explicit positive ranges, but thread
+index coverage, relation to geometry, synchronization, and kernel access bounds remain unknown.
+Boundary contracts split launch geometry, dimensions, and thread-index evidence; symbolic paths
+carry the resulting blockers without GPU execution or a mandatory launch-analysis step.
+
 ## 11. Global Acceptance Gates
 
 Every implementation phase must run:
