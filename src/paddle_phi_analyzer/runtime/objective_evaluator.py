@@ -35,6 +35,15 @@ class RuleEvaluation:
 RuleEvaluator = Callable[[ObjectiveEvaluationContext], RuleEvaluation]
 
 
+def _reference_id(reference: Mapping[str, object]) -> str:
+    """Read the stable ID from any stage-specific artifact reference."""
+    for key in ('artifact_id', 'contract_id', 'path_id', 'proof_id'):
+        value = reference.get(key)
+        if isinstance(value, str) and value:
+            return value
+    return ''
+
+
 def _semantic_complete(context: ObjectiveEvaluationContext) -> RuleEvaluation:
     semantic = context.semantic
     model = semantic.get('kernel_model')
@@ -78,7 +87,7 @@ def _contracts_observed(context: ObjectiveEvaluationContext) -> RuleEvaluation:
     return RuleEvaluation(
         satisfied,
         'all boundary contracts must be observed without contract gaps',
-        (str(context.contracts_ref.get('artifact_id', '')),),
+        (_reference_id(context.contracts_ref),),
         tuple(gap_ids_from_records(context.contracts)),
     )
 
@@ -116,7 +125,7 @@ def _paths_covered(context: ObjectiveEvaluationContext) -> RuleEvaluation:
     return RuleEvaluation(
         satisfied,
         'all finite symbolic paths must be covered and satisfiable',
-        (str(context.paths_ref.get('artifact_id', '')),),
+        (_reference_id(context.paths_ref),),
         tuple(gap_ids_from_records(context.paths)),
     )
 
@@ -226,9 +235,9 @@ def evaluate_objectives(
             (
                 'contracts',
                 context.contracts_ref,
-                context.contracts_ref.get('artifact_id'),
+                _reference_id(context.contracts_ref),
             ),
-            ('paths', context.paths_ref, context.paths_ref.get('artifact_id')),
+            ('paths', context.paths_ref, _reference_id(context.paths_ref)),
         )
     )
     return {

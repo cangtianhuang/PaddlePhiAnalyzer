@@ -24,6 +24,7 @@ from .adapter_support import (
 )
 from .capability_api import CapabilityContext, CapabilityInputError
 from .capability_contracts import AdapterResult
+from .contract_primitives import content_id
 from .objective_evaluator import (
     ObjectiveEvaluationContext,
     evaluate_objectives,
@@ -59,6 +60,25 @@ def _semantic_lower(context: CapabilityContext) -> AdapterResult:
         entry_type=entry_type,
         target_dtype=target_dtype,
     )
+    gaps = []
+    persisted_gaps = semantic.get('gaps', [])
+    if isinstance(persisted_gaps, list):
+        for item in persisted_gaps:
+            if not isinstance(item, dict):
+                continue
+            code = str(item.get('code') or 'semantic-lowering-gap')
+            statement = str(
+                item.get('message') or 'semantic lowering remains incomplete'
+            )
+            item['gap_id'] = content_id(
+                'gap',
+                {
+                    'capability_id': capability_id,
+                    'code': code,
+                    'statement': statement,
+                    'upstream_identity': item.get('gap_id') or item,
+                },
+            )
     ref = context.draft_json(
         'semantic-model',
         'generic-kernel-semantic-model-v1',
@@ -74,19 +94,22 @@ def _semantic_lower(context: CapabilityContext) -> AdapterResult:
             'target_dtype': target_dtype,
         },
     )
-    gaps = tuple(
-        gap(
-            capability_id=capability_id,
-            code=str(item.get('code') or 'semantic-lowering-gap'),
-            statement=str(
-                item.get('message') or 'semantic lowering remains incomplete'
-            ),
-            identity=item.get('gap_id') or item,
-            evidence=(ref.artifact_id, ast_id),
-        )
-        for item in semantic.get('gaps', [])
-        if isinstance(item, dict)
-    )
+    if isinstance(persisted_gaps, list):
+        for item in persisted_gaps:
+            if not isinstance(item, dict):
+                continue
+            event_gap = gap(
+                capability_id=capability_id,
+                code=str(item.get('code') or 'semantic-lowering-gap'),
+                statement=str(
+                    item.get('message')
+                    or 'semantic lowering remains incomplete'
+                ),
+                identity=item.get('gap_id') or item,
+                evidence=(ref.artifact_id, ast_id),
+            )
+            gaps.append(event_gap)
+    gaps = tuple(gaps)
     return AdapterResult(
         capability_id=capability_id,
         status='incomplete' if gaps else 'ok',

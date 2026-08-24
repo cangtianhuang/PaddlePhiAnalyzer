@@ -78,6 +78,7 @@ def test_objective_evaluation_namespaces_multiple_obligations():
         'memory-safety:semantic',
         'memory-safety:paths',
     ]
+    assert result['obligations'][1]['evidence'] == ['paths']
 
 
 def test_unknown_rule_produces_structured_unknown_blocker():
