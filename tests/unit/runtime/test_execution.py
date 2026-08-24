@@ -11,7 +11,7 @@ from paddle_phi_analyzer.runtime.capabilities import (
     CapabilityRegistry,
 )
 from paddle_phi_analyzer.runtime.capability_api import CapabilityContext
-from paddle_phi_analyzer.runtime.contracts import (
+from paddle_phi_analyzer.runtime.contract_models import (
     AdapterResult,
     ArtifactDraft,
     CapabilityResult,
@@ -22,7 +22,7 @@ from paddle_phi_analyzer.runtime.execution import (
     ExecutionRequest,
     ExplorerRuntime,
 )
-from paddle_phi_analyzer.runtime.session import SessionStore
+from paddle_phi_analyzer.runtime.session_store import SessionStore
 
 
 def _run_concurrent_attempt(

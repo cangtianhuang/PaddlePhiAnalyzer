@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from .. import __version__
 from .adapter_support import (
     artifact_reference,
@@ -362,4 +364,90 @@ def _evidence_review(context: CapabilityContext) -> AdapterResult:
                 evidence=(ref.artifact_id, *reviewed_artifacts),
             ),
         ),
+    )
+
+
+def register_evidence_capabilities(registry: Any) -> None:
+    """Register evidence and external-contract capabilities."""
+    from .capabilities import (
+        CapabilityDescriptor,
+        CapabilityInputSpec,
+        CapabilityOutputSpec,
+    )
+
+    registry.register(
+        CapabilityDescriptor(
+            capability_id='evidence.external-contract',
+            version='1',
+            description='Record an explicitly supplied external API contract',
+            produces=('external-contract',),
+            outputs=(
+                CapabilityOutputSpec(
+                    'external-contract', ('external-contract-v1',)
+                ),
+            ),
+            effects=('accept-external-evidence',),
+            failure_modes=('blocked', 'incomplete', 'recoverable'),
+        ),
+        _external_contract,
+    )
+    registry.register(
+        CapabilityDescriptor(
+            capability_id='evidence.conflict',
+            version='1',
+            description='Record immutable conflicting evidence without overwriting sources',
+            produces=('evidence-conflict',),
+            inputs=(
+                CapabilityInputSpec('source_artifacts', cardinality='many'),
+            ),
+            outputs=(
+                CapabilityOutputSpec(
+                    'evidence-conflict', ('evidence-conflict-v1',)
+                ),
+            ),
+            failure_modes=('incomplete', 'blocked', 'recoverable'),
+        ),
+        _evidence_conflict,
+    )
+    registry.register(
+        CapabilityDescriptor(
+            capability_id='evidence.reconcile',
+            version='1',
+            description='Append a resolution record for one evidence conflict',
+            produces=('evidence-reconciliation',),
+            inputs=(
+                CapabilityInputSpec(
+                    'conflict_artifact',
+                    ('evidence-conflict',),
+                    ('evidence-conflict-v1',),
+                ),
+                CapabilityInputSpec('evidence_artifacts', cardinality='many'),
+            ),
+            outputs=(
+                CapabilityOutputSpec(
+                    'evidence-reconciliation',
+                    ('evidence-reconciliation-v1',),
+                ),
+            ),
+            failure_modes=('blocked', 'recoverable'),
+        ),
+        _evidence_reconcile,
+    )
+    registry.register(
+        CapabilityDescriptor(
+            capability_id='evidence.review',
+            version='1',
+            description='Append optional review evidence for selected artifacts',
+            produces=('evidence-review',),
+            inputs=(
+                CapabilityInputSpec('reviewed_artifacts', cardinality='many'),
+            ),
+            outputs=(
+                CapabilityOutputSpec(
+                    'evidence-review', ('evidence-review-v1',)
+                ),
+            ),
+            failure_modes=('blocked', 'recoverable'),
+        ),
+        _evidence_review,
     )

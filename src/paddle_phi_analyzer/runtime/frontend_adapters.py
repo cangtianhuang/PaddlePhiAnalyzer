@@ -10,6 +10,7 @@ import json
 import shutil
 import tempfile
 from pathlib import Path
+from typing import Any
 
 from .. import __version__
 from ..frontend.ast_artifact import prepare_ast_artifact
@@ -316,4 +317,62 @@ def _ast_build(context: CapabilityContext) -> AdapterResult:
             ),
         ),
         gaps=gaps,
+    )
+
+
+def register_frontend_capabilities(registry: Any) -> None:
+    """Register frontend capabilities with the runtime registry."""
+    from .capabilities import (
+        CapabilityDescriptor,
+        CapabilityInputSpec,
+        CapabilityOutputSpec,
+    )
+
+    registry.register(
+        CapabilityDescriptor(
+            capability_id='frontend.inventory',
+            version='1',
+            description='Inventory files in the current session scope',
+            produces=('inventory',),
+            outputs=(CapabilityOutputSpec('inventory', ('inventory-v1',)),),
+            failure_modes=('blocked', 'incomplete', 'recoverable'),
+        ),
+        _inventory,
+    )
+    registry.register(
+        CapabilityDescriptor(
+            capability_id='frontend.kernel-discover',
+            version='1',
+            description='Discover Paddle registration variants from an inventory',
+            consumes=('inventory',),
+            produces=('kernel-discovery',),
+            inputs=(
+                CapabilityInputSpec(
+                    'inventory_artifact',
+                    ('inventory',),
+                    ('inventory-v1',),
+                ),
+            ),
+            outputs=(
+                CapabilityOutputSpec(
+                    'kernel-discovery', ('kernel-discovery-v1',)
+                ),
+            ),
+            failure_modes=('blocked', 'incomplete', 'recoverable'),
+        ),
+        _kernel_discover,
+    )
+    registry.register(
+        CapabilityDescriptor(
+            capability_id='frontend.ast-build',
+            version='1',
+            description='Build a normalized Clang AST artifact',
+            produces=('ast',),
+            outputs=(
+                CapabilityOutputSpec('ast', ('generic-ast-manifest-v1',)),
+            ),
+            effects=('read-source', 'read-toolchain'),
+            failure_modes=('blocked', 'incomplete', 'recoverable'),
+        ),
+        _ast_build,
     )

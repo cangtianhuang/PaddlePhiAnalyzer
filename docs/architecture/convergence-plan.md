@@ -55,7 +55,7 @@ analysis.acceptance
 
 ### Phase 1: Identity and scope
 
-涉及 `frontend/workspace.py`、`frontend/target.py`、`runtime/session.py`、`runtime/contracts.py`、source-lock/target schemas 和配置 fixture。
+涉及 `frontend/workspace.py`、`frontend/target.py`、`runtime/session_store.py`、`runtime/contract_models.py`、source-lock/target schemas 和配置 fixture。
 
 - 用 `KernelTarget` 替代 `AnalysisTarget`/`TargetDescriptor` 双模型。
 - source lock 升为 v2，只保留 `schema_version`、`workspace`、`commit`；target config 升为 v2，删除重复 `paddle_commit`、`kind`、`language`、`rule_set`。
@@ -66,7 +66,7 @@ analysis.acceptance
 
 ### Phase 2: Runtime request and draft boundary
 
-涉及 `runtime/capability_api.py`、`runtime/execution.py`、`runtime/capabilities.py`、`runtime/contracts.py`、`runtime/__init__.py` 和 adapter tests。
+涉及 `runtime/capability_api.py`、`runtime/execution.py`、`runtime/capabilities.py`、`runtime/contract_models.py`、`runtime/__init__.py` 和 adapter tests。
 
 - `CapabilityContext` 分离 `parameters` 与 named artifact inputs；删除 payload 根字段推导和重复 `input_artifacts`。
 - 新增内部 `AdapterResult`，将 `CapabilityResult` 收敛为 Runtime 已 materialize 的结果。
@@ -77,7 +77,7 @@ analysis.acceptance
 
 ### Phase 3: Single artifact materialization
 
-涉及 `frontend/ast_artifact.py`、`modeling/semantic_analysis.py`、`analysis/boundary_contracts.py`、`analysis/symbolic_paths.py`、`analysis/proof.py`、`reporting/analysis_report.py`、`frontend/artifact_materialization.py` 和 `runtime/adapters.py`。
+涉及 `frontend/ast_artifact.py`、`modeling/semantic_analysis.py`、`analysis/boundary_contracts.py`、`analysis/symbolic_paths.py`、`analysis/proof.py`、`reporting/analysis_report.py` 和 `runtime` domain adapters。
 
 - 各领域保留纯 record builder；删除 `prepare_*`、`*Bundle`、旧目录 manifest、旧 loader 和 `.workspace/*-artifacts` 写入。
 - AST 保留 `.workspace/cache/clang-ast`，但 AST capability 只返回一个 Runtime draft。
@@ -112,13 +112,15 @@ typed `AstNode` 仍需要的 helper，`frontend/file_inventory.py` 和
 
 ### Phase 6: Internal module split
 
-Capability adapter 的 domain locality 已完成：`runtime/adapters.py` 只保留注册 facade；
-`frontend_adapters.py`、`analysis_adapters.py`、`evidence_adapters.py` 和
-`acceptance_adapters.py` 分别承载对应 domain 的 handler。跨 domain 只通过窄的
+Capability adapter 的 domain locality 已完成：`frontend_adapters.py`、
+`analysis_adapters.py`、`evidence_adapters.py` 和 `acceptance_adapters.py` 分别承载
+对应 domain 的 handler 及 descriptor registration。`CapabilityRegistry` 直接调用四个
+domain 注册入口，不再经过 central registration facade。跨 domain 只通过窄的
 `adapter_support.py` 共享 payload、binding、claim/gap 和 recovery 原语。
 
-剩余的 `runtime/contracts.py`、`runtime/session.py` 拆分仍需在行为和 schema 稳定后进行。
-按 capability/domain 拆文件，不增加新的公共接口；每次拆分保持 catalog、lineage 和事件
+`runtime/contract_models.py` 和 `runtime/session_store.py` 是唯一的内部模型与 session
+store 模块；旧的 `contracts.py`、`session.py` 和 `adapters.py` 转发层已删除。按
+capability/domain 拆文件，不增加新的公共接口；每次拆分保持 catalog、lineage 和事件
 语义不变。
 
 ## Guardrails

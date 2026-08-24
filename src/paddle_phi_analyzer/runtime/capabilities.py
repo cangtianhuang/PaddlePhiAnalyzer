@@ -183,10 +183,16 @@ class CapabilityRegistry:
             self._register_defaults()
 
     def _register_defaults(self) -> None:
-        from .adapters import register_capabilities
+        from .acceptance_adapters import register_acceptance_capabilities
+        from .analysis_adapters import register_analysis_capabilities
+        from .evidence_adapters import register_evidence_capabilities
+        from .frontend_adapters import register_frontend_capabilities
         from .native_capabilities import register_native_capabilities
 
-        register_capabilities(self)
+        register_frontend_capabilities(self)
+        register_analysis_capabilities(self)
+        register_evidence_capabilities(self)
+        register_acceptance_capabilities(self)
         register_native_capabilities(self)
 
     def register(

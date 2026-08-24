@@ -11,13 +11,13 @@ from paddle_phi_analyzer.runtime.capabilities import (
     CapabilityRegistry,
 )
 from paddle_phi_analyzer.runtime.capability_api import CapabilityContext
-from paddle_phi_analyzer.runtime.contracts import CapabilityResult
+from paddle_phi_analyzer.runtime.contract_models import CapabilityResult
 from paddle_phi_analyzer.runtime.execution import (
     ArtifactBinding,
     ExecutionRequest,
     ExplorerRuntime,
 )
-from paddle_phi_analyzer.runtime.session import SessionStore
+from paddle_phi_analyzer.runtime.session_store import SessionStore
 
 
 def _session_root(root: Path) -> tuple[Path, Path, Path]:

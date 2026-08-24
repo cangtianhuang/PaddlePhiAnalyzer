@@ -9,7 +9,7 @@ from paddle_phi_analyzer.runtime.artifacts import (
     ArtifactStore,
 )
 from paddle_phi_analyzer.runtime.capabilities import CapabilityRegistry
-from paddle_phi_analyzer.runtime.contracts import (
+from paddle_phi_analyzer.runtime.contract_models import (
     ArtifactRef,
     CapabilityResult,
     Claim,
@@ -24,7 +24,7 @@ from paddle_phi_analyzer.runtime.execution import (
     ExecutionRequest,
     ExplorerRuntime,
 )
-from paddle_phi_analyzer.runtime.session import SessionStore
+from paddle_phi_analyzer.runtime.session_store import SessionStore
 
 
 def _config(root: Path) -> tuple[Path, Path, Path]:

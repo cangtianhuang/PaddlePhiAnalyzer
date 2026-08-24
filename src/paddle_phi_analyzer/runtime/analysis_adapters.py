@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from z3 import get_version_string
 
 from .. import __version__
@@ -264,6 +266,150 @@ def _symbolic_paths(context: CapabilityContext) -> AdapterResult:
             ),
         ),
         gaps=result_gaps,
+    )
+
+
+def register_analysis_capabilities(registry: Any) -> None:
+    """Register semantic, analysis, and reporting capabilities."""
+    from .capabilities import (
+        CapabilityDescriptor,
+        CapabilityInputSpec,
+        CapabilityOutputSpec,
+    )
+
+    registry.register(
+        CapabilityDescriptor(
+            capability_id='modeling.semantic-lower',
+            version='1',
+            description='Lower a normalized AST into conservative kernel semantics',
+            consumes=('ast',),
+            produces=('semantic-model',),
+            inputs=(
+                CapabilityInputSpec(
+                    'ast_artifact', ('ast',), ('generic-ast-manifest-v1',)
+                ),
+            ),
+            outputs=(
+                CapabilityOutputSpec(
+                    'semantic-model', ('generic-kernel-semantic-model-v1',)
+                ),
+            ),
+            failure_modes=('blocked', 'incomplete', 'recoverable'),
+        ),
+        _semantic_lower,
+    )
+    registry.register(
+        CapabilityDescriptor(
+            capability_id='analysis.boundary-contracts',
+            version='1',
+            description='Derive boundary contracts from semantic evidence',
+            consumes=('semantic-model',),
+            produces=('boundary-contracts',),
+            inputs=(
+                CapabilityInputSpec(
+                    'semantic_artifact',
+                    ('semantic-model',),
+                    ('generic-kernel-semantic-model-v1',),
+                ),
+            ),
+            outputs=(
+                CapabilityOutputSpec(
+                    'boundary-contracts', ('boundary-contracts-v1',)
+                ),
+            ),
+            failure_modes=('blocked', 'incomplete', 'recoverable'),
+        ),
+        _boundary_contracts,
+    )
+    registry.register(
+        CapabilityDescriptor(
+            capability_id='analysis.symbolic-paths',
+            version='1',
+            description='Enumerate bounded symbolic paths from semantic contracts',
+            consumes=('semantic-model', 'boundary-contracts'),
+            produces=('symbolic-paths',),
+            inputs=(
+                CapabilityInputSpec(
+                    'semantic_artifact',
+                    ('semantic-model',),
+                    ('generic-kernel-semantic-model-v1',),
+                ),
+                CapabilityInputSpec(
+                    'contracts_artifact',
+                    ('boundary-contracts',),
+                    ('boundary-contracts-v1',),
+                ),
+            ),
+            outputs=(
+                CapabilityOutputSpec('symbolic-paths', ('symbolic-paths-v1',)),
+            ),
+            requires=('solver:z3',),
+            effects=('read-solver',),
+            failure_modes=('blocked', 'incomplete', 'recoverable'),
+        ),
+        _symbolic_paths,
+    )
+    registry.register(
+        CapabilityDescriptor(
+            capability_id='analysis.proof',
+            version='1',
+            description='Assess generic static proof obligations from evidence artifacts',
+            consumes=('semantic-model', 'boundary-contracts', 'symbolic-paths'),
+            produces=('proof',),
+            inputs=(
+                CapabilityInputSpec(
+                    'semantic_artifact',
+                    ('semantic-model',),
+                    ('generic-kernel-semantic-model-v1',),
+                ),
+                CapabilityInputSpec(
+                    'contracts_artifact',
+                    ('boundary-contracts',),
+                    ('boundary-contracts-v1',),
+                ),
+                CapabilityInputSpec(
+                    'paths_artifact',
+                    ('symbolic-paths',),
+                    ('symbolic-paths-v1',),
+                ),
+            ),
+            outputs=(CapabilityOutputSpec('proof', ('proof-v1',)),),
+            failure_modes=('blocked', 'incomplete', 'recoverable'),
+        ),
+        _generic_proof,
+    )
+    registry.register(
+        CapabilityDescriptor(
+            capability_id='report.analysis',
+            version='1',
+            description='Render deterministic JSON and Markdown evidence report',
+            consumes=('boundary-contracts', 'symbolic-paths', 'proof'),
+            produces=('analysis-report',),
+            inputs=(
+                CapabilityInputSpec(
+                    'contracts_artifact',
+                    ('boundary-contracts',),
+                    ('boundary-contracts-v1',),
+                ),
+                CapabilityInputSpec(
+                    'paths_artifact',
+                    ('symbolic-paths',),
+                    ('symbolic-paths-v1',),
+                ),
+                CapabilityInputSpec(
+                    'proof_artifact',
+                    ('proof',),
+                    ('proof-v1',),
+                ),
+            ),
+            outputs=(
+                CapabilityOutputSpec(
+                    'analysis-report', ('analysis-report-v1',)
+                ),
+            ),
+            failure_modes=('blocked', 'incomplete', 'recoverable'),
+        ),
+        _generic_report,
     )
 
 

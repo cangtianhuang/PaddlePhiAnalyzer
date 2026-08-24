@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from .. import __version__
 from ..analysis.evidence_coverage import (
     EvidenceProjectionError,
@@ -410,4 +412,67 @@ def _acceptance(context: CapabilityContext) -> AdapterResult:
             ),
         ),
         gaps=gaps,
+    )
+
+
+def register_acceptance_capabilities(registry: Any) -> None:
+    """Register the acceptance gate capability."""
+    from .capabilities import (
+        CapabilityDescriptor,
+        CapabilityInputSpec,
+        CapabilityOutputSpec,
+    )
+
+    registry.register(
+        CapabilityDescriptor(
+            capability_id='analysis.acceptance',
+            version='1',
+            description='Evaluate objective proof obligations without ordering assumptions',
+            consumes=(
+                'proof',
+                'analysis-report',
+                'evidence-conflict',
+                'evidence-reconciliation',
+            ),
+            produces=('acceptance',),
+            inputs=(
+                CapabilityInputSpec(
+                    'proof_artifact',
+                    ('proof',),
+                    ('proof-v1',),
+                ),
+                CapabilityInputSpec(
+                    'report_artifact',
+                    ('analysis-report',),
+                    ('analysis-report-v1',),
+                    cardinality='optional',
+                    required=False,
+                ),
+                CapabilityInputSpec(
+                    'conflict_artifacts',
+                    ('evidence-conflict',),
+                    ('evidence-conflict-v1',),
+                    cardinality='many',
+                    required=False,
+                ),
+                CapabilityInputSpec(
+                    'reconciliation_artifacts',
+                    ('evidence-reconciliation',),
+                    ('evidence-reconciliation-v1',),
+                    cardinality='many',
+                    required=False,
+                ),
+            ),
+            outputs=(
+                CapabilityOutputSpec('acceptance', ('acceptance-gate-v1',)),
+            ),
+            acceptance_obligations=('boundary-safety-v1',),
+            failure_modes=(
+                'blocked',
+                'incomplete',
+                'recoverable',
+                'integrity_error',
+            ),
+        ),
+        _acceptance,
     )
