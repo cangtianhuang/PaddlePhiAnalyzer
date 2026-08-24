@@ -11,6 +11,7 @@ from ..analysis.evidence_coverage import (
     project_evidence_provenance,
     validate_proof_evidence,
 )
+from ..canonical_io import sha256_file
 from .adapter_support import (
     artifact_reference,
     bound_ids,
@@ -29,6 +30,7 @@ from .evidence_contracts import (
     EvidenceReconciliation,
     RecoveryObligation,
 )
+from .objectives import ObjectiveError, parse_objective_contract
 
 _TOOL_VERSION = __version__
 
@@ -45,6 +47,56 @@ def _acceptance(context: CapabilityContext) -> AdapterResult:
     reconciliation_ids = bound_ids(context, 'reconciliation_artifacts')
     proof_payload = load_payload(context, proof_id)
     proof_ref = context.artifacts.ref(proof_id)
+    objective_artifact_ids: tuple[str, ...] = ()
+    if proof_payload.get('format') == 'proof-v2':
+        expected_bindings = tuple(
+            item.to_dict() for item in context.session.policy.objective_bindings
+        )
+        actual_bindings = proof_payload.get('objective_bindings')
+        if actual_bindings != list(expected_bindings):
+            raise ArtifactIntegrityError(
+                'proof objective bindings do not match session policy'
+            )
+        objective_artifact_ids = tuple(
+            item.artifact_id
+            for item in context.session.policy.objective_bindings
+        )
+        if not set(objective_artifact_ids).issubset(proof_ref.inputs):
+            raise ArtifactIntegrityError(
+                'proof objective bindings are missing from artifact lineage'
+            )
+        for binding in context.session.policy.objective_bindings:
+            try:
+                objective_path = (context.project_root / binding.path).resolve()
+                if not objective_path.is_relative_to(
+                    context.project_root.resolve()
+                ):
+                    raise ObjectiveError(
+                        f'objective source path is outside project: {binding.objective_id}'
+                    )
+                if sha256_file(objective_path) != binding.sha256:
+                    raise ObjectiveError(
+                        f'objective source hash differs: {binding.objective_id}'
+                    )
+                loaded = context.artifacts.load(binding.artifact_id)
+                payload = loaded['payload']
+                if (
+                    not isinstance(payload, dict)
+                    or payload.get('objective_id') != binding.objective_id
+                    or payload.get('version') != binding.version
+                    or context.artifacts.ref(binding.artifact_id).content_sha256
+                    != binding.artifact_sha256
+                ):
+                    raise ObjectiveError(
+                        f'objective artifact does not match binding: {binding.objective_id}'
+                    )
+                parse_objective_contract(payload)
+            except (
+                ObjectiveError,
+                ArtifactIntegrityError,
+                ValueError,
+            ) as error:
+                raise ArtifactIntegrityError(str(error)) from error
     proof_binding_ids: list[str] = []
     for field in ('semantic', 'contracts', 'paths'):
         reference = proof_payload.get(field)
@@ -105,6 +157,24 @@ def _acceptance(context: CapabilityContext) -> AdapterResult:
         isinstance(item, dict) for item in obligations
     ):
         raise CapabilityInputError('generic proof obligations must be objects')
+    if proof_payload.get('format') == 'proof-v2':
+        expected_obligation_ids = {
+            f'{objective.objective_id}:{obligation.obligation_id}'
+            for binding in context.session.policy.objective_bindings
+            for objective in (
+                parse_objective_contract(
+                    context.artifacts.load(binding.artifact_id)['payload']
+                ),
+            )
+            for obligation in objective.obligations
+        }
+        actual_obligation_ids = {
+            item.get('id') for item in obligations if isinstance(item, dict)
+        }
+        if actual_obligation_ids != expected_obligation_ids:
+            raise ArtifactIntegrityError(
+                'proof obligation coverage does not match objective policy'
+            )
     try:
         proof_projection = validate_proof_evidence(proof_payload)
     except EvidenceProjectionError as error:
@@ -143,7 +213,12 @@ def _acceptance(context: CapabilityContext) -> AdapterResult:
         ),
     ]
     report_payload: dict[str, object] | None = None
-    inputs = [proof_id, *conflict_ids, *reconciliation_ids]
+    inputs = [
+        proof_id,
+        *objective_artifact_ids,
+        *conflict_ids,
+        *reconciliation_ids,
+    ]
     report_ref_payload: dict[str, object] | None = None
     if isinstance(report_id, str):
         report_payload = load_payload(context, report_id)
@@ -195,6 +270,20 @@ def _acceptance(context: CapabilityContext) -> AdapterResult:
         'supported_static': 'SUPPORTED_STATIC',
         'unknown': 'UNKNOWN',
     }[result]
+    if proof_payload.get('format') == 'proof-v2':
+        allowed_sets = [
+            set(
+                parse_objective_contract(
+                    context.artifacts.load(binding.artifact_id)['payload']
+                ).allowed_results
+            )
+            for binding in context.session.policy.objective_bindings
+        ]
+        allowed_results = set.intersection(*allowed_sets)
+        if formal_result not in allowed_results:
+            raise ArtifactIntegrityError(
+                f'acceptance result is not allowed by objective policy: {formal_result}'
+            )
     conflicts: dict[str, EvidenceConflict] = {}
     for conflict_id in conflict_ids:
         conflict_payload = load_payload(context, conflict_id)
@@ -332,6 +421,9 @@ def _acceptance(context: CapabilityContext) -> AdapterResult:
     payload = {
         'schema_version': 1,
         'objective_ids': list(context.session.policy.objective_ids),
+        'objective_bindings': [
+            item.to_dict() for item in context.session.policy.objective_bindings
+        ],
         'result': formal_result,
         'proof': {
             'kind': 'artifact',

@@ -23,6 +23,7 @@
   "properties": {
     "schema_version": {"const": 1},
     "objective_ids": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+    "objective_bindings": {"type": "array", "items": {"type": "object"}, "uniqueItems": true},
     "result": {"enum": ["BUG", "CLEAN_REJECT", "SUPPORTED_STATIC", "UNKNOWN"]},
     "proof": {"$ref": "#/$defs/reference"},
     "report": {"type": ["object", "null"]},

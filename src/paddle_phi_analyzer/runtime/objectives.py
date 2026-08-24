@@ -172,6 +172,15 @@ def load_objective_contract(path: Path) -> ObjectiveContract:
         raise ObjectiveError('objective contract fields are invalid')
     if payload.get('schema_version') != OBJECTIVE_SCHEMA_VERSION:
         raise ObjectiveError('unsupported objective schema version')
+    return parse_objective_contract(payload)
+
+
+def parse_objective_contract(payload: object) -> ObjectiveContract:
+    payload = _object(payload, 'objective contract')
+    if set(payload) != _OBJECTIVE_FIELDS:
+        raise ObjectiveError('objective contract fields are invalid')
+    if payload.get('schema_version') != OBJECTIVE_SCHEMA_VERSION:
+        raise ObjectiveError('unsupported objective schema version')
     applicability_payload = _object(payload['applicability'], 'applicability')
     if set(applicability_payload) - _APPLICABILITY_FIELDS:
         raise ObjectiveError('objective applicability fields are invalid')

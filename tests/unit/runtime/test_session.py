@@ -121,13 +121,32 @@ def _config(root: Path) -> tuple[Path, Path, Path]:
                 },
                 'obligations': [
                     {
-                        'id': 'boundary',
-                        'description': 'fixture boundary obligation',
-                        'rule_id': 'boundary-safety',
+                        'id': 'semantic-complete',
+                        'description': 'fixture semantic obligation',
+                        'rule_id': 'semantic-complete',
                         'required_evidence': [
                             {'kind': 'semantic', 'schema': 'semantic-v1'}
                         ],
-                    }
+                    },
+                    {
+                        'id': 'boundary-contracts-observed',
+                        'description': 'fixture contract obligation',
+                        'rule_id': 'boundary-contracts-observed',
+                        'required_evidence': [
+                            {
+                                'kind': 'contracts',
+                                'schema': 'boundary-contracts-v1',
+                            }
+                        ],
+                    },
+                    {
+                        'id': 'symbolic-paths-covered',
+                        'description': 'fixture paths obligation',
+                        'rule_id': 'symbolic-paths-covered',
+                        'required_evidence': [
+                            {'kind': 'paths', 'schema': 'symbolic-paths-v1'}
+                        ],
+                    },
                 ],
                 'allowed_results': [
                     'BUG',

@@ -8,7 +8,6 @@ from z3 import get_version_string
 
 from .. import __version__
 from ..analysis.boundary_contracts import extract_contracts
-from ..analysis.proof import build_proof_record
 from ..analysis.symbolic_paths import build_symbolic_path_records
 from ..frontend.clang_ast import AstUnit
 from ..modeling.semantic_analysis import analyze_semantic_ast
@@ -25,6 +24,15 @@ from .adapter_support import (
 )
 from .capability_api import CapabilityContext, CapabilityInputError
 from .capability_contracts import AdapterResult
+from .objective_evaluator import (
+    ObjectiveEvaluationContext,
+    evaluate_objectives,
+)
+from .objectives import (
+    ObjectiveBinding,
+    ObjectiveError,
+    parse_objective_contract,
+)
 
 _TOOL_VERSION = __version__
 
@@ -439,6 +447,28 @@ def _generic_proof(context: CapabilityContext) -> AdapterResult:
     semantic_ref = context.artifacts.ref(semantic_id)
     contract_ref = context.artifacts.ref(contract_id)
     paths_ref = context.artifacts.ref(paths_id)
+    objectives: list[tuple[object, ObjectiveBinding]] = []
+    objective_ids: list[str] = []
+    objective_artifacts: list[str] = []
+    for binding in context.session.policy.objective_bindings:
+        try:
+            loaded = context.artifacts.load(binding.artifact_id)
+            ref = context.artifacts.ref(binding.artifact_id)
+            payload = loaded['payload']
+            if (
+                ref.content_sha256 != binding.artifact_sha256
+                or not isinstance(payload, dict)
+                or payload.get('objective_id') != binding.objective_id
+                or payload.get('version') != binding.version
+            ):
+                raise ObjectiveError(
+                    f'objective artifact does not match binding: {binding.objective_id}'
+                )
+            objectives.append((parse_objective_contract(payload), binding))
+            objective_ids.append(binding.objective_id)
+            objective_artifacts.append(binding.artifact_id)
+        except (ObjectiveError, ValueError, KeyError) as error:
+            raise CapabilityInputError(str(error)) from error
     path_coverage = paths_payload.get('coverage')
     if not isinstance(path_coverage, dict):
         raise CapabilityInputError(
@@ -449,22 +479,32 @@ def _generic_proof(context: CapabilityContext) -> AdapterResult:
         'artifact_id': semantic_id,
         'sha256': semantic_ref.content_sha256,
     }
-    proof = build_proof_record(
-        semantic=semantic_payload,
-        semantic_ref=semantic_ref_payload,
-        contract_record=contract_payload,
-        contract_reference={
-            'contract_id': contract_id,
-            'manifest_sha256': contract_ref.content_sha256,
-            'record_sha256': contract_ref.content_sha256,
-        },
-        path_record=paths_payload,
-        path_reference={
-            'path_id': paths_id,
-            'manifest_sha256': paths_ref.content_sha256,
-            'record_sha256': paths_ref.content_sha256,
-        },
+    contract_reference = {
+        'contract_id': contract_id,
+        'manifest_sha256': contract_ref.content_sha256,
+        'record_sha256': contract_ref.content_sha256,
+    }
+    path_reference = {
+        'path_id': paths_id,
+        'manifest_sha256': paths_ref.content_sha256,
+        'record_sha256': paths_ref.content_sha256,
+    }
+    proof = evaluate_objectives(
+        tuple(objectives),
+        ObjectiveEvaluationContext(
+            semantic=semantic_payload,
+            contracts=contract_payload,
+            paths=paths_payload,
+            semantic_ref=semantic_ref_payload,
+            contracts_ref=contract_reference,
+            paths_ref=path_reference,
+        ),
     )
+    proof['evidence'] = {
+        'semantic': semantic_ref_payload,
+        'contracts': contract_reference,
+        'paths': path_reference,
+    }
     payload = {
         'schema_version': 1,
         'semantic': semantic_ref_payload,
@@ -487,11 +527,12 @@ def _generic_proof(context: CapabilityContext) -> AdapterResult:
         tool_id=capability_id,
         tool_version=_TOOL_VERSION,
         environment_fingerprint=context.session.identity.environment_id,
-        inputs=(semantic_id, contract_id, paths_id),
+        inputs=(semantic_id, contract_id, paths_id, *objective_artifacts),
         parameters={
             'semantic_artifact': semantic_id,
             'contracts_artifact': contract_id,
             'paths_artifact': paths_id,
+            'objective_ids': objective_ids,
         },
     )
     result_gaps = tuple(
