@@ -243,6 +243,49 @@ def _acceptance(context: CapabilityContext) -> AdapterResult:
             raise ArtifactIntegrityError(
                 'report result does not match generic proof result'
             )
+        optional_provenance: list[dict[str, object]] = []
+        report_artifacts = report_record.get('artifacts', {})
+        if not isinstance(report_artifacts, dict):
+            raise ArtifactIntegrityError('report artifacts must be an object')
+        for field, role in (
+            ('function_models', 'function-model'),
+            ('dependency_closures', 'dependency-closure'),
+            ('contract_evidence', 'contract-evidence'),
+        ):
+            references = report_artifacts.get(field, [])
+            if not isinstance(references, list):
+                raise ArtifactIntegrityError(
+                    f'report artifact references must be a list: {field}'
+                )
+            for reference in references:
+                if not isinstance(reference, dict):
+                    raise ArtifactIntegrityError(
+                        f'report artifact reference must be an object: {field}'
+                    )
+                artifact_id = reference.get('artifact_id')
+                sha256 = reference.get('sha256')
+                if not isinstance(artifact_id, str) or not isinstance(
+                    sha256, str
+                ):
+                    raise ArtifactIntegrityError(
+                        f'report artifact reference is invalid: {field}'
+                    )
+                actual_ref = context.artifacts.ref(artifact_id)
+                if actual_ref.content_sha256 != sha256:
+                    raise ArtifactIntegrityError(
+                        f'report artifact reference hash mismatch: {artifact_id}'
+                    )
+                optional_provenance.extend(
+                    project_evidence_provenance(
+                        (
+                            (
+                                role,
+                                {'artifact_id': artifact_id, 'sha256': sha256},
+                                artifact_id,
+                            ),
+                        )
+                    )
+                )
         if (
             report_record.get('gap_ids') != proof_gap_ids
             or report_record.get('obligation_coverage')
@@ -252,12 +295,26 @@ def _acceptance(context: CapabilityContext) -> AdapterResult:
             or report_record.get('recovery_recommendations')
             != proof_projection['recovery_recommendations']
             or report_record.get('evidence_provenance')
-            != proof_report_provenance
+            != [*proof_report_provenance, *optional_provenance]
         ):
             raise ArtifactIntegrityError(
                 'report coverage does not match generic proof coverage'
             )
         report_ref = context.artifacts.ref(report_id)
+        optional_ids = {
+            reference.get('artifact_id')
+            for field in (
+                'function_models',
+                'dependency_closures',
+                'contract_evidence',
+            )
+            for reference in report_artifacts.get(field, [])
+            if isinstance(reference, dict)
+        }
+        if not optional_ids.issubset(report_ref.inputs):
+            raise ArtifactIntegrityError(
+                'report optional evidence is missing from artifact lineage'
+            )
         report_ref_payload = {
             'kind': 'artifact',
             'artifact_id': report_id,

@@ -610,7 +610,15 @@ def register_analysis_capabilities(registry: Any) -> None:
             capability_id='report.analysis',
             version='1',
             description='Render deterministic JSON and Markdown evidence report',
-            consumes=('boundary-contracts', 'symbolic-paths', 'proof'),
+            consumes=(
+                'boundary-contracts',
+                'symbolic-paths',
+                'proof',
+                'function-model',
+                'dependency-closure',
+                'external-contract',
+                'external-contract-review',
+            ),
             produces=('analysis-report',),
             inputs=(
                 CapabilityInputSpec(
@@ -627,6 +635,27 @@ def register_analysis_capabilities(registry: Any) -> None:
                     'proof_artifact',
                     ('proof',),
                     ('proof-v1',),
+                ),
+                CapabilityInputSpec(
+                    'function_model_artifacts',
+                    ('function-model',),
+                    ('function-model-v1',),
+                    cardinality='many',
+                    required=False,
+                ),
+                CapabilityInputSpec(
+                    'dependency_closure_artifacts',
+                    ('dependency-closure',),
+                    ('dependency-closure-v1',),
+                    cardinality='many',
+                    required=False,
+                ),
+                CapabilityInputSpec(
+                    'contract_artifacts',
+                    ('external-contract', 'external-contract-review'),
+                    ('external-contract-v1', 'external-contract-review-v1'),
+                    cardinality='many',
+                    required=False,
                 ),
             ),
             outputs=(
@@ -792,6 +821,15 @@ def _generic_report(context: CapabilityContext) -> AdapterResult:
     contract_id = context.artifact_id('contracts_artifact')
     paths_id = context.artifact_id('paths_artifact')
     proof_id = context.artifact_id('proof_artifact')
+    function_model_ids = context.artifact_ids(
+        'function_model_artifacts', required=False
+    )
+    dependency_closure_ids = context.artifact_ids(
+        'dependency_closure_artifacts', required=False
+    )
+    contract_evidence_ids = context.artifact_ids(
+        'contract_artifacts', required=False
+    )
     contract_payload = load_payload(context, contract_id)
     paths_payload = load_payload(context, paths_id)
     proof_payload = load_payload(context, proof_id)
@@ -834,6 +872,44 @@ def _generic_report(context: CapabilityContext) -> AdapterResult:
     contract_ref = context.artifacts.ref(contract_id)
     paths_ref = context.artifacts.ref(paths_id)
     proof_ref = context.artifacts.ref(proof_id)
+    function_models = tuple(
+        _report_payloads(context, function_model_ids, 'function-model')
+    )
+    dependency_closures = tuple(
+        _report_payloads(context, dependency_closure_ids, 'dependency-closure')
+    )
+    contract_evidence = tuple(
+        _report_payloads(
+            context,
+            contract_evidence_ids,
+            'external-contract',
+            'external-contract-review',
+        )
+    )
+    function_model_references = tuple(
+        _report_reference(context, artifact_id)
+        for artifact_id in function_model_ids
+    )
+    dependency_closure_references = tuple(
+        _report_reference(context, artifact_id)
+        for artifact_id in dependency_closure_ids
+    )
+    contract_evidence_references = tuple(
+        _report_reference(context, artifact_id)
+        for artifact_id in contract_evidence_ids
+    )
+    report_inputs = tuple(
+        dict.fromkeys(
+            (
+                contract_id,
+                paths_id,
+                proof_id,
+                *function_model_ids,
+                *dependency_closure_ids,
+                *contract_evidence_ids,
+            )
+        )
+    )
     path_coverage = paths_payload.get('coverage')
     if not isinstance(path_coverage, dict):
         raise CapabilityInputError(
@@ -858,6 +934,12 @@ def _generic_report(context: CapabilityContext) -> AdapterResult:
             'manifest_sha256': proof_ref.content_sha256,
             'record_sha256': proof_ref.content_sha256,
         },
+        function_models=function_models,
+        dependency_closures=dependency_closures,
+        contract_evidence=contract_evidence,
+        function_model_references=function_model_references,
+        dependency_closure_references=dependency_closure_references,
+        contract_evidence_references=contract_evidence_references,
     )
     markdown = render_markdown(report)
     payload = {
@@ -881,6 +963,9 @@ def _generic_report(context: CapabilityContext) -> AdapterResult:
                 'artifact_id': proof_id,
                 'sha256': proof_ref.content_sha256,
             },
+            'function_models': list(function_model_references),
+            'dependency_closures': list(dependency_closure_references),
+            'contract_evidence': list(contract_evidence_references),
         },
     }
     ref = context.draft_json(
@@ -890,7 +975,7 @@ def _generic_report(context: CapabilityContext) -> AdapterResult:
         tool_id=capability_id,
         tool_version=_TOOL_VERSION,
         environment_fingerprint=context.session.identity.environment_id,
-        inputs=(contract_id, paths_id, proof_id),
+        inputs=report_inputs,
         parameters={
             'contracts_artifact': contract_id,
             'paths_artifact': paths_id,
@@ -904,7 +989,7 @@ def _generic_report(context: CapabilityContext) -> AdapterResult:
             code=str(item.get('code') or 'report-blocker'),
             statement=str(item.get('message') or 'report contains a blocker'),
             identity=item.get('gap_ids') or item,
-            evidence=(ref.artifact_id, contract_id, paths_id, proof_id),
+            evidence=(ref.artifact_id, *report_inputs),
         )
         for item in blockers
         if isinstance(item, dict)
@@ -917,8 +1002,32 @@ def _generic_report(context: CapabilityContext) -> AdapterResult:
             claim(
                 capability_id=capability_id,
                 statement=f'generic report result is {report["result"]}',
-                evidence=(ref.artifact_id, contract_id, paths_id, proof_id),
+                evidence=(ref.artifact_id, *report_inputs),
             ),
         ),
         gaps=result_gaps,
     )
+
+
+def _report_payloads(
+    context: CapabilityContext,
+    artifact_ids: tuple[str, ...],
+    *allowed_kinds: str,
+) -> list[dict[str, object]]:
+    payloads: list[dict[str, object]] = []
+    for artifact_id in artifact_ids:
+        payload = load_payload(context, artifact_id)
+        if payload.get('kind') not in allowed_kinds:
+            expected = ', '.join(allowed_kinds)
+            raise CapabilityInputError(
+                f'{artifact_id} must contain one of: {expected}'
+            )
+        payloads.append(payload)
+    return payloads
+
+
+def _report_reference(
+    context: CapabilityContext, artifact_id: str
+) -> dict[str, object]:
+    ref = context.artifacts.ref(artifact_id)
+    return {'artifact_id': artifact_id, 'sha256': ref.content_sha256}

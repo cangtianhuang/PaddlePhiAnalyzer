@@ -106,6 +106,36 @@ def test_analysis_report_is_deterministic_and_schema_valid():
         'sha256': 'd' * 64,
         'proof_id': 'artifact-proof',
     }
+    function_model = {
+        'target': {'qualified_name': 'fixture::entry'},
+        'status': 'observed',
+        'gaps': [],
+    }
+    dependency_closure = {
+        'root_target': 'fixture::entry',
+        'status': 'observed',
+        'completeness': {'node_count': 1, 'edge_count': 0},
+        'gaps': [],
+    }
+    contract_evidence = {
+        'kind': 'external-contract-review',
+        'subject': 'fixture::dependency',
+        'status': 'derived',
+        'source': {'type': 'review'},
+        'missing_effects': [],
+    }
+    function_model_ref = {
+        'artifact_id': 'artifact-function-model',
+        'sha256': 'e' * 64,
+    }
+    dependency_closure_ref = {
+        'artifact_id': 'artifact-dependency-closure',
+        'sha256': 'f' * 64,
+    }
+    contract_evidence_ref = {
+        'artifact_id': 'artifact-contract-evidence',
+        'sha256': '1' * 64,
+    }
 
     first = build_report_record(
         contract_record=contracts,
@@ -114,6 +144,12 @@ def test_analysis_report_is_deterministic_and_schema_valid():
         contract_reference=contract_ref,
         path_reference=path_ref,
         proof_reference=proof_ref,
+        function_models=(function_model,),
+        dependency_closures=(dependency_closure,),
+        contract_evidence=(contract_evidence,),
+        function_model_references=(function_model_ref,),
+        dependency_closure_references=(dependency_closure_ref,),
+        contract_evidence_references=(contract_evidence_ref,),
     )
     second = build_report_record(
         contract_record=contracts,
@@ -122,11 +158,25 @@ def test_analysis_report_is_deterministic_and_schema_valid():
         contract_reference=contract_ref,
         path_reference=path_ref,
         proof_reference=proof_ref,
+        function_models=(function_model,),
+        dependency_closures=(dependency_closure,),
+        contract_evidence=(contract_evidence,),
+        function_model_references=(function_model_ref,),
+        dependency_closure_references=(dependency_closure_ref,),
+        contract_evidence_references=(contract_evidence_ref,),
     )
 
     assert first == second
     assert first['result'] == 'supported_static'
     assert first['paths'][0]['safety'] == 'unknown'
+    assert first['summary']['function_model_count'] == 1
+    assert first['summary']['dependency_closure_count'] == 1
+    assert first['summary']['contract_evidence_count'] == 1
+    assert {item['role'] for item in first['evidence_provenance']} >= {
+        'function-model',
+        'dependency-closure',
+        'contract-evidence',
+    }
     assert 'supported_static' in render_markdown(first)
     schema = json.loads(
         (

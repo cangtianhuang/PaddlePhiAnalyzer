@@ -1316,12 +1316,62 @@ def test_generic_report_consumes_proof_lineage_without_temp_paths(tmp_path):
             input_payload={},
         ),
     )
+    function_model = store.artifacts.put_json(
+        'function-model',
+        'function-model-v1',
+        {
+            'kind': 'function-model',
+            'target': {'qualified_name': 'fixture::entry'},
+            'status': 'observed',
+            'gaps': [],
+        },
+        tool_id='fixture.function-model',
+        tool_version='1',
+        environment_fingerprint=session.identity.environment_id,
+    )
+    dependency_closure = store.artifacts.put_json(
+        'dependency-closure',
+        'dependency-closure-v1',
+        {
+            'kind': 'dependency-closure',
+            'root_target': 'fixture::entry',
+            'status': 'observed',
+            'completeness': {'node_count': 1, 'edge_count': 0},
+            'gaps': [],
+        },
+        tool_id='fixture.dependency-closure',
+        tool_version='1',
+        environment_fingerprint=session.identity.environment_id,
+    )
+    contract_evidence = store.artifacts.put_json(
+        'external-contract-review',
+        'external-contract-review-v1',
+        {
+            'kind': 'external-contract-review',
+            'authority': 'derived',
+            'status': 'derived',
+            'subject': 'fixture::dependency',
+            'version': '1',
+            'source': {'type': 'review'},
+            'applicability': {'target': 'fixture::dependency'},
+            'facts': {'signature': 'void()'},
+            'effects': {'pure': True},
+            'missing_effects': [],
+            'contract_artifact': 'fixture-contract',
+        },
+        tool_id='fixture.contract-review',
+        tool_version='1',
+        environment_fingerprint=session.identity.environment_id,
+    )
     report = registry.invoke(
         'report.analysis',
         {
             'contracts_artifact': contracts.artifacts[0].artifact_id,
             'paths_artifact': paths.artifacts[0].artifact_id,
             'proof_artifact': proof.artifacts[0].artifact_id,
+            'function_model_artifacts': [function_model.artifact_id],
+            'dependency_closure_artifacts': [dependency_closure.artifact_id],
+            'contract_artifacts': [contract_evidence.artifact_id],
         },
         context=CapabilityContext(
             project_root=tmp_path,
@@ -1333,12 +1383,30 @@ def test_generic_report_consumes_proof_lineage_without_temp_paths(tmp_path):
     assert report.status == 'ok'
     payload = store.artifacts.load(report.artifacts[0].artifact_id)['payload']
     assert payload['report']['result'] == 'supported_static'
+    assert payload['report']['summary']['function_model_count'] == 1
+    assert payload['report']['summary']['dependency_closure_count'] == 1
+    assert payload['report']['summary']['contract_evidence_count'] == 1
     assert payload['report']['obligation_coverage']['total'] == 3
     assert payload['report']['unknown_classification']['status'] == (
         'not_applicable'
     )
     assert payload['report']['evidence_provenance'][0]['artifact_id']
     assert payload['report']['gap_ids'] == []
+    assert set(payload['inputs']['function_models'][0]) == {
+        'artifact_id',
+        'sha256',
+    }
+    report_ref = store.artifacts.ref(report.artifacts[0].artifact_id)
+    assert set(
+        (
+            contracts.artifacts[0].artifact_id,
+            paths.artifacts[0].artifact_id,
+            proof.artifacts[0].artifact_id,
+            function_model.artifact_id,
+            dependency_closure.artifact_id,
+            contract_evidence.artifact_id,
+        )
+    ) <= set(report_ref.inputs)
     assert 'supported_static' in payload['markdown']
     assert '.report-inputs.' not in str(payload)
     acceptance = registry.invoke(

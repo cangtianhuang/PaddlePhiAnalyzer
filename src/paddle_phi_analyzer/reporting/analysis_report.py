@@ -38,6 +38,12 @@ def build_report_record(
     contract_reference: dict[str, object],
     path_reference: dict[str, object],
     proof_reference: dict[str, object],
+    function_models: tuple[dict[str, object], ...] = (),
+    dependency_closures: tuple[dict[str, object], ...] = (),
+    function_model_references: tuple[dict[str, object], ...] = (),
+    dependency_closure_references: tuple[dict[str, object], ...] = (),
+    contract_evidence: tuple[dict[str, object], ...] = (),
+    contract_evidence_references: tuple[dict[str, object], ...] = (),
 ) -> dict[str, object]:
     try:
         projection = validate_proof_evidence(proof_record)
@@ -75,6 +81,66 @@ def build_report_record(
         *project_evidence_provenance(
             (('proof', proof_reference, proof_reference.get('proof_id')),)
         ),
+        *[
+            {
+                'role': 'function-model',
+                'artifact_id': item['artifact_id'],
+                'sha256': item['sha256'],
+            }
+            for item in function_model_references
+        ],
+        *[
+            {
+                'role': 'dependency-closure',
+                'artifact_id': item['artifact_id'],
+                'sha256': item['sha256'],
+            }
+            for item in dependency_closure_references
+        ],
+        *[
+            {
+                'role': 'contract-evidence',
+                'artifact_id': item['artifact_id'],
+                'sha256': item['sha256'],
+            }
+            for item in contract_evidence_references
+        ],
+    ]
+    model_summaries = [
+        {
+            'target': item.get('target'),
+            'status': item.get('status'),
+            'gap_count': len(item.get('gaps', []))
+            if isinstance(item.get('gaps'), list)
+            else 0,
+        }
+        for item in function_models
+    ]
+    closure_summaries = [
+        {
+            'root_target': item.get('root_target'),
+            'status': item.get('status'),
+            'node_count': item.get('completeness', {}).get('node_count', 0)
+            if isinstance(item.get('completeness'), dict)
+            else 0,
+            'edge_count': item.get('completeness', {}).get('edge_count', 0)
+            if isinstance(item.get('completeness'), dict)
+            else 0,
+            'gap_count': len(item.get('gaps', []))
+            if isinstance(item.get('gaps'), list)
+            else 0,
+        }
+        for item in dependency_closures
+    ]
+    contract_summaries = [
+        {
+            'kind': item.get('kind'),
+            'subject': item.get('subject'),
+            'status': item.get('status'),
+            'source': item.get('source'),
+            'missing_effects': item.get('missing_effects', []),
+        }
+        for item in contract_evidence
     ]
     report = {
         'schema_version': REPORT_SCHEMA_VERSION,
@@ -87,6 +153,9 @@ def build_report_record(
             'contracts': contract_reference,
             'paths': path_reference,
             'proof': proof_reference,
+            'function_models': list(function_model_references),
+            'dependency_closures': list(dependency_closure_references),
+            'contract_evidence': list(contract_evidence_references),
         },
         'summary': {
             'contract_count': len(contract_record.get('contracts', [])),
@@ -101,7 +170,24 @@ def build_report_record(
             ),
             'obligation_count': len(proof_record.get('obligations', [])),
             'blocker_count': len(blockers),
+            'function_model_count': len(function_models),
+            'function_model_gap_count': sum(
+                item['gap_count'] for item in model_summaries
+            ),
+            'dependency_closure_count': len(dependency_closures),
+            'dependency_closure_gap_count': sum(
+                item['gap_count'] for item in closure_summaries
+            ),
+            'contract_evidence_count': len(contract_summaries),
+            'contract_evidence_unknown_count': sum(
+                1
+                for item in contract_summaries
+                if item['status'] not in {'observed', 'derived'}
+            ),
         },
+        'dependency_models': model_summaries,
+        'dependency_closures': closure_summaries,
+        'contract_evidence': contract_summaries,
         'paths': [
             {
                 'path_id': item.get('path_id'),
@@ -136,6 +222,8 @@ def render_markdown(report: dict[str, object]) -> str:
         f'- Branch coverage: {summary["explored_branch_count"]}/{summary["branch_count"]}',
         f'- Proof obligations: {summary["obligation_count"]}',
         f'- Blockers: {summary["blocker_count"]}',
+        f'- Function models: {summary["function_model_count"]} (gaps: {summary["function_model_gap_count"]})',
+        f'- Dependency closures: {summary["dependency_closure_count"]} (gaps: {summary["dependency_closure_gap_count"]})',
         f'- Obligation coverage: {report["obligation_coverage"]["satisfied"]}/'
         f'{report["obligation_coverage"]["total"]}',
         f'- Unknown classification: {", ".join(report["unknown_classification"]["categories"]) or "none"}',
@@ -160,6 +248,17 @@ def render_markdown(report: dict[str, object]) -> str:
             lines.append(f'- `{item["code"]}`: {item["message"]}')
     else:
         lines.append('- None')
+    lines.extend(['', '## Dependency Evidence', ''])
+    for item in report['dependency_models']:
+        lines.append(
+            f'- Function model `{item["target"]}`: `{item["status"]}` '
+            f'(gaps: {item["gap_count"]})'
+        )
+    for item in report['dependency_closures']:
+        lines.append(
+            f'- Closure `{item["root_target"]}`: `{item["status"]}` '
+            f'(nodes: {item["node_count"]}, gaps: {item["gap_count"]})'
+        )
     lines.extend(['', '## Evidence Provenance', ''])
     for item in report['evidence_provenance']:
         lines.append(
