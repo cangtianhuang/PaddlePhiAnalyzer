@@ -12,7 +12,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import hashlib
 import json
 import os
 import subprocess
@@ -83,18 +82,13 @@ def test_help_lists_current_commands_in_chinese():
     assert result.returncode == 0
     assert 'PHI 边界静态分析器' in result.stdout
     assert 'inventory' in result.stdout
-    assert 'analyze' in result.stdout
     assert 'kernel-discover' in result.stdout
-    assert 'frontends' in result.stdout
     assert 'semantic' in result.stdout
     assert 'ast-build' in result.stdout
-    assert 'semantic-build' in result.stdout
-    assert 'dependency-graph' in result.stdout
     assert 'boundary-contracts' in result.stdout
     assert 'symbolic-paths' in result.stdout
     assert 'proof' in result.stdout
     assert 'generic-report' in result.stdout
-    assert 'rules' in result.stdout
     assert 'parse' not in result.stdout
     assert '\n    target-check ' not in result.stdout
     assert 'session-create' in result.stdout
@@ -127,30 +121,6 @@ def test_inventory_command_accepts_file_and_returns_structured_manifest(
     assert payload['status'] == 'ok'
     assert payload['data']['target']['kind'] == 'file'
     assert payload['data']['entries'][0]['language'] == 'cuda'
-
-
-def test_rules_command_lists_only_generic_rule_packs():
-    result = run_cli('rules')
-
-    assert result.returncode == 0, result.stderr
-    payload = json.loads(result.stdout)
-    assert [item['rule_set'] for item in payload['data']['rule_packs']] == [
-        'generic-file-v1',
-        'generic-kernel-v1',
-    ]
-
-
-def test_frontends_command_lists_deterministic_language_registry():
-    result = run_cli('frontends')
-
-    assert result.returncode == 0, result.stderr
-    payload = json.loads(result.stdout)
-    assert [item['frontend_id'] for item in payload['data']['frontends']] == [
-        'c-family-lexical-v1',
-        'python-ast-v1',
-        'structured-data-v1',
-        'text-facts-v1',
-    ]
 
 
 def test_capability_invoke_uses_execution_receipt_and_commits_event(tmp_path):
@@ -326,141 +296,8 @@ def test_semantic_command_consumes_normalized_ast_artifact(tmp_path):
     assert payload['tool'] == 'semantic'
     assert payload['data']['facts']['function_count'] == 1
 
-    report_result = run_cli(
-        'analyze',
-        '--project-root',
-        str(tmp_path),
-        '--path',
-        str(source),
-        '--ast',
-        str(ast_path),
-        '--entry',
-        'Kernel',
-    )
 
-    assert report_result.returncode == 0, report_result.stderr
-    report_payload = json.loads(report_result.stdout)
-    inspection = tmp_path / report_payload['data']['directory']
-    analysis = json.loads(
-        (inspection / 'analysis.json').read_text(encoding='utf-8')
-    )
-    manifest = json.loads(
-        (inspection / 'manifest.json').read_text(encoding='utf-8')
-    )
-    assert analysis['semantic']['entry'] == 'Kernel'
-    assert analysis['semantic_sha256']
-    assert analysis['semantic']['ast_sha256']
-    assert analysis['semantic']['command_sha256']
-    assert analysis['semantic']['target_kind'] == 'file'
-    assert analysis['semantic']['target_id'] == analysis['target']['target_id']
-    assert any(
-        item['code'] == 'semantic-source-hash-missing'
-        for item in analysis['semantic']['gaps']
-    )
-    assert 'semantic' in manifest['files']
-
-
-def test_analyze_kernel_target_defaults_to_declared_entry(tmp_path):
-    source = tmp_path / 'fixture.cu'
-    source.write_text('void Kernel() {}\n', encoding='utf-8')
-    target = tmp_path / 'target.json'
-    target.write_text(
-        json.dumps(
-            {
-                'schema_version': 1,
-                'target_id': 'kernel-fixture',
-                'kind': 'kernel',
-                'path': 'fixture.cu',
-                'language': 'cuda',
-                'kernel_name': 'fixture',
-                'entry': 'Kernel',
-                'backend': 'GPU',
-                'layout': 'ALL_LAYOUT',
-                'dtype': 'float',
-                'paddle_commit': None,
-                'rule_set': 'generic-kernel-v1',
-            }
-        ),
-        encoding='utf-8',
-    )
-    ast = tmp_path / 'ast.json'
-    ast.write_text(
-        json.dumps(
-            {
-                'source': str(source),
-                'source_sha256': hashlib.sha256(
-                    source.read_bytes()
-                ).hexdigest(),
-                'command': ['clang++', '-ast-dump=json'],
-                'root': {
-                    'kind': 'TranslationUnitDecl',
-                    'children': [
-                        {
-                            'kind': 'FunctionDecl',
-                            'name': 'Kernel',
-                            'type_name': 'void ()',
-                            'children': [
-                                {'kind': 'CompoundStmt', 'children': []}
-                            ],
-                        }
-                    ],
-                },
-            }
-        ),
-        encoding='utf-8',
-    )
-
-    result = run_cli(
-        'analyze',
-        '--project-root',
-        str(tmp_path),
-        '--target',
-        str(target),
-        '--ast',
-        str(ast),
-    )
-
-    assert result.returncode == 0, result.stderr
-    payload = json.loads(result.stdout)
-    inspection = tmp_path / payload['data']['directory']
-    analysis = json.loads(
-        (inspection / 'analysis.json').read_text(encoding='utf-8')
-    )
-    assert analysis['target']['kind'] == 'kernel'
-    assert analysis['semantic']['entry'] == 'Kernel'
-    assert analysis['semantic']['target_kind'] == 'kernel'
-    assert analysis['result'] == 'supported_static'
-    assert analysis['supported_static_gate']['eligible'] is True
-    assert analysis['generic_proof']['format'] == 'generic-static-proof-v1'
-    assert not any(
-        item['code'] == 'generic-rule-does-not-prove-safety'
-        for item in analysis['gaps']
-    )
-
-
-def test_analyze_command_persists_generic_unknown_report(tmp_path):
-    source = tmp_path / 'fixture.py'
-    source.write_text('print("ok")\n', encoding='utf-8')
-
-    result = run_cli(
-        'analyze',
-        '--project-root',
-        str(tmp_path),
-        '--path',
-        str(source),
-    )
-
-    assert result.returncode == 0, result.stderr
-    payload = json.loads(result.stdout)
-    assert payload['tool'] == 'analyze'
-    assert payload['status'] == 'ok'
-    assert payload['data']['result'] == 'unknown'
-    report = tmp_path / payload['data']['directory'] / 'report.json'
-    assert report.is_file()
-    assert json.loads(report.read_text(encoding='utf-8'))['result'] == 'unknown'
-
-
-def test_kernel_discover_and_explicit_kernel_analyze(tmp_path):
+def test_kernel_discover_returns_explicit_target(tmp_path):
     source = tmp_path / 'registration.cu'
     source.write_text(
         'PD_REGISTER_KERNEL(foo, GPU, ALL_LAYOUT, phi::FooKernel, float) {}\n',
@@ -482,17 +319,7 @@ def test_kernel_discover_and_explicit_kernel_analyze(tmp_path):
     target_path.write_text(
         json.dumps(target, ensure_ascii=False), encoding='utf-8'
     )
-    analyzed = run_cli(
-        'analyze',
-        '--project-root',
-        str(tmp_path),
-        '--target',
-        str(target_path),
-    )
-
-    assert analyzed.returncode == 0, analyzed.stderr
-    analysis_payload = json.loads(analyzed.stdout)
-    assert analysis_payload['data']['result'] == 'unknown'
+    assert json.loads(target_path.read_text(encoding='utf-8')) == target
 
 
 def test_removed_parse_command_returns_nonzero():

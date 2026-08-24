@@ -9,10 +9,10 @@ from paddle_phi_analyzer.frontend.clang_ast import (
     ClangAstFrontend,
 )
 from paddle_phi_analyzer.frontend.compile_db import NormalizedCommand
-from paddle_phi_analyzer.frontend.semantic_analysis import (
+from paddle_phi_analyzer.modeling.semantic_analysis import (
+    analyze_semantic_ast,
     load_ast_artifact,
 )
-from paddle_phi_analyzer.modeling.semantic_analysis import analyze_semantic_ast
 
 PROJECT_ROOT = Path(__file__).parents[3]
 CLANG = Path(

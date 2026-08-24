@@ -30,10 +30,8 @@ from ..frontend.file_inventory import (
 )
 from ..frontend.kernel_discovery import discover_kernels
 from ..frontend.profile import load_locked_header_profile
-from ..frontend.semantic_analysis import analyze_ast_unit
 from ..frontend.target import TargetDescriptor, descriptor_from_path
-from ..modeling.dependency_graph import build_dependency_graph_record
-from ..modeling.semantic_analysis import analyze_semantic_ast
+from ..modeling.semantic_analysis import analyze_ast_unit, analyze_semantic_ast
 from ..reporting.generic_artifact_report import (
     build_report_record,
     render_markdown,
@@ -240,11 +238,6 @@ def _proof_recovery(code: str) -> RecoveryObligation:
             'analysis.symbolic-paths',
             ('boundary-contracts',),
             ('symbolic-paths',),
-        ),
-        'proof-dependency-unmodeled': (
-            'modeling.dependency-graph',
-            ('semantic-model',),
-            ('dependency-graph',),
         ),
         'proof-control-flow-uncovered': (
             'analysis.symbolic-paths',
@@ -775,78 +768,6 @@ def _semantic_lower(context: CapabilityContext) -> AdapterResult:
             for item in semantic.get('diagnostics', [])
             if isinstance(item, dict)
         ),
-    )
-
-
-def _dependency_graph(context: CapabilityContext) -> AdapterResult:
-    capability_id = 'modeling.dependency-graph'
-    candidate_id = context.artifact_id('candidate_artifact')
-    model_ids = context.artifact_ids('model_artifacts')
-    selection_ids = context.artifact_ids('selection_artifacts')
-    candidate_payload = _payload(context, candidate_id)
-    if not isinstance(candidate_payload.get('candidates'), list):
-        raise CapabilityInputError(
-            'candidate artifact must contain a candidates array'
-        )
-    model_payloads = [_payload(context, item) for item in model_ids]
-    selection_payloads = [_payload(context, item) for item in selection_ids]
-    input_ids = (candidate_id, *model_ids, *selection_ids)
-    artifact_refs = {
-        artifact_id: {
-            'kind': 'artifact',
-            'artifact_id': artifact_id,
-            'sha256': context.artifacts.ref(artifact_id).content_sha256,
-        }
-        for artifact_id in input_ids
-    }
-    graph = build_dependency_graph_record(
-        candidate_record=candidate_payload,
-        model_records=tuple(model_payloads),
-        selection_records=tuple(selection_payloads),
-        candidate_reference=artifact_refs[candidate_id],
-        model_references=tuple(artifact_refs[item] for item in model_ids),
-        selection_references=tuple(
-            artifact_refs[item] for item in selection_ids
-        ),
-    )
-    ref = context.draft_json(
-        'dependency-graph',
-        'dependency-graph-manifest-v1',
-        graph,
-        tool_id=capability_id,
-        tool_version=_TOOL_VERSION,
-        environment_fingerprint=context.session.identity.environment_id,
-        inputs=input_ids,
-        parameters={
-            'candidate_artifact': candidate_id,
-            'model_artifacts': model_ids,
-            'selection_artifacts': selection_ids,
-        },
-    )
-    gaps = tuple(
-        _gap(
-            capability_id=capability_id,
-            code=str(item.get('code') or 'dependency-gap'),
-            statement=str(
-                item.get('message') or 'dependency graph is incomplete'
-            ),
-            evidence=(ref.artifact_id, *input_ids),
-        )
-        for item in graph.get('gaps', [])
-        if isinstance(item, dict)
-    )
-    return AdapterResult(
-        capability_id=capability_id,
-        status='incomplete' if gaps else 'ok',
-        artifacts=(ref,),
-        claims=(
-            _claim(
-                capability_id=capability_id,
-                statement='dependency graph was materialized from explicit artifacts',
-                evidence=(ref.artifact_id, *input_ids),
-            ),
-        ),
-        gaps=gaps,
     )
 
 
@@ -1989,39 +1910,6 @@ def register_frontend_capabilities(registry: Any) -> None:
             failure_modes=('blocked', 'incomplete', 'recoverable'),
         ),
         _semantic_lower,
-    )
-    registry.register(
-        CapabilityDescriptor(
-            capability_id='modeling.dependency-graph',
-            version='1',
-            description='Materialize dependency closure from explicit model artifacts',
-            consumes=('dependency-candidates', 'function-model', 'selection'),
-            produces=('dependency-graph',),
-            inputs=(
-                CapabilityInputSpec(
-                    'candidate_artifact', ('dependency-candidates',)
-                ),
-                CapabilityInputSpec(
-                    'model_artifacts',
-                    ('function-model',),
-                    cardinality='many',
-                    required=False,
-                ),
-                CapabilityInputSpec(
-                    'selection_artifacts',
-                    ('selection',),
-                    cardinality='many',
-                    required=False,
-                ),
-            ),
-            outputs=(
-                CapabilityOutputSpec(
-                    'dependency-graph', ('dependency-graph-manifest-v1',)
-                ),
-            ),
-            failure_modes=('blocked', 'incomplete', 'recoverable'),
-        ),
-        _dependency_graph,
     )
     registry.register(
         CapabilityDescriptor(

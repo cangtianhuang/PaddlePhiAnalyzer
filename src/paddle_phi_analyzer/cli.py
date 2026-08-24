@@ -11,20 +11,14 @@ from pathlib import Path
 
 from . import __version__
 from .analysis.boundary_contracts import prepare_boundary_contracts
-from .analysis.rules import rule_pack_metadata
 from .frontend.ast_artifact import prepare_ast_artifact
 from .frontend.file_inventory import build_inventory
 from .frontend.kernel_discovery import discover_kernels
-from .frontend.language_analysis import frontend_metadata
 from .frontend.profile import load_locked_header_profile
-from .frontend.semantic_analysis import load_ast_artifact
-from .frontend.target import descriptor_from_path, load_target_descriptor
+from .frontend.target import descriptor_from_path
 from .frontend.workspace import WorkspaceConfigError
 from .modeling.contracts import ContractEvidenceError, load_contract_index
-from .modeling.dependency_graph import prepare_dependency_graph
-from .modeling.semantic_analysis import analyze_semantic_ast
-from .modeling.semantic_artifact import prepare_semantic_artifact
-from .reporting.generic_report import prepare_generic_report
+from .modeling.semantic_analysis import analyze_semantic_ast, load_ast_artifact
 from .runtime.execution import (
     ArtifactBinding,
     ExecutionError,
@@ -117,30 +111,12 @@ def build_parser() -> argparse.ArgumentParser:
     inventory.add_argument('--max-bytes', type=int, default=128 * 1024 * 1024)
     _project(inventory)
 
-    analyze = sub.add_parser('analyze', help='分析任意项目文件或目录')
-    group = analyze.add_mutually_exclusive_group(required=True)
-    group.add_argument('--path', type=Path)
-    group.add_argument('--target', type=Path)
-    analyze.add_argument('--target-id')
-    analyze.add_argument('--language', default='auto')
-    analyze.add_argument('--ast', type=Path)
-    analyze.add_argument('--entry')
-    analyze.add_argument(
-        '--contract-record', action='append', type=Path, default=[]
-    )
-    analyze.add_argument('--max-files', type=int, default=10000)
-    analyze.add_argument('--max-bytes', type=int, default=128 * 1024 * 1024)
-    _project(analyze)
-
     discover = sub.add_parser('kernel-discover', help='发现 Paddle Kernel 注册')
     discover.add_argument('--path', required=True, type=Path)
     discover.add_argument('--target-id')
     discover.add_argument('--max-files', type=int, default=10000)
     discover.add_argument('--max-bytes', type=int, default=128 * 1024 * 1024)
     _project(discover)
-    sub.add_parser('rules', help='列出已注册分析规则包')
-    sub.add_parser('frontends', help='列出已注册语言前端')
-
     semantic = sub.add_parser('semantic', help='分析 normalized Clang AST')
     semantic.add_argument('--ast', required=True, type=Path)
     semantic.add_argument('--entry')
@@ -163,26 +139,6 @@ def build_parser() -> argparse.ArgumentParser:
         default=Path('configs/header-profile.lock.json'),
     )
     _project(ast_build)
-
-    semantic_build = sub.add_parser(
-        'semantic-build', help='生成通用语义 artifact'
-    )
-    semantic_build.add_argument('--ast', required=True, type=Path)
-    semantic_build.add_argument('--entry')
-    semantic_build.add_argument('--entry-type')
-    semantic_build.add_argument('--target-dtype')
-    semantic_build.add_argument(
-        '--contract-record', action='append', type=Path, default=[]
-    )
-    _project(semantic_build)
-
-    graph = sub.add_parser('dependency-graph', help='生成通用依赖图')
-    graph.add_argument('--candidate-record', required=True, type=Path)
-    graph.add_argument('--model-record', action='append', type=Path, default=[])
-    graph.add_argument(
-        '--selection-record', action='append', type=Path, default=[]
-    )
-    _project(graph)
 
     contracts = sub.add_parser('boundary-contracts', help='生成边界契约')
     contracts.add_argument('--semantic', required=True, type=Path)
@@ -518,52 +474,6 @@ def _semantic_record(
     return result
 
 
-def _analyze(args: argparse.Namespace) -> int:
-    root = args.project_root.resolve()
-    target = (
-        load_target_descriptor(args.target, project_root=root)
-        if args.target is not None
-        else descriptor_from_path(
-            args.path,
-            project_root=root,
-            target_id=args.target_id,
-            language=args.language,
-        )
-    )
-    semantic = None
-    if args.ast is not None:
-        entry = args.entry or target.entry
-        if not entry:
-            raise ValueError('--ast 必须同时指定 --entry 或 target.entry')
-        unit = load_ast_artifact(args.ast)
-        semantic = _semantic_record(
-            unit,
-            ast_path=args.ast,
-            project_root=root,
-            entry=entry,
-            target_dtype=getattr(target, 'dtype', None),
-            target=target,
-            contract_records=tuple(args.contract_record),
-        )
-    inventory = build_inventory(
-        target,
-        project_root=root,
-        max_files=args.max_files,
-        max_bytes=args.max_bytes,
-    )
-    bundle = prepare_generic_report(
-        inventory, project_root=root, semantic=semantic
-    )
-    return _print(
-        _envelope(
-            'analyze',
-            'blocked' if inventory.truncated else 'ok',
-            bundle.to_dict(root),
-            inventory.diagnostics,
-        )
-    )
-
-
 def _kernel_discover(args: argparse.Namespace) -> int:
     root = args.project_root.resolve()
     target = descriptor_from_path(
@@ -583,18 +493,6 @@ def _kernel_discover(args: argparse.Namespace) -> int:
             {**discovery.to_dict(root), 'inventory': inventory.to_dict(root)},
             inventory.diagnostics,
         )
-    )
-
-
-def _rules() -> int:
-    return _print(
-        _envelope('rules', 'ok', {'rule_packs': list(rule_pack_metadata())})
-    )
-
-
-def _frontends() -> int:
-    return _print(
-        _envelope('frontends', 'ok', {'frontends': list(frontend_metadata())})
     )
 
 
@@ -635,42 +533,6 @@ def _ast_build(args: argparse.Namespace) -> int:
         normalized_command=args.normalized_command,
     )
     return _print(_envelope('ast-build', 'ok', bundle.to_dict(root)))
-
-
-def _semantic_build(args: argparse.Namespace) -> int:
-    root = args.project_root.resolve()
-    bundle = prepare_semantic_artifact(
-        project_root=root,
-        ast=args.ast,
-        entry=args.entry,
-        entry_type=args.entry_type,
-        target_dtype=args.target_dtype,
-        contract_records=tuple(args.contract_record),
-    )
-    return _print(
-        _envelope(
-            'semantic-build',
-            'ok' if bundle.readiness == 'complete' else 'blocked',
-            bundle.to_dict(root),
-        )
-    )
-
-
-def _dependency_graph(args: argparse.Namespace) -> int:
-    root = args.project_root.resolve()
-    bundle = prepare_dependency_graph(
-        project_root=root,
-        candidate_record=args.candidate_record,
-        model_records=tuple(args.model_record),
-        selection_records=tuple(args.selection_record),
-    )
-    return _print(
-        _envelope(
-            'dependency-graph',
-            'ok' if bundle.readiness == 'complete' else 'blocked',
-            bundle.to_dict(root),
-        )
-    )
 
 
 def _boundary_contracts(args: argparse.Namespace) -> int:
@@ -752,14 +614,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         'capability-invoke': _capability_invoke,
         'session-finalize': _session_finalize,
         'inventory': _inventory,
-        'analyze': _analyze,
         'kernel-discover': _kernel_discover,
-        'rules': lambda _: _rules(),
-        'frontends': lambda _: _frontends(),
         'semantic': _semantic,
         'ast-build': _ast_build,
-        'semantic-build': _semantic_build,
-        'dependency-graph': _dependency_graph,
         'boundary-contracts': _boundary_contracts,
         'symbolic-paths': _symbolic_paths,
         'generic-proof': _generic_proof,

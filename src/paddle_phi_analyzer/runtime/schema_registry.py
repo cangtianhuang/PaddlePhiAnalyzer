@@ -5,7 +5,6 @@ from pathlib import Path
 SCHEMA_GROUPS: dict[str, str] = {
     'runtime': 'runtime',
     'frontend': 'frontend',
-    'modeling': 'modeling',
     'analysis': 'analysis',
     'reporting': 'reporting',
 }
