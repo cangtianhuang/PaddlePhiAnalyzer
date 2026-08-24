@@ -378,6 +378,76 @@ def test_external_contract_review_promotes_complete_evidence(tmp_path):
     assert receipt.result.claims[0].authority == 'derived'
 
 
+def test_external_contract_deterministic_mode_extracts_ast_facts(tmp_path):
+    source_lock, target, profile = _session_root(tmp_path)
+    store = SessionStore(tmp_path)
+    session = store.create(
+        source_lock,
+        target,
+        profile,
+        objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
+    )
+    ast_ref = store.artifacts.put_json(
+        'ast',
+        'generic-ast-manifest-v1',
+        {
+            'ast': {
+                'source': str(tmp_path / 'api.h'),
+                'command': ['clang++', '-x', 'c++', 'api.h'],
+                'root': {
+                    'kind': 'TranslationUnitDecl',
+                    'children': [
+                        {
+                            'kind': 'FunctionDecl',
+                            'name': 'lookup',
+                            'type_name': 'void (int)',
+                            'children': [
+                                {
+                                    'kind': 'ParmVarDecl',
+                                    'name': 'value',
+                                    'type_name': 'int',
+                                }
+                            ],
+                        }
+                    ],
+                },
+            }
+        },
+        tool_id='fixture.ast',
+        tool_version='1',
+        environment_fingerprint=session.identity.environment_id,
+    )
+    receipt = ExplorerRuntime(tmp_path, store=store).execute(
+        ExecutionRequest(
+            session_id=session.session_id,
+            capability_id='evidence.external-contract',
+            inputs=(
+                ArtifactBinding('source_artifact', (ast_ref.artifact_id,)),
+            ),
+            parameters={
+                'extraction_mode': 'deterministic',
+                'contract_kind': 'header-summary',
+                'subject': 'lookup',
+                'version': 'v1',
+                'source': {'type': 'header', 'reference': 'api.h'},
+                'applicability': {'target': 'load-gpu-float'},
+            },
+        )
+    )
+
+    assert receipt.status == 'incomplete'
+    payload = store.artifacts.load(receipt.result.artifacts[0].artifact_id)[
+        'payload'
+    ]
+    assert payload['facts']['signature'] == 'void (int)'
+    assert payload['source']['artifact_id'] == ast_ref.artifact_id
+    assert receipt.result.claims[0].authority == 'observed'
+    assert not any(
+        item.code == 'external-contract-authority-untrusted'
+        for item in receipt.result.gaps
+    )
+
+
 def test_registry_rejects_declared_output_schema_mismatch(tmp_path):
     source_lock, target, profile = _session_root(tmp_path)
     store = SessionStore(tmp_path)

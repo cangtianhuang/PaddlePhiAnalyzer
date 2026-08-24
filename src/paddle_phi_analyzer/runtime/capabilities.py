@@ -121,6 +121,7 @@ class CapabilityParameterSpec:
             'object',
             'object_or_null',
             'array',
+            'array_or_null',
         }:
             raise ValueError('capability parameter type is invalid')
         if self.required and self.default is not None:
@@ -288,6 +289,7 @@ class CapabilityRegistry:
                 'object': isinstance(value, dict),
                 'object_or_null': value is None or isinstance(value, dict),
                 'array': isinstance(value, list),
+                'array_or_null': value is None or isinstance(value, list),
             }[spec.value_type]
             if not valid:
                 return None, CapabilityRegistry._blocked(

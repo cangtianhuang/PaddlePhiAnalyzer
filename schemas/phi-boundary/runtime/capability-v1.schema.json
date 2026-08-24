@@ -22,7 +22,7 @@
         "required": ["name", "type", "required"],
         "properties": {
           "name": {"type": "string", "minLength": 1},
-          "type": {"enum": ["string", "string_or_null", "integer", "number", "boolean", "object", "object_or_null", "array"]},
+          "type": {"enum": ["string", "string_or_null", "integer", "number", "boolean", "object", "object_or_null", "array", "array_or_null"]},
           "required": {"type": "boolean"},
           "default": {},
           "minimum": {"type": "number"},

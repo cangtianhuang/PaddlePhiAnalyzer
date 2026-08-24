@@ -5,6 +5,8 @@ from __future__ import annotations
 from typing import Any
 
 from .. import __version__
+from ..frontend.clang_ast import AstUnit
+from ..modeling.external_contracts import extract_source_contract
 from .adapter_support import (
     artifact_reference,
     bound_ids,
@@ -126,6 +128,7 @@ def _external_contract(context: CapabilityContext) -> AdapterResult:
         'facts',
         'effects',
         'missing_effects',
+        'extraction_mode',
     }
     unknown = sorted(set(context.parameters) - allowed)
     if unknown:
@@ -152,16 +155,48 @@ def _external_contract(context: CapabilityContext) -> AdapterResult:
     target = applicability.get('target')
     if not isinstance(target, str) or not target:
         raise CapabilityInputError('external applicability target is required')
-    facts = required_object(context, 'facts')
-    effects = required_object(context, 'effects')
-    raw_missing = context.parameters.get('missing_effects')
-    if raw_missing is None:
+    extraction_mode = context.parameters.get('extraction_mode', 'manual')
+    if extraction_mode not in {'manual', 'deterministic'}:
         raise CapabilityInputError(
-            'missing_effects must be explicitly provided, including when empty'
+            'extraction_mode must be manual or deterministic'
         )
-    missing_effects = string_list(
-        raw_missing, 'missing_effects', required=False
-    )
+    source_artifact_id = context.artifact_id('source_artifact', required=False)
+    extraction_gaps: list[dict[str, object]] = []
+    if extraction_mode == 'deterministic':
+        if contract_kind == 'manual-fact':
+            raise CapabilityInputError(
+                'deterministic extraction cannot use manual-fact contracts'
+            )
+        if source_artifact_id is None:
+            raise CapabilityInputError(
+                'deterministic extraction requires source_artifact'
+            )
+        source_payload = load_payload(context, source_artifact_id)
+        ast_payload = source_payload.get('ast')
+        if not isinstance(ast_payload, dict):
+            raise CapabilityInputError(
+                'source_artifact must contain an AST payload'
+            )
+        unit = AstUnit.from_dict(ast_payload, project_root=context.project_root)
+        facts, effects, extracted_missing, extraction_gaps = (
+            extract_source_contract(
+                unit,
+                subject=subject,
+                project_root=context.project_root,
+            )
+        )
+        missing_effects = tuple(extracted_missing)
+    else:
+        facts = required_object(context, 'facts')
+        effects = required_object(context, 'effects')
+        raw_missing = context.parameters.get('missing_effects')
+        if raw_missing is None:
+            raise CapabilityInputError(
+                'missing_effects must be explicitly provided, including when empty'
+            )
+        missing_effects = string_list(
+            raw_missing, 'missing_effects', required=False
+        )
     payload = {
         'schema_version': 1,
         'kind': 'external-contract',
@@ -173,6 +208,16 @@ def _external_contract(context: CapabilityContext) -> AdapterResult:
         'source': {
             'type': source_type,
             'reference': source_reference,
+            **(
+                {
+                    'artifact_id': source_artifact_id,
+                    'sha256': context.artifacts.ref(
+                        source_artifact_id
+                    ).content_sha256,
+                }
+                if source_artifact_id is not None
+                else {}
+            ),
         },
         'applicability': applicability,
         'facts': facts,
@@ -186,16 +231,33 @@ def _external_contract(context: CapabilityContext) -> AdapterResult:
         tool_id=capability_id,
         tool_version=_TOOL_VERSION,
         environment_fingerprint=context.session.identity.environment_id,
+        inputs=(source_artifact_id,) if source_artifact_id is not None else (),
         parameters={
             'contract_kind': contract_kind,
             'subject': subject,
             'version': version,
             'applicability_target': target,
+            'extraction_mode': extraction_mode,
         },
     )
-    gaps = ()
+    gaps = tuple(
+        gap(
+            capability_id=capability_id,
+            code=str(item.get('code') or 'external-contract-extraction-gap'),
+            statement=str(
+                item.get('message')
+                or 'deterministic contract extraction is incomplete'
+            ),
+            evidence=(ref.artifact_id, source_artifact_id)
+            if source_artifact_id is not None
+            else (ref.artifact_id,),
+            required_for=context.session.policy.objective_ids,
+        )
+        for item in extraction_gaps
+    )
     if missing_effects:
         gaps = (
+            *gaps,
             gap(
                 capability_id=capability_id,
                 code='external-contract-effects-missing',
@@ -203,22 +265,24 @@ def _external_contract(context: CapabilityContext) -> AdapterResult:
                     'External contract does not declare all effects: '
                     + ', '.join(missing_effects)
                 ),
+                evidence=(ref.artifact_id,)
+                + ((source_artifact_id,) if source_artifact_id else ()),
+                required_for=context.session.policy.objective_ids,
+            ),
+        )
+    if extraction_mode == 'manual':
+        gaps = gaps + (
+            gap(
+                capability_id=capability_id,
+                code='external-contract-authority-untrusted',
+                statement=(
+                    '手工提交的 external contract 只能作为 agent_assertion，'
+                    '不能闭合依赖契约。'
+                ),
                 evidence=(ref.artifact_id,),
                 required_for=context.session.policy.objective_ids,
             ),
         )
-    gaps = gaps + (
-        gap(
-            capability_id=capability_id,
-            code='external-contract-authority-untrusted',
-            statement=(
-                '手工提交的 external contract 只能作为 agent_assertion，'
-                '不能闭合依赖契约。'
-            ),
-            evidence=(ref.artifact_id,),
-            required_for=context.session.policy.objective_ids,
-        ),
-    )
     return AdapterResult(
         capability_id=capability_id,
         status='incomplete',
@@ -227,8 +291,13 @@ def _external_contract(context: CapabilityContext) -> AdapterResult:
             claim(
                 capability_id=capability_id,
                 statement=f'external contract supplied for {subject}@{version}',
-                evidence=(ref.artifact_id,),
-                authority='agent_assertion',
+                evidence=(ref.artifact_id,)
+                + ((source_artifact_id,) if source_artifact_id else ()),
+                authority=(
+                    'observed'
+                    if extraction_mode == 'deterministic'
+                    else 'agent_assertion'
+                ),
             ),
         ),
         gaps=gaps,
@@ -472,6 +541,7 @@ def register_evidence_capabilities(registry: Any) -> None:
         CapabilityDescriptor,
         CapabilityInputSpec,
         CapabilityOutputSpec,
+        CapabilityParameterSpec,
     )
 
     registry.register(
@@ -479,6 +549,15 @@ def register_evidence_capabilities(registry: Any) -> None:
             capability_id='evidence.external-contract',
             version='1',
             description='Record an explicitly supplied external API contract',
+            inputs=(
+                CapabilityInputSpec(
+                    'source_artifact',
+                    ('ast',),
+                    ('generic-ast-manifest-v1',),
+                    cardinality='optional',
+                    required=False,
+                ),
+            ),
             produces=('external-contract',),
             outputs=(
                 CapabilityOutputSpec(
@@ -486,6 +565,31 @@ def register_evidence_capabilities(registry: Any) -> None:
                 ),
             ),
             effects=('accept-external-evidence',),
+            parameter_specs=(
+                CapabilityParameterSpec('contract_kind', 'string'),
+                CapabilityParameterSpec('subject', 'string'),
+                CapabilityParameterSpec('version', 'string'),
+                CapabilityParameterSpec('source', 'object'),
+                CapabilityParameterSpec('applicability', 'object'),
+                CapabilityParameterSpec(
+                    'facts', 'object_or_null', required=False, default=None
+                ),
+                CapabilityParameterSpec(
+                    'effects', 'object_or_null', required=False, default=None
+                ),
+                CapabilityParameterSpec(
+                    'missing_effects',
+                    'array_or_null',
+                    required=False,
+                    default=None,
+                ),
+                CapabilityParameterSpec(
+                    'extraction_mode',
+                    'string',
+                    required=False,
+                    default='manual',
+                ),
+            ),
             failure_modes=('blocked', 'incomplete', 'recoverable'),
         ),
         _external_contract,

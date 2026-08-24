@@ -19,7 +19,9 @@
       "required": ["type", "reference"],
       "properties": {
         "type": {"enum": ["public-api", "header", "manual"]},
-        "reference": {"type": "string", "minLength": 1}
+        "reference": {"type": "string", "minLength": 1},
+        "artifact_id": {"type": "string", "minLength": 1},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
       }
     },
     "applicability": {"type": "object", "minProperties": 1},
