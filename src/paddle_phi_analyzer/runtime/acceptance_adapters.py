@@ -247,10 +247,18 @@ def _acceptance(context: CapabilityContext) -> AdapterResult:
         report_artifacts = report_record.get('artifacts', {})
         if not isinstance(report_artifacts, dict):
             raise ArtifactIntegrityError('report artifacts must be an object')
-        for field, role in (
-            ('function_models', 'function-model'),
-            ('dependency_closures', 'dependency-closure'),
-            ('contract_evidence', 'contract-evidence'),
+        for field, role, allowed_kinds in (
+            ('function_models', 'function-model', {'function-model'}),
+            (
+                'dependency_closures',
+                'dependency-closure',
+                {'dependency-closure'},
+            ),
+            (
+                'contract_evidence',
+                'contract-evidence',
+                {'external-contract', 'external-contract-review'},
+            ),
         ):
             references = report_artifacts.get(field, [])
             if not isinstance(references, list):
@@ -275,6 +283,10 @@ def _acceptance(context: CapabilityContext) -> AdapterResult:
                     raise ArtifactIntegrityError(
                         f'report artifact reference hash mismatch: {artifact_id}'
                     )
+                if actual_ref.kind not in allowed_kinds:
+                    raise ArtifactIntegrityError(
+                        f'report artifact kind mismatch: {artifact_id}'
+                    )
                 optional_provenance.extend(
                     project_evidence_provenance(
                         (
@@ -285,6 +297,11 @@ def _acceptance(context: CapabilityContext) -> AdapterResult:
                             ),
                         )
                     )
+                )
+            input_references = report_inputs.get(field, [])
+            if input_references != references:
+                raise ArtifactIntegrityError(
+                    f'report inputs do not match artifact references: {field}'
                 )
         if (
             report_record.get('gap_ids') != proof_gap_ids
