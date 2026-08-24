@@ -5,11 +5,8 @@ from paddle_phi_analyzer.runtime.capabilities import (
     CapabilityDescriptor,
     CapabilityRegistry,
 )
-from paddle_phi_analyzer.runtime.contract_models import (
-    CapabilityResult,
-    Claim,
-    Gap,
-)
+from paddle_phi_analyzer.runtime.capability_contracts import CapabilityResult
+from paddle_phi_analyzer.runtime.evidence_contracts import Claim, Gap
 from paddle_phi_analyzer.runtime.execution import (
     ExecutionRequest,
     ExplorerRuntime,

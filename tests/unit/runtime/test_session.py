@@ -4,26 +4,28 @@ from pathlib import Path
 
 import pytest
 
+from paddle_phi_analyzer.runtime.artifact_contracts import ArtifactRef
 from paddle_phi_analyzer.runtime.artifacts import (
     ArtifactIntegrityError,
     ArtifactStore,
 )
 from paddle_phi_analyzer.runtime.capabilities import CapabilityRegistry
-from paddle_phi_analyzer.runtime.contract_models import (
-    ArtifactRef,
-    CapabilityResult,
-    Claim,
+from paddle_phi_analyzer.runtime.capability_contracts import CapabilityResult
+from paddle_phi_analyzer.runtime.contract_primitives import (
     ContractError,
+    content_id,
+)
+from paddle_phi_analyzer.runtime.evidence_contracts import (
+    Claim,
     Gap,
     RecoveryCapability,
     RecoveryObligation,
-    SessionPolicy,
-    content_id,
 )
 from paddle_phi_analyzer.runtime.execution import (
     ExecutionRequest,
     ExplorerRuntime,
 )
+from paddle_phi_analyzer.runtime.session_contracts import SessionPolicy
 from paddle_phi_analyzer.runtime.session_store import SessionStore
 
 

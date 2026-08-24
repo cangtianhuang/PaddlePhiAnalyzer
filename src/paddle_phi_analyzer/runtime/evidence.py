@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .artifact_contracts import ArtifactRef
 from .capability_api import CapabilityContext, CapabilityInputError
-from .contract_models import AdapterResult, ArtifactRef, Claim, Event, Gap
+from .capability_contracts import AdapterResult
+from .evidence_contracts import Claim, Event, Gap
 
 
 @dataclass(frozen=True)

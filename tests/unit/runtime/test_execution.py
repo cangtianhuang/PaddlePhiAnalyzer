@@ -11,7 +11,7 @@ from paddle_phi_analyzer.runtime.capabilities import (
     CapabilityRegistry,
 )
 from paddle_phi_analyzer.runtime.capability_api import CapabilityContext
-from paddle_phi_analyzer.runtime.contract_models import (
+from paddle_phi_analyzer.runtime.capability_contracts import (
     AdapterResult,
     ArtifactDraft,
     CapabilityResult,

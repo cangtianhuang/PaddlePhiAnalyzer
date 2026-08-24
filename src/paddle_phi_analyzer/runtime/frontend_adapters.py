@@ -25,7 +25,7 @@ from ..frontend.target import TargetDescriptor, descriptor_from_path
 from .adapter_support import claim, gap, load_payload
 from .artifacts import ArtifactIntegrityError
 from .capability_api import CapabilityContext
-from .contract_models import AdapterResult
+from .capability_contracts import AdapterResult
 
 _TOOL_VERSION = __version__
 

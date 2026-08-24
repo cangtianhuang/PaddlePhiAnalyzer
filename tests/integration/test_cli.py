@@ -18,7 +18,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from paddle_phi_analyzer.runtime.contract_models import CapabilityResult
+from paddle_phi_analyzer.runtime.capability_contracts import CapabilityResult
 from paddle_phi_analyzer.runtime.session_store import SessionStore
 
 PROJECT_ROOT = Path(__file__).parents[2]

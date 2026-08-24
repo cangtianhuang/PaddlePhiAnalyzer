@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from .contract_models import ArtifactRef
+    from .artifact_contracts import ArtifactRef
 
 
 def canonical_json(value: object) -> bytes:
@@ -108,7 +108,8 @@ def prepare_json_artifact(
     parameters: dict[str, object] | None = None,
 ) -> tuple[ArtifactRef, dict[str, object], dict[str, object]]:
     """Prepare an immutable artifact identity without writing it to disk."""
-    from .contract_models import ArtifactRef, content_id, required_string
+    from .artifact_contracts import ArtifactRef
+    from .contract_primitives import content_id, required_string
 
     kind = _component(required_string(kind, 'kind'), 'kind')
     schema = required_string(schema, 'schema')
@@ -225,7 +226,7 @@ class ArtifactStore:
         _seen: frozenset[str] = frozenset(),
     ) -> dict[str, object]:
         """Load and verify one artifact, including canonical payload hash."""
-        from .contract_models import validate_id
+        from .contract_primitives import validate_id
 
         if not isinstance(artifact_id, str) or not artifact_id:
             raise ArtifactError('artifact_id must be a non-empty string')
@@ -259,7 +260,8 @@ class ArtifactStore:
                 f'artifact cannot be read: {artifact_id}'
             ) from error
         try:
-            from .contract_models import ArtifactRef, ContractError
+            from .artifact_contracts import ArtifactRef
+            from .contract_primitives import ContractError
 
             ref = ArtifactRef.from_dict(manifest['artifact'])
             parameters = _parameters(manifest.get('parameters', {}))
@@ -286,7 +288,7 @@ class ArtifactStore:
             'inputs': list(ref.inputs),
             'parameters': parameters,
         }
-        from .contract_models import content_id
+        from .contract_primitives import content_id
 
         if content_id('artifact', identity) != ref.artifact_id:
             raise ArtifactIntegrityError(
@@ -309,14 +311,14 @@ class ArtifactStore:
         }
 
     def ref(self, artifact_id: str) -> ArtifactRef:
-        from .contract_models import ArtifactRef
+        from .artifact_contracts import ArtifactRef
 
         return ArtifactRef.from_dict(
             self.load(artifact_id)['manifest']['artifact']
         )
 
     def verify(self, ref: ArtifactRef) -> None:
-        from .contract_models import ArtifactRef
+        from .artifact_contracts import ArtifactRef
 
         loaded = self.load(ref.artifact_id)
         actual = ArtifactRef.from_dict(loaded['manifest']['artifact'])

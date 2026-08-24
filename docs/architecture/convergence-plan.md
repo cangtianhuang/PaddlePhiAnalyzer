@@ -55,7 +55,7 @@ analysis.acceptance
 
 ### Phase 1: Identity and scope
 
-涉及 `frontend/workspace.py`、`frontend/target.py`、`runtime/session_store.py`、`runtime/contract_models.py`、source-lock/target schemas 和配置 fixture。
+涉及 `frontend/workspace.py`、`frontend/target.py`、`runtime/session_store.py`、runtime session/artifact contracts、source-lock/target schemas 和配置 fixture。
 
 - 用 `KernelTarget` 替代 `AnalysisTarget`/`TargetDescriptor` 双模型。
 - source lock 升为 v2，只保留 `schema_version`、`workspace`、`commit`；target config 升为 v2，删除重复 `paddle_commit`、`kind`、`language`、`rule_set`。
@@ -66,7 +66,7 @@ analysis.acceptance
 
 ### Phase 2: Runtime request and draft boundary
 
-涉及 `runtime/capability_api.py`、`runtime/execution.py`、`runtime/capabilities.py`、`runtime/contract_models.py`、`runtime/__init__.py` 和 adapter tests。
+涉及 `runtime/capability_api.py`、`runtime/execution.py`、`runtime/capabilities.py`、runtime capability/artifact contracts、`runtime/__init__.py` 和 adapter tests。
 
 - `CapabilityContext` 分离 `parameters` 与 named artifact inputs；删除 payload 根字段推导和重复 `input_artifacts`。
 - 新增内部 `AdapterResult`，将 `CapabilityResult` 收敛为 Runtime 已 materialize 的结果。
@@ -118,8 +118,10 @@ Capability adapter 的 domain locality 已完成：`frontend_adapters.py`、
 domain 注册入口，不再经过 central registration facade。跨 domain 只通过窄的
 `adapter_support.py` 共享 payload、binding、claim/gap 和 recovery 原语。
 
-`runtime/contract_models.py` 和 `runtime/session_store.py` 是唯一的内部模型与 session
-store 模块；旧的 `contracts.py`、`session.py` 和 `adapters.py` 转发层已删除。按
+Runtime contract model 已按 domain 收窄为 `contract_primitives.py`、
+`artifact_contracts.py`、`capability_contracts.py`、`evidence_contracts.py` 和
+`session_contracts.py`；`session_store.py` 只组合这些窄 contract。旧的
+`contract_models.py`、`contracts.py`、`session.py` 和 `adapters.py` 转发层已删除。按
 capability/domain 拆文件，不增加新的公共接口；每次拆分保持 catalog、lineage 和事件
 语义不变。
 

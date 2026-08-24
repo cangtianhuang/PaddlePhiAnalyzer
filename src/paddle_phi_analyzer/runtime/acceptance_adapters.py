@@ -22,9 +22,9 @@ from .adapter_support import (
 )
 from .artifacts import ArtifactIntegrityError
 from .capability_api import CapabilityContext, CapabilityInputError
-from .contract_models import (
-    AdapterResult,
-    ContractError,
+from .capability_contracts import AdapterResult
+from .contract_primitives import ContractError
+from .evidence_contracts import (
     EvidenceConflict,
     EvidenceReconciliation,
     RecoveryObligation,

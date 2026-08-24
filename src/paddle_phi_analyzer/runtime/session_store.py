@@ -17,6 +17,7 @@ from ..frontend.workspace import (
     load_source_lock,
     resolve_kernel_target,
 )
+from .artifact_contracts import ArtifactRef
 from .artifacts import (
     ArtifactError,
     ArtifactIntegrityError,
@@ -25,24 +26,18 @@ from .artifacts import (
     sha256_file,
     write_json,
 )
-from .contract_models import (
+from .capability_contracts import CapabilityResult, ScopeExpansion
+from .contract_primitives import (
     CONTRACT_VERSION,
-    ArtifactRef,
-    CapabilityResult,
-    Claim,
     ContractError,
-    Event,
-    Gap,
-    ScopeExpansion,
-    SessionIdentity,
-    SessionPolicy,
-    SessionRecord,
     content_id,
     required_string,
     validate_id,
     validate_sha256,
 )
 from .evidence import EvidenceSnapshot
+from .evidence_contracts import Claim, Event, Gap
+from .session_contracts import SessionIdentity, SessionPolicy, SessionRecord
 
 
 class SessionError(ContractError):

@@ -5,21 +5,19 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from importlib.util import find_spec
 
+from .artifact_contracts import ArtifactDraft, ArtifactRef
 from .artifacts import ArtifactError, ArtifactIntegrityError, canonical_json
 from .capability_api import (
     CapabilityContext,
     CapabilityHandler,
     CapabilityInputError,
 )
-from .contract_models import (
+from .capability_contracts import (
     AdapterResult,
-    ArtifactDraft,
-    ArtifactRef,
     CapabilityResult,
     ScopeExpansion,
-    required_string,
-    validate_id,
 )
+from .contract_primitives import required_string, validate_id
 
 
 @dataclass(frozen=True)

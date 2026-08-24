@@ -24,7 +24,7 @@ from .adapter_support import (
     require_artifact_binding,
 )
 from .capability_api import CapabilityContext, CapabilityInputError
-from .contract_models import AdapterResult
+from .capability_contracts import AdapterResult
 
 _TOOL_VERSION = __version__
 

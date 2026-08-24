@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
+from .artifact_contracts import ArtifactDraft, ArtifactRef
 from .artifacts import (
     ArtifactError,
     ArtifactIntegrityError,
@@ -23,15 +24,9 @@ from .artifacts import (
 )
 from .capabilities import CapabilityDescriptor, CapabilityRegistry
 from .capability_api import ArtifactReader, CapabilityContext
-from .contract_models import (
-    AdapterResult,
-    ArtifactDraft,
-    ArtifactRef,
-    CapabilityResult,
-    SessionRecord,
-    required_string,
-    validate_id,
-)
+from .capability_contracts import AdapterResult, CapabilityResult
+from .contract_primitives import required_string, validate_id
+from .session_contracts import SessionRecord
 from .session_store import SessionError, SessionStore
 
 

@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 from .capability_api import CapabilityContext, CapabilityInputError
-from .contract_models import (
-    AdapterResult,
+from .capability_contracts import AdapterResult
+from .contract_primitives import content_id
+from .evidence_contracts import (
     Claim,
     Gap,
     RecoveryCapability,
     RecoveryObligation,
-    content_id,
 )
 
 
