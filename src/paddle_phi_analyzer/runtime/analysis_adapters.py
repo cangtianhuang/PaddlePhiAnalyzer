@@ -10,6 +10,8 @@ from .. import __version__
 from ..analysis.boundary_contracts import extract_contracts
 from ..analysis.symbolic_paths import build_symbolic_path_records
 from ..frontend.clang_ast import AstUnit
+from ..modeling.function_closure import build_dependency_closure
+from ..modeling.function_model import build_function_model
 from ..modeling.semantic_analysis import analyze_semantic_ast
 from ..reporting.analysis_report import (
     build_report_record,
@@ -36,6 +38,111 @@ from .objectives import (
 )
 
 _TOOL_VERSION = __version__
+
+
+def _function_model(context: CapabilityContext) -> AdapterResult:
+    capability_id = 'modeling.function-model'
+    ast_id = context.artifact_id('ast_artifact')
+    ast_payload = load_payload(context, ast_id)
+    ast_value = ast_payload.get('ast')
+    if not isinstance(ast_value, dict):
+        raise CapabilityInputError('AST artifact payload is missing ast')
+    ast_ref = context.artifacts.ref(ast_id)
+    unit = AstUnit.from_dict(ast_value, project_root=context.project_root)
+    model = build_function_model(
+        unit,
+        target=context.text('entry'),
+        project_root=context.project_root,
+        expected_type=context.parameters.get('entry_type'),
+        target_dtype=context.parameters.get('target_dtype'),
+        backend=context.parameters.get('backend'),
+        ast_artifact_id=ast_id,
+        ast_artifact_sha256=ast_ref.content_sha256,
+    )
+    model_ref = context.draft_json(
+        'function-model',
+        'function-model-v1',
+        model,
+        tool_id=capability_id,
+        tool_version=_TOOL_VERSION,
+        environment_fingerprint=context.session.identity.environment_id,
+        inputs=(ast_id,),
+        parameters={
+            'entry': context.parameters.get('entry'),
+            'entry_type': context.parameters.get('entry_type'),
+            'target_dtype': context.parameters.get('target_dtype'),
+            'backend': context.parameters.get('backend'),
+        },
+    )
+    model_records: list[tuple[str, dict[str, object]]] = [
+        (model_ref.artifact_id, model)
+    ]
+    existing_ids = context.artifact_ids(
+        'function_model_artifacts', required=False
+    )
+    for artifact_id in existing_ids:
+        payload = load_payload(context, artifact_id)
+        if payload.get('kind') != 'function-model':
+            raise CapabilityInputError(
+                'function_model_artifacts must contain function-model payloads'
+            )
+        model_records.append((artifact_id, payload))
+    closure = build_dependency_closure(
+        (model_ref.artifact_id, model), model_records
+    )
+    closure_inputs = tuple(
+        dict.fromkeys((model_ref.artifact_id, *existing_ids))
+    )
+    closure_ref = context.draft_json(
+        'dependency-closure',
+        'dependency-closure-v1',
+        closure,
+        tool_id=capability_id,
+        tool_version=_TOOL_VERSION,
+        environment_fingerprint=context.session.identity.environment_id,
+        inputs=closure_inputs,
+        parameters={'root_function_model': model_ref.artifact_id},
+    )
+    model_gaps = model.get('gaps')
+    closure_gaps = closure.get('gaps')
+    gap_records = [
+        item
+        for values in (model_gaps, closure_gaps)
+        if isinstance(values, list)
+        for item in values
+        if isinstance(item, dict)
+    ]
+    result_gaps = tuple(
+        gap(
+            capability_id=capability_id,
+            code=str(item.get('code') or 'function-model-gap'),
+            statement=str(
+                item.get('message') or 'function model remains incomplete'
+            ),
+            identity=item,
+            evidence=(model_ref.artifact_id, closure_ref.artifact_id, ast_id),
+            required_for=context.session.policy.objective_ids,
+        )
+        for item in gap_records
+    )
+    status = 'incomplete' if result_gaps else 'ok'
+    return AdapterResult(
+        capability_id=capability_id,
+        status=status,
+        artifacts=(model_ref, closure_ref),
+        claims=(
+            claim(
+                capability_id=capability_id,
+                statement='generic function model and dependency closure were derived from AST evidence',
+                evidence=(
+                    model_ref.artifact_id,
+                    closure_ref.artifact_id,
+                    ast_id,
+                ),
+            ),
+        ),
+        gaps=result_gaps,
+    )
 
 
 def _semantic_lower(context: CapabilityContext) -> AdapterResult:
@@ -309,8 +416,53 @@ def register_analysis_capabilities(registry: Any) -> None:
         CapabilityDescriptor,
         CapabilityInputSpec,
         CapabilityOutputSpec,
+        CapabilityParameterSpec,
     )
 
+    registry.register(
+        CapabilityDescriptor(
+            capability_id='modeling.function-model',
+            version='1',
+            description='Build a generic precise function model and dependency closure from AST evidence',
+            consumes=('ast', 'function-model'),
+            produces=('function-model', 'dependency-closure'),
+            inputs=(
+                CapabilityInputSpec(
+                    'ast_artifact', ('ast',), ('generic-ast-manifest-v1',)
+                ),
+                CapabilityInputSpec(
+                    'function_model_artifacts',
+                    ('function-model',),
+                    ('function-model-v1',),
+                    cardinality='many',
+                    required=False,
+                ),
+            ),
+            outputs=(
+                CapabilityOutputSpec('function-model', ('function-model-v1',)),
+                CapabilityOutputSpec(
+                    'dependency-closure', ('dependency-closure-v1',)
+                ),
+            ),
+            parameter_specs=(
+                CapabilityParameterSpec('entry', 'string'),
+                CapabilityParameterSpec(
+                    'entry_type', 'string_or_null', required=False, default=None
+                ),
+                CapabilityParameterSpec(
+                    'target_dtype',
+                    'string_or_null',
+                    required=False,
+                    default=None,
+                ),
+                CapabilityParameterSpec(
+                    'backend', 'string_or_null', required=False, default=None
+                ),
+            ),
+            failure_modes=('blocked', 'incomplete', 'recoverable'),
+        ),
+        _function_model,
+    )
     registry.register(
         CapabilityDescriptor(
             capability_id='modeling.semantic-lower',

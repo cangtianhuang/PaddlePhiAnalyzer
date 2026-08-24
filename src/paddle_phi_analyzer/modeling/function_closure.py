@@ -1,0 +1,181 @@
+"""Build a conservative closure from immutable function-model artifacts."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+
+from ..canonical_io import canonical_json
+
+
+def _name_keys(value: object) -> tuple[str, ...]:
+    if not isinstance(value, str) or not value:
+        return ()
+    names = {value, value.rsplit('::', 1)[-1]}
+    if value.startswith('construct:'):
+        names.add(value.removeprefix('construct:'))
+    return tuple(sorted(names))
+
+
+def _target(model: dict[str, object]) -> str | None:
+    target = model.get('target')
+    if isinstance(target, dict) and isinstance(
+        target.get('qualified_name'), str
+    ):
+        return target['qualified_name']
+    signature = model.get('signature')
+    if isinstance(signature, dict) and isinstance(signature.get('name'), str):
+        return signature['name']
+    return None
+
+
+def build_dependency_closure(
+    root_model: tuple[str, dict[str, object]],
+    model_artifacts: Iterable[tuple[str, dict[str, object]]],
+) -> dict[str, object]:
+    """Aggregate reachable function models without guessing missing nodes."""
+    artifact_records = list(model_artifacts)
+    by_name: dict[str, list[tuple[str, dict[str, object]]]] = {}
+    for artifact_id, model in artifact_records:
+        target = _target(model)
+        if target is None:
+            continue
+        for key in _name_keys(target):
+            by_name.setdefault(key, []).append((artifact_id, model))
+
+    gaps: list[dict[str, object]] = []
+    nodes: dict[str, dict[str, object]] = {}
+    edges: list[dict[str, object]] = []
+    queued: list[tuple[str, dict[str, object]]] = [root_model]
+    visited: set[str] = set()
+
+    def add_gap(code: str, target: str, message: str) -> None:
+        record = {'code': code, 'target': target, 'message': message}
+        if record not in gaps:
+            gaps.append(record)
+
+    def choose(target: str) -> tuple[str, dict[str, object]] | None:
+        candidates = []
+        for key in _name_keys(target):
+            candidates.extend(by_name.get(key, ()))
+        unique = {artifact_id: model for artifact_id, model in candidates}
+        if not unique:
+            return None
+        values = list(unique.items())
+        if len({canonical_json(model) for _, model in values}) > 1:
+            add_gap(
+                'dependency-model-conflict',
+                target,
+                '同一依赖目标存在冲突的函数模型。',
+            )
+            return None
+        return values[0]
+
+    while queued:
+        artifact_id, model = queued.pop(0)
+        target = _target(model)
+        if target is None:
+            add_gap(
+                'function-model-target-invalid',
+                '<unknown>',
+                '函数模型缺少精确 target。',
+            )
+            continue
+        if target in visited:
+            continue
+        visited.add(target)
+        status = model.get('status')
+        status = (
+            status
+            if status in {'observed', 'incomplete', 'unknown', 'conflict'}
+            else 'unknown'
+        )
+        if model.get('gaps'):
+            status = 'incomplete' if status == 'observed' else status
+        nodes[target] = {
+            'target': target,
+            'function_model': artifact_id,
+            'status': status,
+        }
+        calls = model.get('direct_calls')
+        if not isinstance(calls, list):
+            add_gap(
+                'function-model-calls-missing',
+                target,
+                '函数模型缺少 direct_calls。',
+            )
+            continue
+        for call in calls:
+            if not isinstance(call, dict) or not isinstance(
+                call.get('target'), str
+            ):
+                add_gap(
+                    'dependency-target-invalid',
+                    target,
+                    '直接调用记录缺少 target。',
+                )
+                continue
+            callee = call['target']
+            resolved = call.get('resolved') is True
+            edges.append(
+                {'caller': target, 'callee': callee, 'resolved': resolved}
+            )
+            if not resolved:
+                add_gap('dependency-unresolved', callee, '直接调用目标未解析。')
+                continue
+            selected = choose(callee)
+            if selected is None:
+                if not any(item['target'] == callee for item in gaps):
+                    add_gap(
+                        'dependency-model-missing', callee, '依赖缺少函数模型。'
+                    )
+                continue
+            queued.append(selected)
+
+    graph: dict[str, list[str]] = {}
+    for edge in edges:
+        graph.setdefault(edge['caller'], []).append(edge['callee'])
+    visiting: set[str] = set()
+    complete: set[str] = set()
+
+    def visit(target: str) -> None:
+        if target in visiting:
+            add_gap('dependency-cycle', target, '依赖传递闭包包含递归环。')
+            return
+        if target in complete:
+            return
+        visiting.add(target)
+        for child in graph.get(target, ()):
+            visit(child)
+        visiting.remove(target)
+        complete.add(target)
+
+    visit(_target(root_model[1]) or '<unknown>')
+    gaps.sort(key=lambda item: (str(item['code']), str(item['target'])))
+    edges.sort(key=lambda item: (item['caller'], item['callee']))
+    ordered_nodes = [nodes[key] for key in sorted(nodes)]
+    status = (
+        'observed'
+        if not gaps
+        and all(item['status'] == 'observed' for item in ordered_nodes)
+        else 'unknown'
+    )
+    return {
+        'schema_version': 1,
+        'kind': 'dependency-closure',
+        'root_target': _target(root_model[1]) or '<unknown>',
+        'nodes': ordered_nodes,
+        'edges': edges,
+        'gaps': gaps,
+        'status': status,
+        'completeness': {
+            'complete': status == 'observed',
+            'node_count': len(ordered_nodes),
+            'edge_count': len(edges),
+        },
+        'provenance': {
+            'function_model_artifacts': sorted(
+                {artifact_id for artifact_id, _ in artifact_records}
+                | {root_model[0]}
+            )
+        },
+    }

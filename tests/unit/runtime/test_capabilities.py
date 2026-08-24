@@ -202,6 +202,7 @@ def test_registry_exposes_frontend_adapters_and_unknown_is_blocked():
         'report.analysis',
         'analysis.acceptance',
         'modeling.semantic-lower',
+        'modeling.function-model',
         'evidence.inspect',
         'evidence.external-contract',
     } <= ids

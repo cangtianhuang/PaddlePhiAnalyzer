@@ -1,0 +1,88 @@
+from json import loads
+from pathlib import Path
+
+from jsonschema import Draft202012Validator
+
+from paddle_phi_analyzer.modeling.function_closure import (
+    build_dependency_closure,
+)
+
+PROJECT_ROOT = Path(__file__).parents[3]
+
+
+def _model(name, *, calls=(), status='observed'):
+    return {
+        'kind': 'function-model',
+        'target': {
+            'qualified_name': name,
+            'signature': 'void ()',
+            'dtype': None,
+            'backend': None,
+            'source_location': None,
+        },
+        'status': status,
+        'gaps': [] if status == 'observed' else [{'code': 'fixture-gap'}],
+        'direct_calls': [
+            {
+                'target': target,
+                'resolved': resolved,
+                'kind': 'CallExpr',
+                'location': None,
+            }
+            for target, resolved in calls
+        ],
+    }
+
+
+def test_dependency_closure_is_observed_only_when_all_models_close():
+    root = _model('root', calls=(('child', True),))
+    child = _model('child')
+
+    closure = build_dependency_closure(
+        ('artifact-root', root),
+        (('artifact-root', root), ('artifact-child', child)),
+    )
+
+    assert closure['status'] == 'observed'
+    assert closure['completeness']['complete'] is True
+    assert {item['target'] for item in closure['nodes']} == {'child', 'root'}
+    schema = loads(
+        (
+            PROJECT_ROOT
+            / 'schemas/phi-boundary/analysis/dependency-closure-v1.schema.json'
+        ).read_text(encoding='utf-8')
+    )
+    Draft202012Validator(schema).validate(closure)
+
+
+def test_dependency_closure_keeps_missing_and_cycle_as_gaps():
+    root = _model('root', calls=(('missing', True), ('root', True)))
+
+    closure = build_dependency_closure(
+        ('artifact-root', root), (('artifact-root', root),)
+    )
+
+    assert closure['status'] == 'unknown'
+    codes = {item['code'] for item in closure['gaps']}
+    assert 'dependency-model-missing' in codes
+    assert 'dependency-cycle' in codes
+
+
+def test_dependency_closure_keeps_conflicting_models_as_gap():
+    root = _model('root', calls=(('child', True),))
+    child_a = _model('child')
+    child_b = {**_model('child'), 'signature': {'different': True}}
+
+    closure = build_dependency_closure(
+        ('artifact-root', root),
+        (
+            ('artifact-root', root),
+            ('artifact-child-a', child_a),
+            ('artifact-child-b', child_b),
+        ),
+    )
+
+    assert closure['status'] == 'unknown'
+    assert any(
+        item['code'] == 'dependency-model-conflict' for item in closure['gaps']
+    )
