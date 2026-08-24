@@ -177,7 +177,10 @@ def test_analysis_report_is_deterministic_and_schema_valid():
         'dependency-closure',
         'contract-evidence',
     }
-    assert 'supported_static' in render_markdown(first)
+    markdown = render_markdown(first)
+    assert 'supported_static' in markdown
+    assert 'fixture::dependency' in markdown
+    assert 'Contract evidence: 1' in markdown
     schema = json.loads(
         (
             Path(__file__).parents[3]

@@ -224,6 +224,8 @@ def render_markdown(report: dict[str, object]) -> str:
         f'- Blockers: {summary["blocker_count"]}',
         f'- Function models: {summary["function_model_count"]} (gaps: {summary["function_model_gap_count"]})',
         f'- Dependency closures: {summary["dependency_closure_count"]} (gaps: {summary["dependency_closure_gap_count"]})',
+        f'- Contract evidence: {summary["contract_evidence_count"]} '
+        f'(unknown: {summary["contract_evidence_unknown_count"]})',
         f'- Obligation coverage: {report["obligation_coverage"]["satisfied"]}/'
         f'{report["obligation_coverage"]["total"]}',
         f'- Unknown classification: {", ".join(report["unknown_classification"]["categories"]) or "none"}',
@@ -258,6 +260,12 @@ def render_markdown(report: dict[str, object]) -> str:
         lines.append(
             f'- Closure `{item["root_target"]}`: `{item["status"]}` '
             f'(nodes: {item["node_count"]}, gaps: {item["gap_count"]})'
+        )
+    for item in report['contract_evidence']:
+        lines.append(
+            f'- Contract `{item["subject"]}`: `{item["status"]}` '
+            f'(kind: `{item["kind"]}`, source: `{item["source"]}`, '
+            f'missing effects: {len(item["missing_effects"])})'
         )
     lines.extend(['', '## Evidence Provenance', ''])
     for item in report['evidence_provenance']:
