@@ -1,6 +1,6 @@
 # PaddlePhiAnalyzer Context
 
-PaddlePhiAnalyzer 分析固定 Paddle commit 中的 PHI Kernel，并把分析结果组织为可追溯的证据链。Explorer 选择分析能力，Runtime 负责边界、完整性和结论门禁。
+PaddlePhiAnalyzer 分析调用方显式选择的 Paddle commit 中的 PHI Kernel，并把分析结果组织为可追溯的证据链。Explorer 选择分析能力，Runtime 负责边界、完整性和结论门禁。
 
 ## Language
 
@@ -9,11 +9,11 @@ PaddlePhiAnalyzer 分析固定 Paddle commit 中的 PHI Kernel，并把分析结
 _Avoid_: Executor, planner, workflow runner
 
 **Session**:
-一次固定 KernelTarget 的分析范围和证据上下文。Session 的生命周期、scope 和事件图共同约束一次分析的身份。
+一次由调用方显式绑定 KernelTarget、objective 和证据上下文的分析范围。Session 的生命周期、scope 和事件图共同约束一次分析的身份；仓库不提供默认 target 或 objective。
 _Avoid_: run, job, pipeline
 
 **KernelTarget**:
-由 Paddle commit、Kernel 名称、backend、layout、dtype、source 和 entry 确定的分析对象。
+由调用方选定的 Paddle commit、Kernel 名称、backend、layout、dtype、source 和 entry 确定的分析对象。
 _Avoid_: generic target, file target, directory target
 
 **Scope**:

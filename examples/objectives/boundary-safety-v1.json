@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "objective_id": "boundary-safety-v1",
+  "version": "1",
+  "description": "Close the generic semantic, boundary-contract, and symbolic-path obligations for one explicitly selected kernel target.",
+  "applicability": {
+    "target_kind": ["kernel"],
+    "backend": ["GPU"],
+    "layout": ["ALL_LAYOUT"],
+    "dtype": ["float"]
+  },
+  "obligations": [
+    {
+      "id": "semantic-complete",
+      "description": "The semantic model and kernel model are complete without gaps.",
+      "rule_id": "semantic-complete",
+      "required_evidence": [{"kind": "semantic-model", "schema": "generic-kernel-semantic-model-v1"}]
+    },
+    {
+      "id": "boundary-contracts-observed",
+      "description": "Every extracted boundary contract is observed without a contract gap.",
+      "rule_id": "boundary-contracts-observed",
+      "required_evidence": [{"kind": "boundary-contracts", "schema": "boundary-contracts-v1"}]
+    },
+    {
+      "id": "symbolic-paths-covered",
+      "description": "Finite symbolic paths have complete coverage and no path blocker.",
+      "rule_id": "symbolic-paths-covered",
+      "required_evidence": [{"kind": "symbolic-paths", "schema": "symbolic-paths-v1"}]
+    }
+  ],
+  "allowed_results": ["BUG", "CLEAN_REJECT", "SUPPORTED_STATIC", "UNKNOWN"]
+}

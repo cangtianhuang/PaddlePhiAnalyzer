@@ -29,17 +29,20 @@ source scripts/workspace-env.sh
 
 ## Session
 
-创建 session 时固定 target、Paddle commit、header profile 和 workspace environment：
+创建 session 时固定调用方显式选择的 target、Paddle commit、header profile、workspace environment
+和一个或多个 objective contract：
 
 ```bash
 plugins/paddle-phi-analyzer/scripts/phi-tool session-create \
   --source-lock configs/paddle-source.lock.json \
-  --target configs/analysis-target.json \
+  --target examples/targets/load-gpu-float.json \
   --profile-lock configs/header-profile.lock.json \
+  --objective-lock examples/objectives/boundary-safety-v1.json \
   --project-root .
 ```
 
-继续工作前使用 `session-status` 和 `session-snapshot`。一个 session 只绑定一个 target；
+仓库不设置默认 target、profile 或 objective，也不会自动发现 `phi::LoadKernel`。上面的 LoadKernel
+文件只是 regression fixture。继续工作前使用 `session-status` 和 `session-snapshot`。一个 session 只绑定一个 target；
 共享实现通过 scope capability 显式加入，不切换目标或 commit。
 
 ## Explorer 决策
@@ -102,17 +105,20 @@ model 和显式 public contract 的传递状态全部 observed、且无 missing 
 分支并记录 Z3 `sat`/`unsat`/`unknown`。`sat` 只代表路径约束可满足，`safety` 仍是
 `unknown`；路径预算、表达式翻译、循环上界或契约缺口会继续传播。
 
-`analysis.proof` 绑定 semantic、boundary 和 symbolic-path artifact，逐项检查
-semantic completeness、observed contracts 和 path coverage。它可以返回 `supported_static`
-或 `unknown`；后者必须包含可恢复的 blocker/gap，不得被 Explorer 改写为通过。
+`analysis.proof` 绑定 semantic、boundary 和 symbolic-path artifact，并读取 session 中物化的
+objective bindings，逐项执行 contract 声明的 rule。obligation 使用
+`<objective_id>:<obligation_id>` 命名空间；未知 rule 产生 `objective-rule-unsupported` gap，
+结果保持 `unknown`。它可以返回 `supported_static` 或 `unknown`；后者必须包含可恢复的
+blocker/gap，不得被 Explorer 改写为通过。
 
 `report.analysis` 消费 contract/path/proof artifact，生成包含 JSON、Markdown、结果、
 obligations 和 blocker 的 immutable report artifact。报告只是证据呈现，不改变上游结论或
 删除 gap。
 
-`analysis.acceptance` 消费 proof artifact 和可选 report artifact，输出 objective gate。结果
+`analysis.acceptance` 消费显式 objective proof artifact 和可选 report artifact，输出 objective gate。结果
 是 `BUG`、`CLEAN_REJECT`、`SUPPORTED_STATIC` 或 `UNKNOWN`；UNKNOWN 是有效终态，Explorer 应通过
 `session-finalize --acceptance-artifact` 正式记录，而不是重写 blocker。
+acceptance 会校验 objective source/artifact hash、allowed results 和 namespaced obligation coverage。
 
 当不同 adapter 或证据来源互相矛盾时，调用 `evidence.conflict` 记录 source artifacts、
 source claims、冲突类型、观察值和 blocking gap；不要覆盖任一来源。Explorer 可以调用
@@ -122,6 +128,9 @@ source claims、冲突类型、观察值和 blocking gap；不要覆盖任一来
 
 未注册 capability 的 `capability-invoke` 返回 `blocked`；不要用 direct command 或直接 Python
 调用绕过 registry。
+
+schema v1 的旧 session 仅可作为 legacy read-only 数据查看，不能继续 capability invoke、append
+或 finalize；创建新 session 时必须重新显式提供全部 identity 和 objective locks。
 
 源码扩展使用 `scope.expand`，不能调用独立的 scope mutation 命令。参数中必须提供路径、理由
 以及 `source_event` 或 `inputs.source_artifact`；scope mutation、event 和 revision 由同一次

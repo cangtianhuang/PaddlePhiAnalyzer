@@ -15,12 +15,10 @@ frontend、`modeling.semantic-lower`、`modeling.dependency-graph`、
 `evidence.reconcile` 和可选 `evidence.review` capabilities；其余
 modeling/analysis/reporting capability 会沿同一接口继续迁移。
 
-当前验收目标仍固定为：
-
-```text
-Paddle develop@7b50774466bd4325e3e3bb77484c28fa898902ed
-load / GPU / ALL_LAYOUT / float / phi::LoadKernel
-```
+分析对象不设默认值。每次 session 必须由调用方显式提供 `--source-lock`、`--target`、
+`--profile-lock` 和至少一个 `--objective-lock`；runtime 不会自动发现 target、objective
+或把某个历史 kernel 作为分析入口。`examples/targets/load-gpu-float.json` 和
+`examples/objectives/boundary-safety-v1.json` 只是可选 regression fixtures。
 
 ## Explorer 入口
 
@@ -33,8 +31,9 @@ source scripts/workspace-env.sh
 plugins/paddle-phi-analyzer/scripts/phi-tool --help
 plugins/paddle-phi-analyzer/scripts/phi-tool session-create \
   --source-lock configs/paddle-source.lock.json \
-  --target configs/analysis-target.json \
+  --target examples/targets/load-gpu-float.json \
   --profile-lock configs/header-profile.lock.json \
+  --objective-lock examples/objectives/boundary-safety-v1.json \
   --project-root .
 ```
 
@@ -65,11 +64,13 @@ heads、claims、gaps、scope 和事件。使用 `session-audit` 检查图完整
 artifact。报告结果和所有 proof blocker 均可追溯到输入 lineage；`unknown` 报告仍可正式呈现，
 不能被报告层提升为通过。
 
-`analysis.acceptance` 从 proof artifact（可选 report artifact）生成 objective gate。只有
-proof 的 `supported_static` 且无 blocker 才产生 `SUPPORTED_STATIC`；缺口会产生正式
+`analysis.acceptance` 从显式 objective bindings 驱动的 proof artifact（可选 report artifact）生成
+objective gate。只有 proof 的 `supported_static` 且无 blocker 才产生 `SUPPORTED_STATIC`；缺口会产生正式
 `UNKNOWN`，随后可用 `session-finalize --acceptance-artifact` 终结而不伪造通过。
-acceptance 还会校验 semantic、contracts、paths 三个 binding 的引用标记、真实 content
-hash 和 proof 输入 lineage；摘要或 lineage 不一致属于 integrity error。
+acceptance 还会校验 objective source/artifact hash、namespaced obligation coverage、
+semantic/contracts/paths 三个 binding 的引用标记、真实 content hash 和 proof 输入 lineage；
+摘要或 lineage 不一致属于 integrity error。未知 `rule_id` 产生结构化 `UNKNOWN` gap，不会被
+静默当成已满足义务。
 Capability descriptor 的 `effects` 在 handler 执行前接受 session policy 检查，明确传入的
 `*_artifact` 输入会校验 `consumes` kind，`produces` 和声明的失败状态在 handler 返回后
 校验；不符合契约的 adapter 结果会以结构化
@@ -82,6 +83,8 @@ acceptance 的必需输入，review 仍然是可选的追加能力。
 ## 不可变安全边界
 
 - 一个 session 只绑定一个 target、Paddle commit、profile 和环境；不能切换目标或版本。
+- 一个 session 可以绑定多个显式 objective；objective contract 在创建时物化为 immutable artifact，
+  不允许在运行中替换或漂移。
 - Paddle clone、配置和工具输入只读；不得修改 `.workspace/paddle`。
 - 不编译、链接、运行 NVCC、GPU Kernel 或修改 CUDA driver。
 - 追加源码 scope 必须通过明确 capability，记录来源 artifact、理由和预算。
@@ -89,6 +92,8 @@ acceptance 的必需输入，review 仍然是可选的追加能力。
 - 所有结论必须引用 artifact、claim、源码位置和证据；`agent_assertion` 只能用于解释。
 - 未解决 gap、未知依赖和缺失证明义务永远不能变成 `SUPPORTED_STATIC`。
 - 完整性、scope 越界或安全策略违反会冻结 session；普通工具阻塞允许恢复或替代能力。
+- schema v1 的旧 session 保留为 legacy read-only；不能继续 invoke、append 或 finalize，需创建
+  新 session 才能使用当前 capability catalog。
 
 ## 数据模型
 

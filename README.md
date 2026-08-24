@@ -26,8 +26,9 @@ source .workspace/venv/bin/activate
 source scripts/workspace-env.sh
 plugins/paddle-phi-analyzer/scripts/phi-tool session-create \
   --source-lock configs/paddle-source.lock.json \
-  --target configs/analysis-target.json \
+  --target examples/targets/load-gpu-float.json \
   --profile-lock configs/header-profile.lock.json \
+  --objective-lock examples/objectives/boundary-safety-v1.json \
   --project-root .
 plugins/paddle-phi-analyzer/scripts/phi-tool session-status \
   --session-id <session-id> --project-root .
@@ -58,11 +59,15 @@ plugins/paddle-phi-analyzer/scripts/phi-tool capability-invoke \
 `evidence.reconcile` 和可选 `evidence.review`。所有 capability 都通过
 `capability-invoke` 执行：输入 artifact 使用命名绑定，结果写入 Runtime
 ArtifactStore，并保留 immutable lineage、claims、gaps 和事件。proof capability
-仅在当前 evidence chain 的所有 proof obligations 闭合时返回 `supported_static`，
-否则保留 `unknown`。report capability 会将 proof、path 和 contract artifact
-渲染为可追溯 JSON/Markdown，不覆盖原始证据。acceptance capability 根据 proof
-obligations 生成 `BUG`、`CLEAN_REJECT`、`SUPPORTED_STATIC` 或 `UNKNOWN`；未解决证据
+仅在 session 显式绑定的 objective obligations 全部闭合时返回 `supported_static`，
+否则保留 `unknown`；未知 rule 会生成结构化 gap。report capability 会将 proof、path 和 contract artifact
+渲染为可追溯 JSON/Markdown，不覆盖原始证据。acceptance capability 根据 proof 中显式 objective
+bindings 生成 `BUG`、`CLEAN_REJECT`、`SUPPORTED_STATIC` 或 `UNKNOWN`；未解决证据
 冲突会保留 blocking gap 并将 `SUPPORTED_STATIC` 降级为 `UNKNOWN`。
+
+仓库不设置默认 target、profile 或 objective。`examples/targets/load-gpu-float.json` 与
+`examples/objectives/boundary-safety-v1.json` 只是可选 regression fixtures；`phi::LoadKernel`
+不代表框架支持范围的上限。
 
 ## 证据和结论
 

@@ -1,7 +1,7 @@
 # Runtime Convergence Plan
 
-本计划落实 [ADR 0001](../adr/0001-explorer-only-kernel-runtime.md)。固定 Paddle PHI
-Kernel 的分析只经过一个 Explorer execution seam，正式证据只经过 Runtime ArtifactStore。
+本计划落实 [ADR 0001](../adr/0001-explorer-only-kernel-runtime.md)。调用方显式选择的 Paddle
+PHI Kernel 的分析只经过一个 Explorer execution seam，正式证据只经过 Runtime ArtifactStore。
 
 ## Target Shape
 
@@ -50,7 +50,8 @@ analysis.acceptance
 ### Phase 0: Decision record (completed)
 
 - 添加 `CONTEXT.md`、ADR 和本文档。
-- 固定 Explorer-only、fixed KernelTarget、hard cutover、single ArtifactStore 和安全/lineage 不变量。
+- 固定 Explorer-only、显式选择且 session 内不可变的 KernelTarget、hard cutover、single ArtifactStore
+  和安全/lineage 不变量；不为 target 或 objective 提供默认值。
 - 本阶段不改 Python、schema 或 `.workspace/paddle`。
 
 ### Phase 1: Identity and scope
@@ -106,9 +107,11 @@ typed `AstNode` 仍需要的 helper，`frontend/file_inventory.py` 和
 - 删除所有 direct analysis handlers 和测试；scope mutation 与 capability 执行统一经过
   `capability-invoke`。
 - 删除旧 target/report schemas，并将 proof/report schema 统一为最终命名。
-- 文档只描述 fixed KernelTarget、explicit scope、ArtifactStore 和 final catalog。
+- 文档只描述显式选择且 session 内不可变的 KernelTarget、explicit scope、ArtifactStore 和 final catalog。
 
-验收：`phi-tool --help` 不出现旧命令；文档不出现旧目录或兼容别名；固定 target smoke 覆盖 create、inventory、AST、semantic、contracts、paths、proof、report、acceptance、finalize。
+验收：`phi-tool --help` 不出现旧命令；文档不出现旧目录或兼容别名；可选 regression target
+smoke 覆盖 create、inventory、AST、semantic、contracts、paths、proof、report、acceptance、finalize，
+且命令显式传入 objective lock，不把 fixture 当成默认分析对象。
 
 ### Phase 6: Internal module split
 

@@ -23,8 +23,9 @@ adapter；`integrity_error` 表示 session 必须冻结。Agent 不从人类输�
 ```bash
 phi-tool session-create \
   --source-lock configs/paddle-source.lock.json \
-  --target configs/analysis-target.json \
+  --target examples/targets/load-gpu-float.json \
   --profile-lock configs/header-profile.lock.json \
+  --objective-lock examples/objectives/boundary-safety-v1.json \
   --project-root .
 phi-tool session-status --session-id <id> --project-root .
 phi-tool session-snapshot --session-id <id> --project-root .
@@ -34,8 +35,14 @@ phi-tool session-finalize --session-id <id> \
   --acceptance-artifact <acceptance-artifact-id> --project-root .
 ```
 
-session 身份由 target/source lock/profile 的 hash 和 Paddle commit 固定。session 只分析
-一个 target。scope 扩展必须由 capability 产生事件和理由；不得读取项目外文件。
+session 身份由调用方显式选择的 target、source lock、profile lock 的 hash 和 Paddle commit 固定。
+仓库不设置默认 target、profile 或 objective，也不会自动发现或选择某个 kernel；每个新 session
+必须提供至少一个 `--objective-lock`。session 只分析一个 target，但可以绑定多个 objective。
+objective contract 在创建时物化为 immutable objective artifact，绑定记录 source/artifact hash，
+运行中不能替换或漂移。`examples/targets/load-gpu-float.json` 和
+`examples/objectives/boundary-safety-v1.json` 只是可选 regression fixtures。
+
+scope 扩展必须由 capability 产生事件和理由；不得读取项目外文件。
 
 `execution.json` 必须是显式 execution document，不再接受把 capability 参数直接放在根对象
 的旧格式：
@@ -107,3 +114,13 @@ blocking gap。`evidence.reconcile` 绑定一个 conflict 和新的 evidence art
 `resolved` 或 `dismissed` reconciliation。acceptance 绑定 conflict/reconciliation 数组后，
 未解决或互相矛盾的 resolution 会保留 blocking gap，并将 `SUPPORTED_STATIC` 降级为
 `UNKNOWN`。`evidence.review` 仅追加复核 artifact，不覆盖原始 claim，也不是必经角色。
+
+`analysis.proof` 由 session 的 objective bindings 驱动，不从 target 名称、kernel 名称或调用顺序
+推导义务。proof 使用 `proof-v2` payload：每个 obligation ID 必须是
+`<objective_id>:<obligation_id>`，并保留 objective binding、source/artifact hash、evidence
+provenance、coverage、blocker 和 recovery projection。未知 `rule_id` 必须产生
+`objective-rule-unsupported` gap，结果保持 `unknown`。
+
+`analysis.acceptance` 会重新校验 objective source/artifact hash、proof lineage、objective
+binding 集合、namespaced obligation coverage、allowed results 和 report/proof projection 一致性。
+任何缺失、篡改或不一致都属于 `integrity_error`，不能通过自然语言或 summary 字段绕过。

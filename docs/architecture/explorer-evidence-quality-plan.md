@@ -19,8 +19,8 @@ artifact identity 和状态迁移；它不创建 Planner、Executor、Reviewer �
    artifact、claim、gap、event 或 scope mutation；证据查询只能读。
 3. **什么算作未知**：缺少输入、动态范围、冲突、未解析调用、外部契约缺失和预算截断都
    保留为 gap。解释文本不能覆盖 gap，也不能把 `resolved` direct call 解释成闭合闭包。
-4. **如何验收**：每阶段必须有 focused fixture、全仓门禁、固定 Paddle target smoke、
-   acceptance artifact 绑定和干净工作区；`UNKNOWN` 是有效终态。
+4. **如何验收**：每阶段必须有 focused fixture、全仓门禁、显式选择的 Paddle target smoke、
+   acceptance artifact 绑定和干净工作区；smoke fixture 不是默认 target 或 objective；`UNKNOWN` 是有效终态。
 
 ### 后续阶段
 
@@ -120,8 +120,8 @@ source scripts/workspace-env.sh
 git diff --check
 ```
 
-固定 Paddle smoke 只允许 `session-create/status/snapshot/audit` 和无 artifact finalize 的
-`blocked` 检查；不编译、链接、运行 NVCC/GPU，不修改 `.workspace/paddle`。任何阶段如果
+回归 Paddle smoke 只允许显式传入 target/objective 的 `session-create/status/snapshot/audit` 和无
+artifact finalize 的 `blocked` 检查；不编译、链接、运行 NVCC/GPU，不修改 `.workspace/paddle`。任何阶段如果
 证据接口自身失败，Explorer 必须能保留失败 gap 并切换另一个 capability，而不是让全流程
 直接结束。
 
