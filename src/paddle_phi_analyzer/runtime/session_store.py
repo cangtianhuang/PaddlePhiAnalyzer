@@ -698,8 +698,9 @@ class SessionStore:
         for ref in result.artifacts:
             verify(ref)
             outputs.append(ref)
-            for input_id in ref.inputs:
-                self.artifacts.load(input_id)
+            if verify_output is None:
+                for input_id in ref.inputs:
+                    self.artifacts.load(input_id)
         output_ids = tuple(ref.artifact_id for ref in outputs)
         if len(output_ids) != len(set(output_ids)):
             raise SessionError('capability result contains duplicate artifacts')

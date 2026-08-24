@@ -203,7 +203,8 @@ class _StagedArtifactStore:
         return staged.ref if staged is not None else self._base.ref(artifact_id)
 
     def verify(self, ref: ArtifactRef) -> None:
-        actual = self.ref(ref.artifact_id)
+        loaded = self.load(ref.artifact_id)
+        actual = ArtifactRef.from_dict(loaded['manifest']['artifact'])
         if actual != ref:
             raise ArtifactIntegrityError(
                 f'artifact reference mismatch: {ref.artifact_id}'
@@ -424,11 +425,13 @@ class ExplorerRuntime:
             return self._receipt(
                 request, attempt_id, result, session, None, False
             )
+        produced_ids = {artifact.artifact_id for artifact in result.artifacts}
         output_ids = tuple(
             dict.fromkeys(
                 input_id
                 for artifact in result.artifacts
                 for input_id in artifact.inputs
+                if input_id not in produced_ids
             )
         )
 
@@ -518,21 +521,23 @@ class ExplorerRuntime:
                 draft.parameters, f'draft {draft.output_key}.parameters'
             )
             try:
-                refs.append(
-                    staged.put_json(
-                        draft.kind,
-                        draft.schema,
-                        draft.payload,
-                        tool_id=request.capability_id,
-                        tool_version=capability_version,
-                        environment_fingerprint=session.identity.environment_id,
-                        inputs=draft.inputs,
-                        parameters={
-                            **draft.parameters,
-                            'effective_parameters': effective_parameters,
-                        },
-                    )
+                ref = staged.put_json(
+                    draft.kind,
+                    draft.schema,
+                    draft.payload,
+                    tool_id=request.capability_id,
+                    tool_version=capability_version,
+                    environment_fingerprint=session.identity.environment_id,
+                    inputs=draft.inputs,
+                    parameters={
+                        **draft.parameters,
+                        'effective_parameters': effective_parameters,
+                    },
                 )
+                refs.append(ref)
+                # Later drafts may depend on an artifact produced earlier in
+                # this invocation; expose only materialized draft identities.
+                allowed_inputs.add(ref.artifact_id)
             except (ArtifactError, TypeError, ValueError) as error:
                 raise DraftMaterializationError(str(error)) from error
         return CapabilityResult(

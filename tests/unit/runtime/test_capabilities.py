@@ -212,6 +212,92 @@ def test_registry_exposes_frontend_adapters_and_unknown_is_blocked():
     assert result.diagnostics[0]['code'] == 'session-context-required'
 
 
+def test_function_model_runtime_builds_generic_model_and_closure(tmp_path):
+    source_lock, target, profile = _session_root(tmp_path)
+    store = SessionStore(tmp_path)
+    session = store.create(
+        source_lock,
+        target,
+        profile,
+        objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
+    )
+    ast_ref = store.artifacts.put_json(
+        'ast',
+        'generic-ast-manifest-v1',
+        {
+            'ast': {
+                'source': 'ordinary.cc',
+                'command': ['clang++', '-std=c++17', 'ordinary.cc'],
+                'root': {
+                    'kind': 'TranslationUnitDecl',
+                    'children': [
+                        {
+                            'kind': 'FunctionDecl',
+                            'name': 'entry',
+                            'type_name': 'float (float)',
+                            'location': {
+                                'file': 'ordinary.cc',
+                                'line': 1,
+                                'column': 1,
+                            },
+                            'children': [
+                                {
+                                    'kind': 'ParmVarDecl',
+                                    'name': 'value',
+                                    'type_name': 'float',
+                                    'location': {
+                                        'file': 'ordinary.cc',
+                                        'line': 1,
+                                        'column': 15,
+                                    },
+                                },
+                                {
+                                    'kind': 'CompoundStmt',
+                                    'children': [],
+                                },
+                            ],
+                        }
+                    ],
+                },
+            }
+        },
+        tool_id='fixture.ast',
+        tool_version='1',
+        environment_fingerprint=session.identity.environment_id,
+    )
+    receipt = ExplorerRuntime(tmp_path, store=store).execute(
+        ExecutionRequest(
+            session_id=session.session_id,
+            capability_id='modeling.function-model',
+            inputs=(ArtifactBinding('ast_artifact', (ast_ref.artifact_id,)),),
+            parameters={
+                'entry': 'entry',
+                'entry_type': 'float (float)',
+                'target_dtype': 'float',
+                'backend': 'cpu',
+            },
+        )
+    )
+
+    assert receipt.status == 'ok', receipt.result.diagnostics
+    assert receipt.result.status == 'ok'
+    assert [item.kind for item in receipt.result.artifacts] == [
+        'function-model',
+        'dependency-closure',
+    ]
+    model_ref, closure_ref = receipt.result.artifacts
+    assert model_ref.inputs == (ast_ref.artifact_id,)
+    assert closure_ref.inputs == (model_ref.artifact_id,)
+    model = store.artifacts.load(model_ref.artifact_id)['payload']
+    closure = store.artifacts.load(closure_ref.artifact_id)['payload']
+    assert model['target']['qualified_name'] == 'entry'
+    assert model['status'] == 'observed'
+    assert closure['root_target'] == 'entry'
+    assert closure['status'] == 'observed'
+    assert closure['completeness']['complete'] is True
+    assert store.audit(session.session_id)['status'] == 'ok'
+
+
 def test_descriptor_exposes_versioned_contract_projection():
     descriptor = CapabilityDescriptor(
         capability_id='probe.contract',
