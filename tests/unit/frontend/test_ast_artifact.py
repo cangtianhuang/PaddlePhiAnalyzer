@@ -197,6 +197,37 @@ def test_ast_artifact_accepts_normalized_command_input(tmp_path, monkeypatch):
     assert manifest['entry'] is None
 
 
+def test_ast_artifact_rejects_unwrapped_clang_ast_flag(tmp_path, monkeypatch):
+    source, _, profile = _context(tmp_path, monkeypatch)
+    command = tmp_path / '.workspace/normalized.json'
+    command.write_text(
+        json.dumps(
+            {
+                'schema_version': 1,
+                'directory': '.workspace',
+                'source': 'src/kernel.cc',
+                'arguments': [
+                    str(profile.clang),
+                    '-fsyntax-only',
+                    '-ast-dump=json',
+                    str(source),
+                ],
+                'profile_id': profile.profile_id,
+                'profile_fingerprint': profile.fingerprint,
+            }
+        ),
+        encoding='utf-8',
+    )
+
+    with pytest.raises(AstArtifactError, match='-Xclang -ast-dump=json'):
+        prepare_ast_artifact(
+            project_root=tmp_path,
+            source=source,
+            profile=profile,
+            normalized_command=command,
+        )
+
+
 @pytest.mark.parametrize('changed_input', ['source', 'command'])
 def test_ast_artifact_rejects_changed_inputs(
     tmp_path, monkeypatch, changed_input

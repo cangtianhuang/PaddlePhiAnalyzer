@@ -23,6 +23,7 @@ import pytest
 
 from paddle_phi_analyzer.frontend.clang_ast import (
     AstParseError,
+    AstUnit,
     ClangAstFrontend,
     FunctionResolutionError,
     clang_subprocess_environment,
@@ -118,6 +119,38 @@ def test_ast_frontend_finds_function_cast_and_call(tmp_path):
     assert function.find_all('CXXStaticCastExpr')
     assert function.find_all('CallExpr')
     assert unit.from_cache is False
+
+
+def test_ast_unit_rebases_relative_source_locations(tmp_path):
+    unit = AstUnit.from_dict(
+        {
+            'source': '.workspace/paddle/paddle/kernel.cu',
+            'command': ['clang++', 'kernel.cu'],
+            'root': {
+                'kind': 'TranslationUnitDecl',
+                'inner': [
+                    {
+                        'kind': 'FunctionDecl',
+                        'name': 'Kernel',
+                        'loc': {
+                            'file': '.workspace/paddle/paddle/kernel.cu',
+                            'line': 3,
+                            'col': 1,
+                        },
+                        'inner': [],
+                    }
+                ],
+            },
+        },
+        project_root=tmp_path,
+    )
+
+    assert (
+        unit.source
+        == (tmp_path / '.workspace/paddle/paddle/kernel.cu').resolve()
+    )
+    assert unit.root.children[0].location is not None
+    assert unit.root.children[0].location.file == str(unit.source)
 
 
 def test_ast_frontend_preserves_lowering_fields_and_range_location(tmp_path):

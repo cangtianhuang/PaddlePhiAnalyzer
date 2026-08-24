@@ -196,7 +196,9 @@ class AstUnit:
         return payload
 
     @classmethod
-    def from_dict(cls, payload: dict[str, Any]) -> 'AstUnit':
+    def from_dict(
+        cls, payload: dict[str, Any], *, project_root: Path | None = None
+    ) -> 'AstUnit':
         """Restore a normalized AST artifact without invoking Clang."""
         source = payload.get('source')
         command = payload.get('command')
@@ -209,9 +211,12 @@ class AstUnit:
             raise ValueError('AST artifact 的 command 结构无效')
         if not isinstance(root, dict):
             raise ValueError('AST artifact 缺少 root')
+        source_path = Path(source)
+        if project_root is not None and not source_path.is_absolute():
+            source_path = (project_root / source_path).resolve()
         return cls(
-            root=_ast_node(root),
-            source=Path(source),
+            root=_ast_node(root, project_root=project_root),
+            source=source_path,
             command=tuple(command),
             from_cache=True,
             diagnostics=str(payload.get('diagnostics') or ''),
@@ -275,7 +280,9 @@ class FunctionResolutionError(ValueError):
         )
 
 
-def _source_location(payload: dict[str, Any]) -> SourceLocation | None:
+def _source_location(
+    payload: dict[str, Any], *, project_root: Path | None = None
+) -> SourceLocation | None:
     location = payload.get('loc')
     if not isinstance(location, dict):
         location = payload.get('location')
@@ -290,8 +297,16 @@ def _source_location(payload: dict[str, Any]) -> SourceLocation | None:
         if isinstance(nested, dict):
             location = nested
             break
+    file_value = location.get('file')
+    if (
+        project_root is not None
+        and isinstance(file_value, str)
+        and file_value
+        and not Path(file_value).is_absolute()
+    ):
+        file_value = str((project_root / file_value).resolve())
     return SourceLocation(
-        file=location.get('file'),
+        file=file_value,
         line=location.get('line'),
         column=location.get('col'),
     )
@@ -315,6 +330,8 @@ def _merge_location(
 def _ast_node(
     payload: dict[str, Any],
     parent_location: SourceLocation | None = None,
+    *,
+    project_root: Path | None = None,
 ) -> AstNode:
     type_payload = payload.get('type')
     type_name = (
@@ -325,12 +342,14 @@ def _ast_node(
         type_name = (
             normalized_type if isinstance(normalized_type, str) else None
         )
-    location = _merge_location(_source_location(payload), parent_location)
+    location = _merge_location(
+        _source_location(payload, project_root=project_root), parent_location
+    )
     raw_children = payload.get('inner')
     if not isinstance(raw_children, list):
         raw_children = payload.get('children', ())
     children = tuple(
-        _ast_node(child, location)
+        _ast_node(child, location, project_root=project_root)
         for child in raw_children
         if isinstance(child, dict)
     )

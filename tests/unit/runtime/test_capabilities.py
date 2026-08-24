@@ -4,6 +4,7 @@ from pathlib import Path
 
 from jsonschema import Draft202012Validator
 
+from paddle_phi_analyzer.runtime.adapter_support import gap
 from paddle_phi_analyzer.runtime.capabilities import (
     CapabilityDescriptor,
     CapabilityInputSpec,
@@ -18,7 +19,50 @@ from paddle_phi_analyzer.runtime.execution import (
     ExecutionRequest,
     ExplorerRuntime,
 )
+from paddle_phi_analyzer.runtime.frontend_adapters import _normalize_ast_paths
 from paddle_phi_analyzer.runtime.session_store import SessionStore
+
+
+def test_ast_draft_paths_are_portable_without_rewriting_literals(tmp_path):
+    source = tmp_path / '.workspace/paddle/paddle/kernel.cu'
+    payload = {
+        'source': str(source),
+        'command': ['/opt/llvm/bin/clang++', str(source)],
+        'root': {
+            'value': '/tmp/user-source-literal',
+            'location': {'file': str(source), 'line': 7},
+        },
+    }
+
+    normalized = _normalize_ast_paths(payload, tmp_path)
+
+    assert normalized['source'] == '.workspace/paddle/paddle/kernel.cu'
+    assert normalized['command'][0].startswith('external/')
+    assert normalized['command'][1] == '.workspace/paddle/paddle/kernel.cu'
+    assert normalized['root']['location']['file'] == (
+        '.workspace/paddle/paddle/kernel.cu'
+    )
+    assert normalized['root']['value'] == '/tmp/user-source-literal'
+
+
+def test_gap_identity_keeps_same_message_sources_distinct():
+    first = gap(
+        capability_id='analysis.boundary-contracts',
+        code='dependency-node-unknown',
+        statement='依赖节点仍包含未决契约。',
+        identity='source-gap-a',
+        evidence=('contracts-artifact', 'semantic-artifact'),
+    )
+    second = gap(
+        capability_id='analysis.boundary-contracts',
+        code='dependency-node-unknown',
+        statement='依赖节点仍包含未决契约。',
+        identity='source-gap-b',
+        evidence=('contracts-artifact', 'semantic-artifact'),
+    )
+
+    assert first.gap_id != second.gap_id
+    assert 'upstream_identity' not in first.to_dict()
 
 
 def _session_root(root: Path) -> tuple[Path, Path, Path]:

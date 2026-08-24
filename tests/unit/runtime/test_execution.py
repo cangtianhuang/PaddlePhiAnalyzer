@@ -249,6 +249,7 @@ def test_execution_materializes_untrusted_draft_with_runtime_identity(tmp_path):
                     kind='draft-evidence',
                     schema='draft-evidence-v1',
                     payload={'observed': True},
+                    inputs=(session.policy.objective_bindings[0].artifact_id,),
                 ),
             ),
         )
@@ -281,6 +282,7 @@ def test_execution_materializes_untrusted_draft_with_runtime_identity(tmp_path):
     assert store.artifacts.load(ref.artifact_id)['payload'] == {
         'observed': True
     }
+    assert ref.inputs == (session.policy.objective_bindings[0].artifact_id,)
 
 
 def test_execution_rejects_draft_fabricated_input_and_path(tmp_path):

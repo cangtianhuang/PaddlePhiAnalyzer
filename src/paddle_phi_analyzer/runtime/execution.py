@@ -478,7 +478,13 @@ class ExplorerRuntime:
         staged: _StagedArtifactStore,
         input_ids: tuple[str, ...],
     ) -> CapabilityResult:
-        allowed_inputs = set(input_ids)
+        # Objective artifacts are immutable session-policy inputs.  They are
+        # intentionally not ordinary invocation bindings, but capabilities
+        # may include them in output lineage when evaluating the policy.
+        allowed_inputs = {
+            *input_ids,
+            *(item.artifact_id for item in session.policy.objective_bindings),
+        }
         refs: list[ArtifactRef] = []
         effective_parameters, parameter_error = (
             CapabilityRegistry._normalize_parameters(

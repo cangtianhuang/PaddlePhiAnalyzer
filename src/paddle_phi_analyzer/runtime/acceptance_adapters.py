@@ -472,6 +472,7 @@ def _acceptance(context: CapabilityContext) -> AdapterResult:
             statement=str(
                 item.get('message') or 'acceptance obligation is unresolved'
             ),
+            identity=item.get('gap_ids') or item,
             evidence=(
                 ref.artifact_id,
                 proof_id,

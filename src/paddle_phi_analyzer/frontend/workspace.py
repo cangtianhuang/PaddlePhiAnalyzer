@@ -203,11 +203,24 @@ def resolve_kernel_target(
         and variant.dtype == target.dtype
         and variant.implementation == target.entry
     ]
-    if len(matches) != 1:
+    # HIP and CUDA branches can repeat an equivalent registration. The source
+    # scanner intentionally does not choose a preprocessor branch, so collapse
+    # only exact semantic duplicates while keeping real ambiguities rejected.
+    unique_matches = {
+        (
+            variant.kernel_name,
+            variant.backend,
+            variant.layout,
+            variant.dtype,
+            variant.implementation,
+        ): variant
+        for variant in matches
+    }
+    if len(unique_matches) != 1:
         reasons = '; '.join(item.reason for item in diagnostics)
         suffix = f'；扫描说明：{reasons}' if reasons else ''
         raise WorkspaceConfigError(
-            f'目标 Kernel 注册匹配数为 {len(matches)}，期望 1{suffix}'
+            f'目标 Kernel 注册匹配数为 {len(unique_matches)}，期望 1{suffix}'
         )
     return ResolvedKernelTarget(
         target_id=target.target_id,

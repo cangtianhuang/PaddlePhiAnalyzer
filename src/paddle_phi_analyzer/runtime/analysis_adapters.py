@@ -51,7 +51,7 @@ def _semantic_lower(context: CapabilityContext) -> AdapterResult:
         raise ValueError('entry_type must be a string when provided')
     if target_dtype is not None and not isinstance(target_dtype, str):
         raise ValueError('target_dtype must be a string when provided')
-    unit = AstUnit.from_dict(ast_payload)
+    unit = AstUnit.from_dict(ast_payload, project_root=context.project_root)
     semantic = analyze_semantic_ast(
         unit,
         project_root=context.project_root,
@@ -81,6 +81,7 @@ def _semantic_lower(context: CapabilityContext) -> AdapterResult:
             statement=str(
                 item.get('message') or 'semantic lowering remains incomplete'
             ),
+            identity=item.get('gap_id') or item,
             evidence=(ref.artifact_id, ast_id),
         )
         for item in semantic.get('gaps', [])
@@ -147,6 +148,7 @@ def _boundary_contracts(context: CapabilityContext) -> AdapterResult:
                 item.get('message')
                 or 'boundary contract extraction is incomplete'
             ),
+            identity=item.get('gap_id') or item,
             evidence=(ref.artifact_id, semantic_id),
         )
         for item in graph_gaps
@@ -257,6 +259,7 @@ def _symbolic_paths(context: CapabilityContext) -> AdapterResult:
             statement=str(
                 item.get('message') or 'symbolic path exploration is incomplete'
             ),
+            identity=item.get('gap_id') or item,
             evidence=(ref.artifact_id, semantic_id, contract_id),
         )
         for item in gaps
@@ -542,6 +545,7 @@ def _generic_proof(context: CapabilityContext) -> AdapterResult:
             statement=str(
                 item.get('message') or 'generic proof obligation is unresolved'
             ),
+            identity=item.get('gap_ids') or item,
             evidence=(ref.artifact_id, semantic_id, contract_id, paths_id),
             recovery_obligations=(
                 proof_recovery(
@@ -683,6 +687,7 @@ def _generic_report(context: CapabilityContext) -> AdapterResult:
             capability_id=capability_id,
             code=str(item.get('code') or 'report-blocker'),
             statement=str(item.get('message') or 'report contains a blocker'),
+            identity=item.get('gap_ids') or item,
             evidence=(ref.artifact_id, contract_id, paths_id, proof_id),
         )
         for item in blockers

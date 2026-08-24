@@ -113,6 +113,44 @@ def test_resolve_kernel_target_accepts_locked_single_kernel(tmp_path):
     assert result.source == paddle / 'paddle/phi/kernels/gpu/load_kernel.cu'
 
 
+def test_resolve_kernel_target_collapses_equivalent_conditional_registrations(
+    tmp_path,
+):
+    paddle, lock_path, target_path, _ = _prepare_workspace(tmp_path)
+    source = paddle / 'paddle/phi/kernels/gpu/load_kernel.cu'
+    source.write_text(
+        '#ifdef PADDLE_WITH_HIP\n'
+        'PD_REGISTER_KERNEL(load, GPU, ALL_LAYOUT, phi::LoadKernel, float) {}\n'
+        '#else\n'
+        'PD_REGISTER_KERNEL(load, GPU, ALL_LAYOUT, phi::LoadKernel, float) {}\n'
+        '#endif\n',
+        encoding='utf-8',
+    )
+    _git(paddle, 'add', '.')
+    _git(
+        paddle,
+        '-c',
+        'user.name=Test',
+        '-c',
+        'user.email=test@example.com',
+        'commit',
+        '--amend',
+        '--no-edit',
+    )
+    commit = _git(paddle, 'rev-parse', 'HEAD')
+    lock = json.loads(lock_path.read_text(encoding='utf-8'))
+    lock['commit'] = commit
+    lock_path.write_text(json.dumps(lock), encoding='utf-8')
+
+    result = resolve_kernel_target(
+        load_source_lock(lock_path),
+        load_kernel_target(target_path),
+        project_root=tmp_path,
+    )
+
+    assert result.paddle_commit == commit
+
+
 def test_resolve_kernel_target_rejects_commit_mismatch(tmp_path):
     _, lock_path, target_path, _ = _prepare_workspace(tmp_path)
     payload = json.loads(lock_path.read_text(encoding='utf-8'))

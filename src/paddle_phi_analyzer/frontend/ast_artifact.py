@@ -296,6 +296,14 @@ def _validate_normalized_command(
     required = {'-fsyntax-only', '-ast-dump=json'}
     if not required.issubset(command.arguments):
         raise AstArtifactError('normalized command 不是 Clang AST 纯语法命令')
+    ast_dump_index = command.arguments.index('-ast-dump=json')
+    if (
+        ast_dump_index == 0
+        or command.arguments[ast_dump_index - 1] != '-Xclang'
+    ):
+        raise AstArtifactError(
+            'normalized command 必须使用 -Xclang -ast-dump=json'
+        )
     forbidden = {'-c', '-S', '-emit-obj', '-emit-llvm', '-o'}
     if forbidden.intersection(command.arguments):
         raise AstArtifactError('normalized command 包含代码生成或输出参数')

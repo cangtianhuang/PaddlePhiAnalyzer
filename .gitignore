@@ -15,6 +15,11 @@ dist/
 ast-cache/
 reports/
 recipes/
+# Generated reports, regardless of their project subdirectory.
+**/*report*.json
+**/*report*.md
+**/reports/
+/logcumsumexp-validation/
 *.o
 *.a
 *.so

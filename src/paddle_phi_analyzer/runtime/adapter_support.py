@@ -41,24 +41,31 @@ def gap(
     capability_id: str,
     code: str,
     statement: str,
+    identity: object | None = None,
     evidence: tuple[str, ...] = (),
     severity: str = 'blocking',
     required_for: tuple[str, ...] = (),
     recovery_obligations: tuple[RecoveryObligation, ...] = (),
 ) -> Gap:
+    # Upstream records can legitimately share a code and message.  Include
+    # their stable identity in the graph-node hash without exposing it in the
+    # persisted gap schema.
+    identity_payload = {
+        'capability_id': capability_id,
+        'code': code,
+        'statement': statement,
+        'evidence': list(evidence),
+        'required_for': list(required_for),
+        'recovery_obligations': [
+            item.to_dict() for item in recovery_obligations
+        ],
+    }
+    if identity is not None:
+        identity_payload['upstream_identity'] = identity
     return Gap(
         gap_id=content_id(
             'gap',
-            {
-                'capability_id': capability_id,
-                'code': code,
-                'statement': statement,
-                'evidence': list(evidence),
-                'required_for': list(required_for),
-                'recovery_obligations': [
-                    item.to_dict() for item in recovery_obligations
-                ],
-            },
+            identity_payload,
         ),
         code=code,
         severity=severity,

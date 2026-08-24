@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import shutil
 import tempfile
 from pathlib import Path
@@ -28,6 +29,50 @@ from .capability_api import CapabilityContext
 from .capability_contracts import AdapterResult
 
 _TOOL_VERSION = __version__
+_PATH_FIELDS = frozenset({'file', 'source', 'directory', 'path'})
+
+
+def _stable_artifact_path(value: str, project_root: Path) -> str:
+    """Keep AST provenance portable without retaining host-specific paths."""
+    normalized = value.replace('\\', '/')
+    if not (
+        Path(value).is_absolute()
+        or re.match(r'^[A-Za-z]:/', normalized)
+        or normalized.startswith('//')
+    ):
+        return value
+    path = Path(value)
+    try:
+        return path.resolve().relative_to(project_root.resolve()).as_posix()
+    except ValueError:
+        digest = hashlib.sha256(normalized.encode('utf-8')).hexdigest()[:16]
+        return f'external/{digest}/{path.name or "unknown"}'
+
+
+def _normalize_ast_paths(
+    value: object,
+    project_root: Path,
+    *,
+    path_field: bool = False,
+) -> object:
+    if isinstance(value, dict):
+        return {
+            key: _normalize_ast_paths(
+                item,
+                project_root,
+                path_field=key in _PATH_FIELDS
+                or key in {'command', 'arguments'},
+            )
+            for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [
+            _normalize_ast_paths(item, project_root, path_field=path_field)
+            for item in value
+        ]
+    if path_field and isinstance(value, str):
+        return _stable_artifact_path(value, project_root)
+    return value
 
 
 def _target_from_dict(value: object, *, project_root: Path) -> TargetDescriptor:
@@ -199,6 +244,7 @@ def _kernel_discover(context: CapabilityContext) -> AdapterResult:
             capability_id=capability_id,
             code='kernel-discovery-diagnostic',
             statement=str(item.get('reason') or 'kernel discovery diagnostic'),
+            identity=item,
             evidence=(ref.artifact_id, inventory_id),
             severity='warning',
         )
@@ -266,6 +312,10 @@ def _ast_build(context: CapabilityContext) -> AdapterResult:
             (bundle.directory / 'normalized-command.json').read_text(
                 encoding='utf-8'
             )
+        )
+        ast_payload = _normalize_ast_paths(ast_payload, context.project_root)
+        command_payload = _normalize_ast_paths(
+            command_payload, context.project_root
         )
         diagnostics = bundle.directory.joinpath(
             'clang-diagnostics.txt'
