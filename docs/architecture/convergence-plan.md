@@ -81,7 +81,9 @@ analysis.acceptance
 
 - 各领域保留纯 record builder；删除 `prepare_*`、`*Bundle`、旧目录 manifest、旧 loader 和 `.workspace/*-artifacts` 写入。
 - AST 保留 `.workspace/cache/clang-ast`，但 AST capability 只返回一个 Runtime draft。
-- proof/report 重命名为 `analysis.proof`/`proof` 和 `report.analysis`/`analysis-report`；report artifact 内同时保留结构化 JSON 和 Markdown。
+- proof/report 重命名为 `analysis.proof`/`proof` 和 `report.analysis`/`analysis-report`；对应 schema identity 固定为 `proof-v1` 和 `analysis-report-v1`，report artifact 内同时保留结构化 JSON 和 Markdown。
+- boundary/path artifact schema identity 固定为 `boundary-contracts-v1` 和 `symbolic-paths-v1`；旧 manifest schemas 不再注册或发布。
+- 纯 builder 位于 `analysis/proof.py`、`reporting/analysis_report.py`，只返回 record；Runtime ArtifactStore 是唯一正式 persistence seam。
 - Runtime ArtifactStore 成为唯一正式 persistence seam；未改变语义的 AST/semantic schema 可继续使用 v1。
 
 验收：capability execution 只生成 `.workspace/artifacts`；旧目录不创建；重复执行得到相同 content identity；输入篡改冻结或阻断 session。

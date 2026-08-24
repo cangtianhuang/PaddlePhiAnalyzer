@@ -960,7 +960,7 @@ def test_acceptance_evaluates_proof_and_allows_unknown_result(tmp_path):
     )
     proof = store.artifacts.put_json(
         'proof',
-        'proof-manifest-v1',
+        'proof-v1',
         {
             'format': 'proof-v1',
             'result': 'unknown',
@@ -1031,7 +1031,7 @@ def test_acceptance_evaluates_proof_and_allows_unknown_result(tmp_path):
     tampered_payload['semantic'] = semantic_binding
     tampered_proof = store.artifacts.put_json(
         'proof',
-        'proof-manifest-v1',
+        'proof-v1',
         tampered_payload,
         tool_id='fixture.proof-tampered-binding',
         tool_version='1',
@@ -1080,7 +1080,7 @@ def _minimal_proof(store, session, result: str):
         }
     return store.artifacts.put_json(
         'proof',
-        'proof-manifest-v1',
+        'proof-v1',
         {
             'result': result,
             'eligible': result != 'unknown',
@@ -1507,7 +1507,7 @@ def test_lineage_mismatch_blocks_without_freezing_session(tmp_path):
     )
     contracts = store.artifacts.put_json(
         'boundary-contracts',
-        'boundary-contracts-manifest-v1',
+        'boundary-contracts-v1',
         {
             'semantic': {
                 'kind': 'artifact',

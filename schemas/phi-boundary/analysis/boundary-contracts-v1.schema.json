@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://paddlephi.example/schemas/analysis/boundary-contracts-v1.schema.json",
+  "title": "Boundary contract evidence",
+  "type": "object",
+  "required": ["schema_version", "semantic", "contracts", "gaps", "readiness"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "semantic": {"$ref": "#/$defs/artifact"},
+    "contracts": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/contract"}
+    },
+    "gaps": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/gap"}
+    },
+    "readiness": {"enum": ["complete", "with_gaps"]}
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "artifact": {
+      "type": "object",
+      "required": ["kind", "artifact_id", "sha256"],
+      "properties": {
+        "kind": {"const": "artifact"},
+        "artifact_id": {"type": "string", "minLength": 1},
+        "sha256": {"$ref": "#/$defs/sha256"}
+      },
+      "additionalProperties": false
+    },
+    "location": {
+      "type": ["object", "null"]
+    },
+    "contract": {
+      "type": "object",
+      "required": [
+        "contract_id",
+        "kind",
+        "subject",
+        "status",
+        "observation",
+        "location",
+        "reason"
+      ],
+      "properties": {
+        "contract_id": {"type": "string", "minLength": 1},
+        "kind": {"type": "string", "minLength": 1},
+        "subject": {"type": "string", "minLength": 1},
+        "status": {"enum": ["observed", "unknown"]},
+        "observation": {"type": "object"},
+        "location": {"$ref": "#/$defs/location"},
+        "reason": {"type": ["string", "null"]}
+      },
+      "additionalProperties": false
+    },
+    "gap": {
+      "type": "object",
+      "required": ["gap_id", "code", "message"],
+      "properties": {
+        "gap_id": {"type": "string", "minLength": 1},
+        "code": {"type": "string", "minLength": 1},
+        "message": {"type": "string", "minLength": 1},
+        "evidence": {},
+        "source_gap_id": {"type": "string"},
+        "operation_id": {"type": "string"},
+        "condition_id": {"type": "string"},
+        "loop_id": {"type": ["string", "null"]},
+        "kind": {"type": "string"},
+        "branch_count": {"type": "integer", "minimum": 0},
+        "solver_result": {"enum": ["sat", "unsat", "unknown"]}
+      },
+      "additionalProperties": true
+    }
+  }
+}

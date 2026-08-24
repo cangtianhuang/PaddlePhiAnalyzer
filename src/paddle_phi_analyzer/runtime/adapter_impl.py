@@ -738,7 +738,7 @@ def _boundary_contracts(context: CapabilityContext) -> AdapterResult:
     }
     ref = context.draft_json(
         'boundary-contracts',
-        'boundary-contracts-manifest-v1',
+        'boundary-contracts-v1',
         payload,
         tool_id=capability_id,
         tool_version=_TOOL_VERSION,
@@ -846,7 +846,7 @@ def _symbolic_paths(context: CapabilityContext) -> AdapterResult:
     }
     ref = context.draft_json(
         'symbolic-paths',
-        'symbolic-paths-manifest-v1',
+        'symbolic-paths-v1',
         payload,
         tool_id=capability_id,
         tool_version=_TOOL_VERSION,
@@ -953,7 +953,7 @@ def _generic_proof(context: CapabilityContext) -> AdapterResult:
     }
     ref = context.draft_json(
         'proof',
-        'proof-manifest-v1',
+        'proof-v1',
         payload,
         tool_id=capability_id,
         tool_version=_TOOL_VERSION,
@@ -1848,7 +1848,7 @@ def register_frontend_capabilities(registry: Any) -> None:
             ),
             outputs=(
                 CapabilityOutputSpec(
-                    'boundary-contracts', ('boundary-contracts-manifest-v1',)
+                    'boundary-contracts', ('boundary-contracts-v1',)
                 ),
             ),
             failure_modes=('blocked', 'incomplete', 'recoverable'),
@@ -1871,13 +1871,11 @@ def register_frontend_capabilities(registry: Any) -> None:
                 CapabilityInputSpec(
                     'contracts_artifact',
                     ('boundary-contracts',),
-                    ('boundary-contracts-manifest-v1',),
+                    ('boundary-contracts-v1',),
                 ),
             ),
             outputs=(
-                CapabilityOutputSpec(
-                    'symbolic-paths', ('symbolic-paths-manifest-v1',)
-                ),
+                CapabilityOutputSpec('symbolic-paths', ('symbolic-paths-v1',)),
             ),
             requires=('solver:z3',),
             effects=('read-solver',),
@@ -1901,15 +1899,15 @@ def register_frontend_capabilities(registry: Any) -> None:
                 CapabilityInputSpec(
                     'contracts_artifact',
                     ('boundary-contracts',),
-                    ('boundary-contracts-manifest-v1',),
+                    ('boundary-contracts-v1',),
                 ),
                 CapabilityInputSpec(
                     'paths_artifact',
                     ('symbolic-paths',),
-                    ('symbolic-paths-manifest-v1',),
+                    ('symbolic-paths-v1',),
                 ),
             ),
-            outputs=(CapabilityOutputSpec('proof', ('proof-manifest-v1',)),),
+            outputs=(CapabilityOutputSpec('proof', ('proof-v1',)),),
             failure_modes=('blocked', 'incomplete', 'recoverable'),
         ),
         _generic_proof,
@@ -1925,17 +1923,17 @@ def register_frontend_capabilities(registry: Any) -> None:
                 CapabilityInputSpec(
                     'contracts_artifact',
                     ('boundary-contracts',),
-                    ('boundary-contracts-manifest-v1',),
+                    ('boundary-contracts-v1',),
                 ),
                 CapabilityInputSpec(
                     'paths_artifact',
                     ('symbolic-paths',),
-                    ('symbolic-paths-manifest-v1',),
+                    ('symbolic-paths-v1',),
                 ),
                 CapabilityInputSpec(
                     'proof_artifact',
                     ('proof',),
-                    ('proof-manifest-v1',),
+                    ('proof-v1',),
                 ),
             ),
             outputs=(
@@ -1963,7 +1961,7 @@ def register_frontend_capabilities(registry: Any) -> None:
                 CapabilityInputSpec(
                     'proof_artifact',
                     ('proof',),
-                    ('proof-manifest-v1',),
+                    ('proof-v1',),
                 ),
                 CapabilityInputSpec(
                     'report_artifact',
