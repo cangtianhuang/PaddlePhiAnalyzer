@@ -15,7 +15,7 @@ PROJECT_ROOT = Path(__file__).parents[2]
 def test_schema_registry_finds_all_versioned_contracts():
     paths = all_schema_paths(PROJECT_ROOT)
 
-    assert len(paths) == 31
+    assert len(paths) == 32
     assert {path.parent.name for path in paths} == set(SCHEMA_GROUPS)
     assert (
         schema_path(PROJECT_ROOT, 'runtime', 'session-v1.schema.json') in paths
@@ -35,6 +35,14 @@ def test_schema_registry_finds_all_versioned_contracts():
     )
     assert (
         schema_path(PROJECT_ROOT, 'runtime', 'external-contract-v1.schema.json')
+        in paths
+    )
+    assert (
+        schema_path(
+            PROJECT_ROOT,
+            'runtime',
+            'external-contract-review-v1.schema.json',
+        )
         in paths
     )
     assert (

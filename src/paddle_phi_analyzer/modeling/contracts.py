@@ -64,7 +64,7 @@ def _record_names(record: dict[str, Any]) -> tuple[str, ...]:
         signature = record.get('signature')
         if isinstance(signature, dict):
             values.append(signature.get('name'))
-    if record.get('kind') == 'external-contract':
+    if record.get('kind') in {'external-contract', 'external-contract-review'}:
         values.extend(
             (
                 record.get('subject'),
@@ -94,6 +94,14 @@ def _is_complete(record: dict[str, Any]) -> bool:
             and isinstance(record.get('direct_calls'), list)
             and isinstance(record.get('effects'), dict)
             and not record.get('gaps')
+        )
+    if record.get('kind') == 'external-contract-review':
+        return (
+            record.get('authority') == 'derived'
+            and record.get('status') == 'derived'
+            and isinstance(record.get('facts'), dict)
+            and isinstance(record.get('effects'), dict)
+            and not record.get('missing_effects')
         )
     if record.get('kind') == 'external-contract':
         return (
@@ -135,7 +143,7 @@ def _nested_targets(record: dict[str, Any]) -> tuple[str, ...]:
                 )
             )
         return ()
-    if record.get('kind') == 'external-contract':
+    if record.get('kind') in {'external-contract', 'external-contract-review'}:
         effects = record.get('effects')
         calls = (
             effects.get('direct_calls') if isinstance(effects, dict) else None
@@ -172,7 +180,7 @@ def _function_effects(record: dict[str, Any]) -> dict[str, object]:
     if record.get('kind') == 'function-model':
         effects = record.get('effects')
         return dict(effects) if isinstance(effects, dict) else {}
-    if record.get('kind') == 'external-contract':
+    if record.get('kind') in {'external-contract', 'external-contract-review'}:
         effects = record.get('effects')
         if isinstance(effects, dict):
             return {
@@ -357,8 +365,12 @@ def build_contract_index(
             'resolution': record.get('resolution'),
             'boundary': (
                 'external'
-                if isinstance(record.get('parse'), dict)
-                and record['parse'].get('status') == 'public_contract'
+                if record.get('kind')
+                in {'external-contract', 'external-contract-review'}
+                or (
+                    isinstance(record.get('parse'), dict)
+                    and record['parse'].get('status') == 'public_contract'
+                )
                 else 'internal'
             ),
             'effects': _function_effects(record),

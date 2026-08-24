@@ -27,6 +27,94 @@ from .evidence_contracts import (
 _TOOL_VERSION = __version__
 
 
+def _external_contract_review(context: CapabilityContext) -> AdapterResult:
+    capability_id = 'evidence.external-contract-review'
+    contract_id = context.artifact_id('contract_artifact')
+    payload = load_payload(context, contract_id)
+    if payload.get('kind') != 'external-contract':
+        raise CapabilityInputError(
+            'contract_artifact must contain an external-contract payload'
+        )
+    missing_effects = payload.get('missing_effects')
+    facts = payload.get('facts')
+    effects = payload.get('effects')
+    subject = payload.get('subject')
+    version = payload.get('version')
+    applicability = payload.get('applicability')
+    complete = (
+        isinstance(subject, str)
+        and bool(subject)
+        and isinstance(version, str)
+        and bool(version)
+        and isinstance(applicability, dict)
+        and bool(applicability)
+        and isinstance(facts, dict)
+        and bool(facts)
+        and isinstance(effects, dict)
+        and bool(effects)
+        and isinstance(missing_effects, list)
+        and not missing_effects
+    )
+    review = {
+        'schema_version': 1,
+        'kind': 'external-contract-review',
+        'authority': 'derived',
+        'status': 'derived' if complete else 'unknown',
+        'subject': subject if isinstance(subject, str) else '<unknown>',
+        'version': version if isinstance(version, str) else '<unknown>',
+        'source': {
+            'type': 'review',
+            'reference': contract_id,
+        },
+        'applicability': applicability
+        if isinstance(applicability, dict)
+        else {},
+        'facts': facts if isinstance(facts, dict) else {},
+        'effects': effects if isinstance(effects, dict) else {},
+        'missing_effects': list(missing_effects)
+        if isinstance(missing_effects, list)
+        else ['contract-shape'],
+        'contract_artifact': contract_id,
+    }
+    ref = context.draft_json(
+        'external-contract-review',
+        'external-contract-review-v1',
+        review,
+        tool_id=capability_id,
+        tool_version=_TOOL_VERSION,
+        environment_fingerprint=context.session.identity.environment_id,
+        inputs=(contract_id,),
+        parameters={'contract_artifact': contract_id},
+    )
+    gaps = (
+        ()
+        if complete
+        else (
+            gap(
+                capability_id=capability_id,
+                code='external-contract-review-incomplete',
+                statement='external contract lacks complete source, applicability, facts or effects',
+                evidence=(contract_id, ref.artifact_id),
+                required_for=context.session.policy.objective_ids,
+            ),
+        )
+    )
+    return AdapterResult(
+        capability_id=capability_id,
+        status='ok' if complete else 'incomplete',
+        artifacts=(ref,),
+        claims=(
+            claim(
+                capability_id=capability_id,
+                statement=f'external contract review completed for {review["subject"]}@{review["version"]}',
+                evidence=(contract_id, ref.artifact_id),
+                authority='derived',
+            ),
+        ),
+        gaps=gaps,
+    )
+
+
 def _external_contract(context: CapabilityContext) -> AdapterResult:
     capability_id = 'evidence.external-contract'
     allowed = {
@@ -401,6 +489,30 @@ def register_evidence_capabilities(registry: Any) -> None:
             failure_modes=('blocked', 'incomplete', 'recoverable'),
         ),
         _external_contract,
+    )
+    registry.register(
+        CapabilityDescriptor(
+            capability_id='evidence.external-contract-review',
+            version='1',
+            description='Promote a complete external contract to derived authority',
+            consumes=('external-contract',),
+            produces=('external-contract-review',),
+            inputs=(
+                CapabilityInputSpec(
+                    'contract_artifact',
+                    ('external-contract',),
+                    ('external-contract-v1',),
+                ),
+            ),
+            outputs=(
+                CapabilityOutputSpec(
+                    'external-contract-review',
+                    ('external-contract-review-v1',),
+                ),
+            ),
+            failure_modes=('blocked', 'incomplete', 'recoverable'),
+        ),
+        _external_contract_review,
     )
     registry.register(
         CapabilityDescriptor(

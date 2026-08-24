@@ -167,6 +167,7 @@ def _semantic_lower(context: CapabilityContext) -> AdapterResult:
         if contract_payload.get('kind') not in {
             'function-model',
             'external-contract',
+            'external-contract-review',
         }:
             raise CapabilityInputError(
                 'contract_artifacts must contain function-model or external-contract payloads'
@@ -488,7 +489,12 @@ def register_analysis_capabilities(registry: Any) -> None:
             capability_id='modeling.semantic-lower',
             version='1',
             description='Lower a normalized AST into conservative kernel semantics',
-            consumes=('ast', 'function-model', 'external-contract'),
+            consumes=(
+                'ast',
+                'function-model',
+                'external-contract',
+                'external-contract-review',
+            ),
             produces=('semantic-model',),
             inputs=(
                 CapabilityInputSpec(
@@ -496,8 +502,16 @@ def register_analysis_capabilities(registry: Any) -> None:
                 ),
                 CapabilityInputSpec(
                     'contract_artifacts',
-                    ('function-model', 'external-contract'),
-                    ('function-model-v1', 'external-contract-v1'),
+                    (
+                        'function-model',
+                        'external-contract',
+                        'external-contract-review',
+                    ),
+                    (
+                        'function-model-v1',
+                        'external-contract-v1',
+                        'external-contract-review-v1',
+                    ),
                     cardinality='many',
                     required=False,
                 ),

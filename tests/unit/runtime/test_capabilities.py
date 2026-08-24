@@ -205,6 +205,7 @@ def test_registry_exposes_frontend_adapters_and_unknown_is_blocked():
         'modeling.function-model',
         'evidence.inspect',
         'evidence.external-contract',
+        'evidence.external-contract-review',
     } <= ids
     result = registry.invoke('frontend.inventory', {})
     assert result.status == 'blocked'
@@ -326,6 +327,55 @@ def test_external_contract_without_missing_effects_remains_untrusted(tmp_path):
         receipt.result.gaps[0].code == 'external-contract-authority-untrusted'
     )
     assert receipt.result.artifacts
+
+
+def test_external_contract_review_promotes_complete_evidence(tmp_path):
+    source_lock, target, profile = _session_root(tmp_path)
+    store = SessionStore(tmp_path)
+    session = store.create(
+        source_lock,
+        target,
+        profile,
+        objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
+    )
+    contract_ref = store.artifacts.put_json(
+        'external-contract',
+        'external-contract-v1',
+        {
+            'schema_version': 1,
+            'kind': 'external-contract',
+            'provenance': 'external',
+            'status': 'unknown',
+            'contract_kind': 'header-summary',
+            'subject': 'library::lookup',
+            'version': 'v1',
+            'source': {'type': 'header', 'reference': 'include/api.h'},
+            'applicability': {'target': 'load-gpu-float', 'dtype': 'float'},
+            'facts': {'return_type': 'void'},
+            'effects': {'memory': 'read-only'},
+            'missing_effects': [],
+        },
+        tool_id='fixture.contract',
+        tool_version='1',
+        environment_fingerprint=session.identity.environment_id,
+    )
+    receipt = ExplorerRuntime(tmp_path, store=store).execute(
+        ExecutionRequest(
+            session_id=session.session_id,
+            capability_id='evidence.external-contract-review',
+            inputs=(
+                ArtifactBinding(
+                    'contract_artifact', (contract_ref.artifact_id,)
+                ),
+            ),
+        )
+    )
+
+    assert receipt.status == 'ok'
+    review_ref = receipt.result.artifacts[0]
+    review = store.artifacts.load(review_ref.artifact_id)['payload']
+    assert review['status'] == 'derived'
+    assert receipt.result.claims[0].authority == 'derived'
 
 
 def test_registry_rejects_declared_output_schema_mismatch(tmp_path):

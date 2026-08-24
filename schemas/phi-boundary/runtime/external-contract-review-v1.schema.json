@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://paddlephi.example/schemas/runtime/external-contract-review-v1.schema.json",
+  "title": "Deterministically reviewed external contract",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "kind", "authority", "status", "subject", "version", "source", "applicability", "facts", "effects", "missing_effects", "contract_artifact"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "kind": {"const": "external-contract-review"},
+    "authority": {"const": "derived"},
+    "status": {"enum": ["derived", "unknown"]},
+    "subject": {"type": "string", "minLength": 1},
+    "version": {"type": "string", "minLength": 1},
+    "source": {"type": "object"},
+    "applicability": {"type": "object", "minProperties": 1},
+    "facts": {"type": "object", "minProperties": 1},
+    "effects": {"type": "object", "minProperties": 1},
+    "missing_effects": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+    "contract_artifact": {"type": "string", "minLength": 1}
+  }
+}
