@@ -6,6 +6,15 @@ status: accepted
 
 当前 semantic lowering 能保守描述部分 Kernel 语义，但依赖闭包中的函数实例和外部边界仍可能只有不完整的线索。经过设计评审，依赖分析采用“精确函数模型 + 可信 contract”的混合证据方案：函数模型负责源码内函数，contract 负责可确定提取的外部边界；两者都必须通过 Runtime ArtifactStore 和 lineage 才能参与 acceptance。`LogcumsumexpKernel` 是回归样例，不是实现或 schema 的特化对象。
 
+## Implementation Status
+
+已落地：`function-model-v1`、`dependency-closure-v1` schema，注册的
+`modeling.function-model` capability，deterministic external contract extraction、
+derived contract review，`semantic-lower` 的 contract binding，以及 report/acceptance 的
+dependency evidence lineage 校验。Runtime 也支持同一次 invocation 中 draft 之间的显式
+依赖。未解析调用、未知 contract、冲突和 lineage 错配仍保持 `UNKNOWN`/`incomplete`，不会
+因 capability 已注册而自动升级结论。
+
 ## Decision
 
 ### Generic target and immutable artifacts
@@ -27,7 +36,7 @@ status: accepted
 - `semantic-lower` 新增 `contract_artifacts` 多值可选输入，显式建立 `ContractIndex`；dependency model 和 contract artifact 均进入输入 binding 与 lineage。
 - AST 由现有 `frontend.ast-build` capability 提供。semantic adapter 只消费 Runtime 提供的 AST artifact，不直接调用 Clang；缺失依赖定义时请求上游 AST evidence 或保留 recovery obligation。
 - 核心 capability、schema、adapter 和 acceptance 不得根据 kernel 名称、文件名或调用名走专用路径。测试可使用具体 kernel fixture，但生产逻辑必须对任意 `FunctionTarget` 复用同一模型、closure 和报告。
-- 新能力不恢复 ADR 0001 删除的 dependency graph/function-model 旧接口，也不绕过 Runtime ArtifactStore。`modeling.function-model` 在实现并注册前不列入当前 capability catalog。
+- 新能力不恢复 ADR 0001 删除的 dependency graph/function-model 旧接口，也不绕过 Runtime ArtifactStore。`modeling.function-model` 已列入 capability catalog，但只接受当前 Runtime 的显式 binding。
 
 ### Acceptance and rollout
 
@@ -54,4 +63,4 @@ status: accepted
 - `function-model-v1` schema、descriptor/input validation、identity/invalidation 和冲突语义均有测试。
 - 通用 fixture 矩阵覆盖普通函数、模板/dtype/backend specialization、跨文件依赖、递归、未解析调用、冲突和预算超限；`LogcumsumexpKernel` 仅作为其中一个回归样例。
 - deterministic contract extraction 和 `ContractIndex` lineage 已接入；所有 blocker 在 proof/report/acceptance 中稳定传播。
-- 新能力注册前，文档只将其描述为 ADR 0002 的迁移目标；注册后必须同步更新 capability catalog 和本 ADR 的实施状态。
+- capability catalog 和本 ADR 的实施状态必须与注册代码同步；当前首个通用 vertical slice 已完成，但仍需持续补充跨函数、模板、冲突和预算 fixture。

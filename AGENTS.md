@@ -11,7 +11,8 @@ capability，工具负责安全策略、输入 lineage、artifact hash 和 accep
 graph append、scope 扩展、完整性审计，以及 inventory、kernel discovery、AST、semantic
 frontend、`modeling.semantic-lower`、`analysis.boundary-contracts`、
 `analysis.symbolic-paths`、`analysis.proof`、`report.analysis`、`analysis.acceptance`、`evidence.conflict`、
-`evidence.reconcile` 和可选 `evidence.review` capabilities；其余
+`evidence.reconcile`、`evidence.external-contract`、`evidence.external-contract-review`、
+`modeling.function-model` 和可选 `evidence.review` capabilities；其余
 modeling/analysis/reporting capability 会沿同一接口继续迁移。
 
 分析对象不设默认值。每次 session 必须由调用方显式提供 `--source-lock`、`--target`、
@@ -41,10 +42,11 @@ heads、claims、gaps、scope 和事件。使用 `session-audit` 检查图完整
 `scope-expand` 记录带来源、理由和预算的源码扩展。`capabilities` 查询已注册能力；当前
 可用的能力包括 `frontend.inventory`、`frontend.kernel-discover`、`frontend.ast-build`、
 `modeling.semantic-lower`、`analysis.boundary-contracts`、`analysis.symbolic-paths`、
-`analysis.proof`、`report.analysis` 和 `analysis.acceptance`。`modeling.function-model`
-及其 `function-model-v1` artifact 是 ADR 0002 规定的后续通用能力，完成注册前不属于当前
-catalog。现有 semantic lowering 中的依赖摘要仍是迁移中的实现，不构成新的公共 dependency
-graph/function-model 接口。未注册
+`analysis.proof`、`report.analysis`、`analysis.acceptance`、`evidence.external-contract`、
+`evidence.external-contract-review` 和 `modeling.function-model`。后者面向任意
+`FunctionTarget`，输出 `function-model-v1` 与 `dependency-closure-v1`；它和 deterministic
+external contract extraction 都已注册，但仍以 gap 保守传播未知事实。现有 semantic
+lowering 中的依赖摘要是内部迁移事实，不构成旧的公共 dependency graph 接口。未注册
 能力返回结构化 `blocked` 并追加事件，不能通过命令别名绕过 registry。
 
 `analysis.boundary-contracts` 消费 `semantic-model` artifact，输出带语义输入引用的
@@ -60,14 +62,16 @@ graph/function-model 接口。未注册
 `unknown` 并保留每项未闭合义务。
 
 `report.analysis` 可在不修改任何输入 artifact 的情况下生成 JSON/Markdown report
-artifact。报告结果和所有 proof blocker 均可追溯到输入 lineage；`unknown` 报告仍可正式呈现，
-不能被报告层提升为通过。
+artifact。报告可选绑定 function-model、dependency-closure 和 external contract artifacts，
+并把它们的 hash、摘要和 lineage 一并呈现；报告结果和所有 proof blocker 均可追溯到输入
+lineage。`unknown` 报告仍可正式呈现，不能被报告层提升为通过。
 
 `analysis.acceptance` 从显式 objective bindings 驱动的 proof artifact（可选 report artifact）生成
 objective gate。只有 proof 的 `supported_static` 且无 blocker 才产生 `SUPPORTED_STATIC`；缺口会产生正式
 `UNKNOWN`，随后可用 `session-finalize --acceptance-artifact` 终结而不伪造通过。
 acceptance 还会校验 objective source/artifact hash、namespaced obligation coverage、
-semantic/contracts/paths 三个 binding 的引用标记、真实 content hash 和 proof 输入 lineage；
+semantic/contracts/paths 三个 binding 的引用标记、报告中可选 dependency evidence 的真实
+content hash、proof 输入 lineage 和报告输入 lineage；
 摘要或 lineage 不一致属于 integrity error。未知 `rule_id` 产生结构化 `UNKNOWN` gap，不会被
 静默当成已满足义务。
 Capability descriptor 的 `effects` 在 handler 执行前接受 session policy 检查，明确传入的

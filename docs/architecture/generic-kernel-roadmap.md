@@ -23,17 +23,17 @@
    已统一保守建模；循环初始化、步长、有限上界和归纳不变量已统一保守建模；继续补全
    内存 bytes、offset 和 capacity 证据已按参数范围保守拆分；launch geometry 与 thread-index
    证据也已拆分；依赖传递闭包和 external boundary summary 已统一保守建模；未知事实一律
-   保留为 gap。当前 semantic lowering 中的 kernel model 和 dependency closure 是迁移中的
-   实现，不是未来 dependency modeling 的公共接口；通用 function model 与 trusted contract
-   的边界见 [ADR 0002](../adr/0002-generic-function-evidence.md)。
+   保留为 gap。当前 semantic lowering 中的 kernel model 和 dependency closure 仍是内部
+   迁移事实；通用 function model 与 trusted contract 的公共边界见 [ADR 0002](../adr/0002-generic-function-evidence.md)。
 5. **Path and proof**：扩展整数范围、溢出、循环摘要、内存和 launch 契约，建立 objective
    acceptance gate。
 6. **Explorer evaluation**：已测试动态顺序、图分支、替代工具、recoverable 重试路径、
    lineage 错配阻断、scope 扩展、篡改冻结、UNKNOWN 传播和 CLI finalize；证据冲突与可选
    review 已作为独立 capability 接入，不恢复固定角色或流程。
-7. **Generic function evidence (planned)**：按 ADR 0002 先固定 `function-model-v1` 和
-   trusted contract 输入边界，再注册 `modeling.function-model`。该阶段必须用通用 fixture
-   矩阵验证，`LogcumsumexpKernel` 只作为一个回归样例，不得引入 kernel-specific 分支。
+7. **Generic function evidence (implemented vertical slice)**：已固定并注册
+   `function-model-v1`、`dependency-closure-v1`、deterministic external contract extraction、
+   derived review、semantic contract binding 和 report/acceptance lineage。通用 fixture
+   矩阵仍持续扩展；`LogcumsumexpKernel` 只作为一个回归样例，不得引入 kernel-specific 分支。
 
 详细的 execution seam、draft 协议、acceptance 结果模型和阶段门禁见
 [Runtime convergence plan](convergence-plan.md)。
