@@ -372,6 +372,54 @@ def test_ast_unit_keeps_semantically_distinct_same_signature_definitions(
         unit.resolve_function('Kernel', expected_type='void (int)')
 
 
+def test_ast_unit_resolves_template_specialization_by_dtype(tmp_path):
+    def specialization(dtype: str, line: int) -> dict[str, object]:
+        return {
+            'kind': 'FunctionDecl',
+            'name': 'Kernel',
+            'type': {'qualType': 'void (int)'},
+            'loc': {'file': 'kernel.cu', 'line': line, 'col': 1},
+            'inner': [
+                {'kind': 'TemplateArgument', 'type': {'qualType': dtype}},
+                {
+                    'kind': 'CompoundStmt',
+                    'inner': [
+                        {'kind': 'ReturnStmt', 'inner': []},
+                    ],
+                },
+            ],
+        }
+
+    unit = AstUnit.from_dict(
+        {
+            'source': 'kernel.cu',
+            'command': ['clang++'],
+            'root': {
+                'kind': 'TranslationUnitDecl',
+                'inner': [
+                    specialization('float', 10),
+                    specialization('double', 20),
+                ],
+            },
+        },
+        project_root=tmp_path,
+    )
+
+    selected = unit.resolve_function(
+        'Kernel',
+        expected_type='void (int)',
+        expected_template_type='float',
+    )
+    assert selected.children[0].type_name == 'float'
+
+    with pytest.raises(FunctionResolutionError, match='template type'):
+        unit.resolve_function(
+            'Kernel',
+            expected_type='void (int)',
+            expected_template_type='int8_t',
+        )
+
+
 def test_ast_parse_error_keeps_command_and_diagnostics(tmp_path):
     source = tmp_path / 'invalid.cu'
     source.write_text('void Broken( {', encoding='utf-8')

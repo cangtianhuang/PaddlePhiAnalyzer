@@ -178,6 +178,7 @@ class AstUnit:
         name: str,
         *,
         expected_type: str | None = None,
+        expected_template_type: str | None = None,
     ) -> AstNode:
         """Resolve one function definition without silently choosing overloads."""
         matches = self.find_functions(name)
@@ -191,6 +192,26 @@ class AstUnit:
             candidates = tuple(
                 node for node in candidates if node.type_name == expected_type
             )
+        if expected_template_type is not None:
+            explicit_template_candidates = tuple(
+                node
+                for node in candidates
+                if any(
+                    child.kind == 'TemplateArgument'
+                    and child.type_name is not None
+                    for child in node.children
+                )
+            )
+            if explicit_template_candidates:
+                candidates = tuple(
+                    node
+                    for node in explicit_template_candidates
+                    if any(
+                        child.kind == 'TemplateArgument'
+                        and child.type_name == expected_template_type
+                        for child in node.children
+                    )
+                )
         candidates = _deduplicate_nodes(candidates)
         if len(candidates) == 1:
             return candidates[0]
@@ -198,6 +219,7 @@ class AstUnit:
             name,
             candidates or definitions or matches,
             expected_type=expected_type,
+            expected_template_type=expected_template_type,
         )
 
     def require_function(self, name: str) -> AstNode:
@@ -284,10 +306,12 @@ class FunctionResolutionError(ValueError):
         candidates: tuple[AstNode, ...],
         *,
         expected_type: str | None = None,
+        expected_template_type: str | None = None,
     ) -> None:
         self.name = name
         self.candidates = candidates
         self.expected_type = expected_type
+        self.expected_template_type = expected_template_type
         detail = ', '.join(
             sorted(
                 {
@@ -301,8 +325,14 @@ class FunctionResolutionError(ValueError):
             if expected_type is not None
             else ''
         )
+        template_qualifier = (
+            f' and template type {expected_template_type!r}'
+            if expected_template_type is not None
+            else ''
+        )
         super().__init__(
-            f'函数入口 {name!r}{qualifier} 无法唯一解析；候选类型：{detail}'
+            f'函数入口 {name!r}{qualifier}{template_qualifier} '
+            f'无法唯一解析；候选类型：{detail}'
         )
 
 

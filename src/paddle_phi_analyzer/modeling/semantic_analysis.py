@@ -301,7 +301,11 @@ def _lowering_facts(
         if any(child.kind == 'CompoundStmt' for child in node.children)
     )
     try:
-        selected = unit.resolve_function(entry, expected_type=expected_type)
+        selected = unit.resolve_function(
+            entry,
+            expected_type=expected_type,
+            expected_template_type=target_dtype,
+        )
         lowering = lower_ast_function(unit, selected)
     except FunctionResolutionError as error:
         candidate_types = sorted(
@@ -317,9 +321,19 @@ def _lowering_facts(
                 'message': str(error),
                 'entry': entry,
                 'expected_type': expected_type,
+                'target_dtype': target_dtype,
                 'definition_count': len(definitions),
                 'candidate_count': len(matches),
                 'candidate_types': candidate_types,
+                'candidate_template_types': [
+                    [
+                        child.type_name
+                        for child in node.children
+                        if child.kind == 'TemplateArgument'
+                        and child.type_name is not None
+                    ]
+                    for node in error.candidates
+                ],
             }
         )
         return (
@@ -328,6 +342,7 @@ def _lowering_facts(
                 'entry_resolution': {
                     'status': 'ambiguous' if matches else 'not_found',
                     'expected_type': expected_type,
+                    'target_dtype': target_dtype,
                     'candidate_types': candidate_types,
                 },
                 'status': 'error',
@@ -345,6 +360,7 @@ def _lowering_facts(
                 'entry_resolution': {
                     'status': 'unresolved',
                     'expected_type': expected_type,
+                    'target_dtype': target_dtype,
                 },
                 'status': 'error',
                 'ast_kind_counts': {},
@@ -418,7 +434,14 @@ def _lowering_facts(
             'entry_resolution': {
                 'status': 'selected',
                 'expected_type': expected_type,
+                'target_dtype': target_dtype,
                 'selected_type': selected.type_name,
+                'selected_template_types': [
+                    child.type_name
+                    for child in selected.children
+                    if child.kind == 'TemplateArgument'
+                    and child.type_name is not None
+                ],
             },
             'status': 'partial' if gaps else 'complete',
             'function_location': _relative_source(
