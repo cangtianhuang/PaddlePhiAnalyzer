@@ -294,6 +294,40 @@ def test_external_contract_is_explicit_and_preserves_unknown_effects(tmp_path):
     assert store.audit(session.session_id)['status'] == 'ok'
 
 
+def test_external_contract_without_missing_effects_remains_untrusted(tmp_path):
+    source_lock, target, profile = _session_root(tmp_path)
+    store = SessionStore(tmp_path)
+    session = store.create(
+        source_lock,
+        target,
+        profile,
+        objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
+    )
+    runtime = ExplorerRuntime(tmp_path, store=store)
+    receipt = runtime.execute(
+        ExecutionRequest(
+            session_id=session.session_id,
+            capability_id='evidence.external-contract',
+            parameters={
+                'contract_kind': 'header-summary',
+                'subject': 'library::lookup',
+                'version': 'v1',
+                'source': {'type': 'header', 'reference': 'include/api.h'},
+                'applicability': {'target': 'load-gpu-float'},
+                'facts': {'return_type': 'void'},
+                'effects': {'memory': 'read-only'},
+                'missing_effects': [],
+            },
+        )
+    )
+
+    assert receipt.status == 'incomplete'
+    assert (
+        receipt.result.gaps[0].code == 'external-contract-authority-untrusted'
+    )
+    assert receipt.result.artifacts
+
+
 def test_registry_rejects_declared_output_schema_mismatch(tmp_path):
     source_lock, target, profile = _session_root(tmp_path)
     store = SessionStore(tmp_path)
@@ -732,6 +766,101 @@ def test_semantic_lower_consumes_ast_artifact_and_keeps_gaps(tmp_path):
         input_artifacts=(ast_ref.artifact_id,),
     )
     assert store.audit(session.session_id)['status'] == 'ok'
+
+
+def test_semantic_lower_binds_contract_artifacts_without_promoting_manual_facts(
+    tmp_path,
+):
+    source_lock, target, profile = _session_root(tmp_path)
+    store = SessionStore(tmp_path)
+    session = store.create(
+        source_lock,
+        target,
+        profile,
+        objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
+    )
+    ast_ref = store.artifacts.put_json(
+        'ast',
+        'generic-ast-manifest-v1',
+        {
+            'ast': {
+                'source': str(tmp_path / 'kernel.cu'),
+                'command': ['clang++', '-x', 'cuda', 'kernel.cu'],
+                'root': {
+                    'kind': 'TranslationUnitDecl',
+                    'children': [
+                        {
+                            'kind': 'FunctionDecl',
+                            'name': 'Kernel',
+                            'type_name': 'void ()',
+                            'children': [
+                                {
+                                    'kind': 'CompoundStmt',
+                                    'children': [
+                                        {
+                                            'kind': 'CallExpr',
+                                            'children': [
+                                                {
+                                                    'kind': 'DeclRefExpr',
+                                                    'referenced_name': 'library::lookup',
+                                                }
+                                            ],
+                                        }
+                                    ],
+                                }
+                            ],
+                        }
+                    ],
+                },
+            }
+        },
+        tool_id='fixture.ast',
+        tool_version='1',
+        environment_fingerprint=session.identity.environment_id,
+    )
+    contract_ref = store.artifacts.put_json(
+        'external-contract',
+        'external-contract-v1',
+        {
+            'schema_version': 1,
+            'kind': 'external-contract',
+            'provenance': 'external',
+            'status': 'unknown',
+            'contract_kind': 'manual-fact',
+            'subject': 'library::lookup',
+            'version': 'v1',
+            'source': {'type': 'manual', 'reference': 'fixture'},
+            'applicability': {'target': 'Kernel'},
+            'facts': {'return_type': 'void'},
+            'effects': {'memory': 'unknown'},
+            'missing_effects': [],
+        },
+        tool_id='fixture.contract',
+        tool_version='1',
+        environment_fingerprint=session.identity.environment_id,
+    )
+    result = CapabilityRegistry().invoke(
+        'modeling.semantic-lower',
+        {'entry': 'Kernel'},
+        context=CapabilityContext(
+            project_root=tmp_path,
+            session=session,
+            artifacts=store.artifacts,
+            input_payload={},
+            input_artifacts=(ast_ref.artifact_id, contract_ref.artifact_id),
+            input_bindings=(
+                ('ast_artifact', (ast_ref.artifact_id,)),
+                ('contract_artifacts', (contract_ref.artifact_id,)),
+            ),
+        ),
+    )
+
+    assert result.status == 'incomplete'
+    semantic = store.artifacts.load(result.artifacts[0].artifact_id)['payload']
+    dependency = semantic['kernel_model']['dependencies'][0]
+    assert dependency['target'] == 'library::lookup'
+    assert dependency['contract_status'] == 'unknown'
+    assert dependency['contract_evidence_ids'] == [contract_ref.artifact_id]
 
 
 def test_boundary_contracts_consumes_semantic_artifact_and_preserves_gaps(

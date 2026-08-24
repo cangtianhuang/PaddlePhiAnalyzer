@@ -78,7 +78,7 @@ def _external_contract(context: CapabilityContext) -> AdapterResult:
         'schema_version': 1,
         'kind': 'external-contract',
         'provenance': 'external',
-        'status': 'observed' if not missing_effects else 'unknown',
+        'status': 'unknown',
         'contract_kind': contract_kind,
         'subject': subject,
         'version': version,
@@ -119,9 +119,21 @@ def _external_contract(context: CapabilityContext) -> AdapterResult:
                 required_for=context.session.policy.objective_ids,
             ),
         )
+    gaps = gaps + (
+        gap(
+            capability_id=capability_id,
+            code='external-contract-authority-untrusted',
+            statement=(
+                '手工提交的 external contract 只能作为 agent_assertion，'
+                '不能闭合依赖契约。'
+            ),
+            evidence=(ref.artifact_id,),
+            required_for=context.session.policy.objective_ids,
+        ),
+    )
     return AdapterResult(
         capability_id=capability_id,
-        status='incomplete' if gaps else 'ok',
+        status='incomplete',
         artifacts=(ref,),
         claims=(
             claim(

@@ -51,3 +51,22 @@ def test_contract_index_requires_transitive_nested_models():
 
     assert index.bind('parent').status == 'unknown'
     assert index.bind('child').status == 'unknown'
+
+
+def test_contract_index_accepts_function_model_artifact_identity():
+    model = {
+        'kind': 'function-model',
+        'target': {'qualified_name': 'foo'},
+        'signature': {'name': 'foo'},
+        'status': 'observed',
+        'gaps': [],
+        'direct_calls': [],
+        'effects': {'direct_call_count': 0},
+    }
+    index = build_contract_index(
+        [(None, {**model, '__artifact_id': 'artifact-function-model'})]
+    )
+
+    binding = index.bind('foo')
+    assert binding.status == 'observed'
+    assert binding.evidence_ids == ('artifact-function-model',)

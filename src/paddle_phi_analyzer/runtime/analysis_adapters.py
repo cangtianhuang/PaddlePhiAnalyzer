@@ -10,6 +10,7 @@ from .. import __version__
 from ..analysis.boundary_contracts import extract_contracts
 from ..analysis.symbolic_paths import build_symbolic_path_records
 from ..frontend.clang_ast import AstUnit
+from ..modeling.contracts import build_contract_index
 from ..modeling.function_closure import build_dependency_closure
 from ..modeling.function_model import build_function_model
 from ..modeling.semantic_analysis import analyze_semantic_ast
@@ -159,6 +160,23 @@ def _semantic_lower(context: CapabilityContext) -> AdapterResult:
         raise ValueError('entry_type must be a string when provided')
     if target_dtype is not None and not isinstance(target_dtype, str):
         raise ValueError('target_dtype must be a string when provided')
+    contract_ids = context.artifact_ids('contract_artifacts', required=False)
+    contract_records: list[tuple[None, dict[str, object]]] = []
+    for contract_id in contract_ids:
+        contract_payload = load_payload(context, contract_id)
+        if contract_payload.get('kind') not in {
+            'function-model',
+            'external-contract',
+        }:
+            raise CapabilityInputError(
+                'contract_artifacts must contain function-model or external-contract payloads'
+            )
+        record = dict(contract_payload)
+        record['__artifact_id'] = contract_id
+        contract_records.append((None, record))
+    contracts = (
+        build_contract_index(contract_records) if contract_records else None
+    )
     unit = AstUnit.from_dict(ast_payload, project_root=context.project_root)
     semantic = analyze_semantic_ast(
         unit,
@@ -166,6 +184,7 @@ def _semantic_lower(context: CapabilityContext) -> AdapterResult:
         entry=entry,
         entry_type=entry_type,
         target_dtype=target_dtype,
+        contracts=contracts,
     )
     gaps = []
     persisted_gaps = semantic.get('gaps', [])
@@ -193,12 +212,13 @@ def _semantic_lower(context: CapabilityContext) -> AdapterResult:
         tool_id=capability_id,
         tool_version=_TOOL_VERSION,
         environment_fingerprint=context.session.identity.environment_id,
-        inputs=(ast_id,),
+        inputs=(ast_id, *contract_ids),
         parameters={
             'ast_artifact': ast_id,
             'entry': entry,
             'entry_type': entry_type,
             'target_dtype': target_dtype,
+            'contract_artifacts': list(contract_ids),
         },
     )
     if isinstance(persisted_gaps, list):
@@ -213,7 +233,7 @@ def _semantic_lower(context: CapabilityContext) -> AdapterResult:
                     or 'semantic lowering remains incomplete'
                 ),
                 identity=item.get('gap_id') or item,
-                evidence=(ref.artifact_id, ast_id),
+                evidence=(ref.artifact_id, ast_id, *contract_ids),
             )
             gaps.append(event_gap)
     gaps = tuple(gaps)
@@ -468,11 +488,18 @@ def register_analysis_capabilities(registry: Any) -> None:
             capability_id='modeling.semantic-lower',
             version='1',
             description='Lower a normalized AST into conservative kernel semantics',
-            consumes=('ast',),
+            consumes=('ast', 'function-model', 'external-contract'),
             produces=('semantic-model',),
             inputs=(
                 CapabilityInputSpec(
                     'ast_artifact', ('ast',), ('generic-ast-manifest-v1',)
+                ),
+                CapabilityInputSpec(
+                    'contract_artifacts',
+                    ('function-model', 'external-contract'),
+                    ('function-model-v1', 'external-contract-v1'),
+                    cardinality='many',
+                    required=False,
                 ),
             ),
             outputs=(

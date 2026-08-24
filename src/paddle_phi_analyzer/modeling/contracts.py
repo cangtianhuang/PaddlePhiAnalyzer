@@ -55,6 +55,24 @@ def _name_keys(value: object) -> tuple[str, ...]:
 
 def _record_names(record: dict[str, Any]) -> tuple[str, ...]:
     values: list[object] = [record.get('function'), record.get('target')]
+    if record.get('kind') == 'function-model':
+        target = record.get('target')
+        if isinstance(target, dict):
+            values.extend(
+                (target.get('qualified_name'), target.get('signature'))
+            )
+        signature = record.get('signature')
+        if isinstance(signature, dict):
+            values.append(signature.get('name'))
+    if record.get('kind') == 'external-contract':
+        values.extend(
+            (
+                record.get('subject'),
+                record.get('applicability', {}).get('target')
+                if isinstance(record.get('applicability'), dict)
+                else None,
+            )
+        )
     candidate = record.get('candidate')
     if isinstance(candidate, dict):
         values.extend((candidate.get('function'), candidate.get('target')))
@@ -70,6 +88,20 @@ def _record_names(record: dict[str, Any]) -> tuple[str, ...]:
 
 
 def _is_complete(record: dict[str, Any]) -> bool:
+    if record.get('kind') == 'function-model':
+        return (
+            record.get('status') == 'observed'
+            and isinstance(record.get('direct_calls'), list)
+            and isinstance(record.get('effects'), dict)
+            and not record.get('gaps')
+        )
+    if record.get('kind') == 'external-contract':
+        return (
+            record.get('status') == 'observed'
+            and isinstance(record.get('facts'), dict)
+            and isinstance(record.get('effects'), dict)
+            and not record.get('missing_effects')
+        )
     resolution = record.get('resolution')
     functions = record.get('functions')
     gaps = record.get('gaps')
@@ -89,6 +121,36 @@ def _is_complete(record: dict[str, Any]) -> bool:
 
 
 def _nested_targets(record: dict[str, Any]) -> tuple[str, ...]:
+    if record.get('kind') == 'function-model':
+        calls = record.get('direct_calls')
+        if isinstance(calls, list):
+            return tuple(
+                sorted(
+                    {
+                        item.get('target')
+                        for item in calls
+                        if isinstance(item, dict)
+                        and isinstance(item.get('target'), str)
+                    }
+                )
+            )
+        return ()
+    if record.get('kind') == 'external-contract':
+        effects = record.get('effects')
+        calls = (
+            effects.get('direct_calls') if isinstance(effects, dict) else None
+        )
+        if isinstance(calls, list):
+            return tuple(
+                sorted(
+                    {
+                        item.get('target') if isinstance(item, dict) else item
+                        for item in calls
+                        if isinstance(item, (str, dict))
+                    }
+                )
+            )
+        return ()
     values: list[object] = []
     functions = record.get('functions')
     if isinstance(functions, list):
@@ -107,6 +169,17 @@ def _nested_targets(record: dict[str, Any]) -> tuple[str, ...]:
 
 def _function_effects(record: dict[str, Any]) -> dict[str, object]:
     """Keep a small, generic summary for transitive proof obligations."""
+    if record.get('kind') == 'function-model':
+        effects = record.get('effects')
+        return dict(effects) if isinstance(effects, dict) else {}
+    if record.get('kind') == 'external-contract':
+        effects = record.get('effects')
+        if isinstance(effects, dict):
+            return {
+                **effects,
+                'nested_targets': list(_nested_targets(record)),
+            }
+        return {}
     functions = record.get('functions')
     if not isinstance(functions, list):
         return {
@@ -206,6 +279,19 @@ class ContractIndex:
             for item in records
             if isinstance(item.get('effects'), dict)
         )
+        if (
+            len({canonical_json(item.get('effects', {})) for item in records})
+            > 1
+        ):
+            return ContractBinding(
+                target=target,
+                status='unknown',
+                evidence_ids=tuple(
+                    sorted(str(item['evidence_id']) for item in records)
+                ),
+                effects=effects,
+                reason='匹配的函数模型或外部契约存在冲突，不能静默覆盖。',
+            )
         if all(item.get('status') == 'observed' for item in records):
             return ContractBinding(
                 target=target,
@@ -239,7 +325,11 @@ def build_contract_index(
         names = _record_names(record)
         if not names:
             continue
-        if path is not None:
+        artifact_id = record.get('__artifact_id')
+        if isinstance(artifact_id, str) and artifact_id:
+            evidence_id = artifact_id
+            source = f'artifact:{artifact_id}'
+        elif path is not None:
             try:
                 evidence_id = sha256_file(path)
             except CanonicalIOError as error:
@@ -255,6 +345,9 @@ def build_contract_index(
             source = None
         evidence = {
             'evidence_id': evidence_id,
+            'artifact_id': artifact_id
+            if isinstance(artifact_id, str)
+            else None,
             'source': source,
             'status': 'unknown',
             'function': record.get('function')
