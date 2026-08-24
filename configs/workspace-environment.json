@@ -2,7 +2,17 @@
   "schema_version": 1,
   "environment_id": "workspace-clang20.1.2-cuda13.0-python3.12",
   "workspace": ".workspace",
-  "python": ".workspace/venv/bin/python",
+  "python": {
+    "path": ".workspace/venv/bin/python",
+    "version": "3.12.13"
+  },
+  "uv": {
+    "path": ".workspace/uv/uv",
+    "version": "0.12.5",
+    "sha256": "b65f23a420c4acc96427efb30e5ed9bc0f7e25d2d712000f6ede77c1a0de5f46",
+    "archive_sha256": "68a509da24b06b4223a1c0175fb5eb5bc79342b76cbeff0cfe51ac3f5b17b6b2"
+  },
+  "uv_lock_sha256": "9d260cdf7b895625d8200868bb8fb2cf3501d2656c7852521eb1c47e0fecb05a",
   "clang": ".workspace/toolchain/usr/lib/llvm-20/bin/clang++",
   "protoc": ".workspace/toolchain/usr/bin/protoc",
   "cuda_root": ".workspace/toolchain/cuda-13.0",

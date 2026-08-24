@@ -119,7 +119,12 @@ def load_locked_header_profile(path: Path) -> HeaderProfile:
     if lock.manifest.name == 'workspace-environment.json':
         project_root = lock.manifest.parent.parent
         try:
-            environment = resolve_workspace_environment(project_root)
+            environment = resolve_workspace_environment(
+                project_root,
+                require_python=True,
+                require_uv=True,
+                verify_lock=True,
+            )
         except Exception as error:
             raise ProfileManifestError(str(error)) from error
         environment_lock = environment.lock
@@ -127,7 +132,7 @@ def load_locked_header_profile(path: Path) -> HeaderProfile:
             raise ProfileManifestError(
                 'workspace 环境 profile_id 与 header profile lock 不一致'
             )
-        fingerprint = sha256_bytes(lock.manifest.read_bytes())
+        fingerprint = environment.fingerprint
         if fingerprint != lock.fingerprint:
             raise ProfileManifestError(
                 'workspace 环境 fingerprint 不一致：'

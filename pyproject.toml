@@ -11,6 +11,14 @@ dependencies = [
     "z3-solver==4.15.4.0",
 ]
 
+[dependency-groups]
+dev = [
+    "pytest==9.1.1",
+    "ruff==0.16.1",
+    "jsonschema==4.26.0",
+    "PyYAML==6.0.2",
+]
+
 [project.scripts]
 paddle-phi-analyzer = "paddle_phi_analyzer.cli:main"
 

@@ -244,6 +244,17 @@ class SessionStore:
         return self._directory(session_id) / '.lock'
 
     @contextmanager
+    def _environment_shared_lock(self):
+        path = self.project_root / '.workspace' / '.environment.lock'
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open('a+', encoding='utf-8') as lock:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_SH)
+            try:
+                yield
+            finally:
+                fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+
+    @contextmanager
     def _locked(self, session_id: str):
         directory = self._directory(session_id)
         if not directory.is_dir():
@@ -331,6 +342,22 @@ class SessionStore:
         *,
         objective_ids: tuple[str, ...] = ('boundary-safety-v1',),
     ) -> SessionRecord:
+        with self._environment_shared_lock():
+            return self._create(
+                source_lock_path,
+                target_path,
+                profile_path,
+                objective_ids=objective_ids,
+            )
+
+    def _create(
+        self,
+        source_lock_path: Path,
+        target_path: Path,
+        profile_path: Path,
+        *,
+        objective_ids: tuple[str, ...] = ('boundary-safety-v1',),
+    ) -> SessionRecord:
         source_lock_path = _path(
             self.project_root, source_lock_path, 'source lock'
         )
@@ -364,7 +391,7 @@ class SessionStore:
             profile_path=profile_path.relative_to(self.project_root).as_posix(),
             profile_sha256=sha256_file(profile_path),
             paddle_commit=source_lock.commit,
-            environment_id=profile.profile_id,
+            environment_id=profile.fingerprint,
         )
         policy = SessionPolicy(
             objective_ids=objective_ids,

@@ -138,12 +138,12 @@ domain-specific 的读取错误仍在调用方转换，配置 loader 和原始 C
 - 每阶段单独提交；提交前运行：
 
 ```bash
-source /root/.venv-lihaoyang08/bin/activate
-export PROJECT_ROOT="$PWD"
+scripts/bootstrap-agent-environment.sh --check
+source .workspace/venv/bin/activate
 source scripts/workspace-env.sh
-python -m pytest -q tests
-python -m ruff check src/paddle_phi_analyzer tests
-python -m ruff format --check src/paddle_phi_analyzer tests
-python -m compileall -q src/paddle_phi_analyzer tests
+.workspace/venv/bin/python -m pytest -q tests
+.workspace/venv/bin/python -m ruff check src/paddle_phi_analyzer tests
+.workspace/venv/bin/python -m ruff format --check src/paddle_phi_analyzer tests
+.workspace/venv/bin/python -m compileall -q src/paddle_phi_analyzer tests
 git status --short
 ```

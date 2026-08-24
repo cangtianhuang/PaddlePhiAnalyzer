@@ -63,3 +63,20 @@ def test_all_schemas_are_valid_and_have_unique_ids():
         ids.append(schema['$id'])
 
     assert len(ids) == len(set(ids))
+
+
+def test_workspace_environment_matches_its_schema():
+    schema = json.loads(
+        schema_path(
+            PROJECT_ROOT,
+            'runtime',
+            'workspace-environment-v1.schema.json',
+        ).read_text(encoding='utf-8')
+    )
+    environment = json.loads(
+        PROJECT_ROOT.joinpath(
+            'configs', 'workspace-environment.json'
+        ).read_text(encoding='utf-8')
+    )
+
+    Draft202012Validator(schema).validate(environment)

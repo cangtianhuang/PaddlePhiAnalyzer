@@ -3,5 +3,5 @@
   "profile_id": "workspace-clang20.1.2-cuda13.0-python3.12",
   "paddle_commit": "7b50774466bd4325e3e3bb77484c28fa898902ed",
   "manifest": "workspace-environment.json",
-  "fingerprint": "b206cf05dc565313e74a39072a8ba6b86c66a42547929b0967660cf85f7a9c55"
+  "fingerprint": "69e91774a1961fab7844889f13d931ea8def982d2abe6561f0d0ceb56a09c1ed"
 }

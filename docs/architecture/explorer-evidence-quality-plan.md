@@ -110,13 +110,13 @@ proof、report 和 acceptance 传递 stable gap ID 集合，因此 Explorer 可�
 每个阶段独立 commit，提交前后工作区必须干净：
 
 ```bash
-source /root/.venv-lihaoyang08/bin/activate
-export PROJECT_ROOT=$PWD
+scripts/bootstrap-agent-environment.sh --check
+source .workspace/venv/bin/activate
 source scripts/workspace-env.sh
-python -m pytest -q tests
-python -m ruff check src/paddle_phi_analyzer tests
-python -m ruff format --check src/paddle_phi_analyzer tests
-python -m compileall -q src/paddle_phi_analyzer tests
+.workspace/venv/bin/python -m pytest -q tests
+.workspace/venv/bin/python -m ruff check src/paddle_phi_analyzer tests
+.workspace/venv/bin/python -m ruff format --check src/paddle_phi_analyzer tests
+.workspace/venv/bin/python -m compileall -q src/paddle_phi_analyzer tests
 git diff --check
 ```
 

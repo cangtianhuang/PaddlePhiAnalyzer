@@ -8,6 +8,8 @@
     "environment_id",
     "workspace",
     "python",
+    "uv",
+    "uv_lock_sha256",
     "clang",
     "protoc",
     "cuda_root",
@@ -17,14 +19,40 @@
     "schema_version": {"const": 1},
     "environment_id": {"type": "string", "minLength": 1},
     "workspace": {"const": ".workspace"},
-    "python": {"type": "string", "pattern": "^\\.workspace/[^/].*"},
+    "python": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "version"],
+      "properties": {
+        "path": {"type": "string", "pattern": "^\\.workspace/[^/].*"},
+        "version": {"type": "string", "pattern": "^3\\.12\\.\\d+$"}
+      }
+    },
+    "uv": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "version", "sha256", "archive_sha256"],
+      "properties": {
+        "path": {"type": "string", "pattern": "^\\.workspace/[^/].*"},
+        "version": {"type": "string", "pattern": "^0\\.12\\.5$"},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "archive_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      }
+    },
+    "uv_lock_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
     "clang": {"type": "string", "pattern": "^\\.workspace/[^/].*"},
     "protoc": {"type": "string", "pattern": "^\\.workspace/[^/].*"},
     "cuda_root": {"type": "string", "pattern": "^\\.workspace/[^/].*"},
     "versions": {
       "type": "object",
-      "minProperties": 1,
-      "additionalProperties": {"type": "string", "minLength": 1}
+      "additionalProperties": false,
+      "required": ["python", "clang", "protoc", "cuda"],
+      "properties": {
+        "python": {"type": "string", "pattern": "^3\\.12\\.\\d+$"},
+        "clang": {"const": "20.1.2"},
+        "protoc": {"const": "3.21.12"},
+        "cuda": {"const": "13.0"}
+      }
     }
   }
 }

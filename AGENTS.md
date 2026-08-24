@@ -24,10 +24,12 @@ load / GPU / ALL_LAYOUT / float / phi::LoadKernel
 
 ## Explorer 入口
 
-从仓库根目录和统一 workspace 环境执行：
+从仓库根目录先检查 Agent 环境，再执行分析：
 
 ```bash
-source /root/.venv-lihaoyang08/bin/activate
+scripts/bootstrap-agent-environment.sh --check
+source .workspace/venv/bin/activate
+source scripts/workspace-env.sh
 plugins/paddle-phi-analyzer/scripts/phi-tool --help
 plugins/paddle-phi-analyzer/scripts/phi-tool session-create \
   --source-lock configs/paddle-source.lock.json \
@@ -110,10 +112,10 @@ manifest 和 canonical JSON payload；session 只保存引用和图关系。每�
 修改 Python、schema、Plugin 或文档后，阶段提交前执行：
 
 ```bash
-python -m pytest -q tests
-python -m ruff check src/paddle_phi_analyzer tests
-python -m ruff format --check src/paddle_phi_analyzer tests
-python -m compileall -q src/paddle_phi_analyzer tests
+.workspace/venv/bin/python -m pytest -q tests
+.workspace/venv/bin/python -m ruff check src/paddle_phi_analyzer tests
+.workspace/venv/bin/python -m ruff format --check src/paddle_phi_analyzer tests
+.workspace/venv/bin/python -m compileall -q src/paddle_phi_analyzer tests
 git status --short
 ```
 

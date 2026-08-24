@@ -1,19 +1,21 @@
 # 开发环境
 
-工具统一使用 workspace 中的 Python、Clang、protoc 和 CUDA headers。进入仓库后执行：
+Agent 使用项目 workspace 中唯一的 Python venv，以及锁定的 Clang、protoc 和 CUDA headers。进入仓库后执行：
 
 ```bash
-source /root/.venv-lihaoyang08/bin/activate
-scripts/bootstrap-analysis-environment.sh --check
+scripts/bootstrap-agent-environment.sh --check
+source .workspace/venv/bin/activate
+source scripts/workspace-env.sh
 ```
 
 必要时使用：
 
 ```bash
-scripts/bootstrap-analysis-environment.sh --install
+scripts/bootstrap-agent-environment.sh --install
 ```
 
-环境锁定在 `configs/workspace-environment.json`，header profile 锁定在
+独立 uv 安装在 `.workspace/uv/uv`，依赖由 `pyproject.toml` 和 `uv.lock` 锁定，唯一 Python
+环境是 `.workspace/venv`。环境锁定在 `configs/workspace-environment.json`，header profile 锁定在
 `configs/header-profile.lock.json`。Paddle clone 位于 `.workspace/paddle/`，只读使用；
 不编译、链接或运行 Paddle，不运行 NVCC/GPU，不修改 CUDA driver。
 
@@ -30,8 +32,8 @@ plugins/paddle-phi-analyzer/scripts/phi-tool --help
 修改代码后执行：
 
 ```bash
-python -m pytest -q tests
-python -m ruff check src/paddle_phi_analyzer tests
-python -m ruff format --check src/paddle_phi_analyzer tests
-python -m compileall -q src/paddle_phi_analyzer tests
+.workspace/venv/bin/python -m pytest -q tests
+.workspace/venv/bin/python -m ruff check src/paddle_phi_analyzer tests
+.workspace/venv/bin/python -m ruff format --check src/paddle_phi_analyzer tests
+.workspace/venv/bin/python -m compileall -q src/paddle_phi_analyzer tests
 ```

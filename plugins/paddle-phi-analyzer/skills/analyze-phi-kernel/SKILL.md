@@ -5,7 +5,26 @@ description: 使用 PaddlePhiAnalyzer 的 Explorer session、capability registry
 
 # Explorer 分析 PHI Kernel
 
-从仓库根目录开始，先读取 `AGENTS.md` 和本 Skill 的参考资料。默认只有一个 Explorer
+从仓库根目录开始，先读取 `AGENTS.md` 和本 Skill 的参考资料，并检查 Agent 环境：
+
+```bash
+scripts/bootstrap-agent-environment.sh --check
+```
+
+如果检查失败，先执行显式安装：
+
+```bash
+scripts/bootstrap-agent-environment.sh --install
+```
+
+检查通过后加载唯一 workspace Python 和原生工具链：
+
+```bash
+source .workspace/venv/bin/activate
+source scripts/workspace-env.sh
+```
+
+环境检查和加载完成后，默认只有一个 Explorer
 角色；不要创建固定的执行者/复核者链，也不要假设某条阶段顺序适用于所有实现。
 
 ## Session

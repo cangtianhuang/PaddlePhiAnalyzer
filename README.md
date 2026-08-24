@@ -21,7 +21,9 @@ Explorer
 ## 快速开始
 
 ```bash
-source /root/.venv-lihaoyang08/bin/activate
+scripts/bootstrap-agent-environment.sh --check
+source .workspace/venv/bin/activate
+source scripts/workspace-env.sh
 plugins/paddle-phi-analyzer/scripts/phi-tool session-create \
   --source-lock configs/paddle-source.lock.json \
   --target configs/analysis-target.json \
