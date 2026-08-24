@@ -1,0 +1,133 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://paddlephi.example/schemas/analysis/function-model-v1.schema.json",
+  "title": "Generic precise function model",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "kind", "target", "signature", "template_args", "source_refs", "ast_refs", "parameters", "direct_calls", "effects", "gaps", "status", "completeness", "provenance"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "kind": {"const": "function-model"},
+    "target": {"$ref": "#/$defs/target"},
+    "signature": {"$ref": "#/$defs/signature"},
+    "template_args": {"type": "array", "items": {"$ref": "#/$defs/template_arg"}},
+    "source_refs": {"type": "array", "items": {"$ref": "#/$defs/location"}},
+    "ast_refs": {"$ref": "#/$defs/artifact_ref"},
+    "parameters": {"type": "array", "items": {"$ref": "#/$defs/parameter"}},
+    "direct_calls": {"type": "array", "items": {"$ref": "#/$defs/direct_call"}},
+    "effects": {"$ref": "#/$defs/effects"},
+    "gaps": {"type": "array", "items": {"type": "object"}},
+    "status": {"enum": ["observed", "incomplete", "unknown", "conflict"]},
+    "completeness": {"$ref": "#/$defs/completeness"},
+    "provenance": {"$ref": "#/$defs/provenance"}
+  },
+  "$defs": {
+    "location": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "line", "column"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "line": {"type": ["integer", "null"], "minimum": 1},
+        "column": {"type": ["integer", "null"], "minimum": 1}
+      }
+    },
+    "artifact_ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["artifact_id", "sha256"],
+      "properties": {
+        "artifact_id": {"type": ["string", "null"], "minLength": 1},
+        "sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"}
+      }
+    },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["qualified_name", "signature", "dtype", "backend", "source_location"],
+      "properties": {
+        "qualified_name": {"type": "string", "minLength": 1},
+        "signature": {"type": "string", "minLength": 1},
+        "dtype": {"type": ["string", "null"], "minLength": 1},
+        "backend": {"type": ["string", "null"], "minLength": 1},
+        "source_location": {"anyOf": [{"$ref": "#/$defs/location"}, {"type": "null"}]}
+      }
+    },
+    "signature": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "type", "return_type", "parameters"],
+      "properties": {
+        "name": {"type": "string", "minLength": 1},
+        "type": {"type": "string", "minLength": 1},
+        "return_type": {"type": "string", "minLength": 1},
+        "parameters": {"type": "array", "items": {"$ref": "#/$defs/parameter"}}
+      }
+    },
+    "template_arg": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "value", "location"],
+      "properties": {
+        "type": {"type": ["string", "null"], "minLength": 1},
+        "value": {"type": ["string", "null"], "minLength": 1},
+        "location": {"anyOf": [{"$ref": "#/$defs/location"}, {"type": "null"}]}
+      }
+    },
+    "parameter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "type", "location"],
+      "properties": {
+        "name": {"type": "string", "minLength": 1},
+        "type": {"type": ["string", "null"], "minLength": 1},
+        "location": {"anyOf": [{"$ref": "#/$defs/location"}, {"type": "null"}]}
+      }
+    },
+    "direct_call": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["target", "resolved", "kind", "location"],
+      "properties": {
+        "target": {"type": "string", "minLength": 1},
+        "resolved": {"type": "boolean"},
+        "kind": {"type": "string", "minLength": 1},
+        "location": {"anyOf": [{"$ref": "#/$defs/location"}, {"type": "null"}]}
+      }
+    },
+    "effects": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["direct_call_count", "resolved_call_count", "unresolved_call_count", "call_targets", "has_body"],
+      "properties": {
+        "direct_call_count": {"type": "integer", "minimum": 0},
+        "resolved_call_count": {"type": "integer", "minimum": 0},
+        "unresolved_call_count": {"type": "integer", "minimum": 0},
+        "call_targets": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+        "has_body": {"type": "boolean"}
+      }
+    },
+    "completeness": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["complete", "status", "node_count", "source_refs_complete"],
+      "properties": {
+        "complete": {"type": "boolean"},
+        "status": {"enum": ["complete", "incomplete", "unknown", "conflict"]},
+        "node_count": {"type": "integer", "minimum": 0},
+        "source_refs_complete": {"type": "boolean"}
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "source_sha256", "command", "command_sha256"],
+      "properties": {
+        "source": {"type": "string", "minLength": 1},
+        "source_sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"},
+        "command": {"type": "array", "items": {"type": "string"}},
+        "command_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      }
+    }
+  }
+}

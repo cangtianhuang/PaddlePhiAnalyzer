@@ -1,0 +1,95 @@
+import json
+import os
+import shutil
+from pathlib import Path
+
+from jsonschema import Draft202012Validator
+
+from paddle_phi_analyzer.frontend.clang_ast import ClangAstFrontend
+from paddle_phi_analyzer.frontend.compile_db import NormalizedCommand
+from paddle_phi_analyzer.modeling.function_model import build_function_model
+
+PROJECT_ROOT = Path(__file__).parents[3]
+CLANG = Path(
+    os.environ.get('PADDLE_PHI_CLANG') or shutil.which('clang++') or 'clang++'
+)
+
+
+def _command(source: Path) -> NormalizedCommand:
+    return NormalizedCommand(
+        directory=source.parent,
+        source=source,
+        arguments=(
+            str(CLANG),
+            '-x',
+            'cuda',
+            '--cuda-host-only',
+            '-nocudainc',
+            '-nocudalib',
+            '-std=c++17',
+            '-fsyntax-only',
+            '-Xclang',
+            '-ast-dump=json',
+            str(source),
+        ),
+        diagnostics=(),
+        profile_id='function-model-test',
+        profile_fingerprint='function-model-test-v1',
+    )
+
+
+def test_function_model_is_generic_and_schema_valid(tmp_path):
+    source = tmp_path / 'fixture.cu'
+    source.write_text(
+        'float helper(float value) { return value; }\n'
+        'float target(float value) { return helper(value); }\n',
+        encoding='utf-8',
+    )
+    frontend = ClangAstFrontend(clang=CLANG, cache_dir=tmp_path / 'cache')
+    unit = frontend.parse(_command(source), filter_name='target')
+
+    model = build_function_model(
+        unit,
+        target='target',
+        project_root=tmp_path,
+        target_dtype='float',
+        backend='gpu',
+        ast_artifact_id='artifact-ast',
+        ast_artifact_sha256='a' * 64,
+    )
+
+    assert model['kind'] == 'function-model'
+    assert model['target']['dtype'] == 'float'
+    assert model['target']['backend'] == 'gpu'
+    assert model['signature']['name'] == 'target'
+    assert model['direct_calls'][0]['target'] == 'helper'
+    assert model['status'] == 'observed'
+    schema = json.loads(
+        (
+            PROJECT_ROOT
+            / 'schemas/phi-boundary/analysis/function-model-v1.schema.json'
+        ).read_text(encoding='utf-8')
+    )
+    Draft202012Validator(schema).validate(model)
+
+
+def test_function_model_preserves_unresolved_call_as_gap(tmp_path):
+    source = tmp_path / 'fixture.cu'
+    source.write_text(
+        'template <typename T> T target(T value) { return missing(value); }\n',
+        encoding='utf-8',
+    )
+    frontend = ClangAstFrontend(clang=CLANG, cache_dir=tmp_path / 'cache')
+    unit = frontend.parse(_command(source), filter_name='target')
+
+    model = build_function_model(
+        unit,
+        target='target',
+        project_root=tmp_path,
+        target_dtype='float',
+    )
+
+    assert model['status'] == 'incomplete'
+    assert any(
+        item['code'] == 'function-call-unresolved' for item in model['gaps']
+    )

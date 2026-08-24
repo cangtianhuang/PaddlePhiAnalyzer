@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://paddlephi.example/schemas/analysis/dependency-closure-v1.schema.json",
+  "title": "Generic dependency closure summary",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "kind", "root_target", "nodes", "edges", "gaps", "status", "completeness", "provenance"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "kind": {"const": "dependency-closure"},
+    "root_target": {"type": "string", "minLength": 1},
+    "nodes": {"type": "array", "items": {"$ref": "#/$defs/node"}},
+    "edges": {"type": "array", "items": {"$ref": "#/$defs/edge"}},
+    "gaps": {"type": "array", "items": {"type": "object"}},
+    "status": {"enum": ["observed", "incomplete", "unknown", "conflict"]},
+    "completeness": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["complete", "node_count", "edge_count"],
+      "properties": {
+        "complete": {"type": "boolean"},
+        "node_count": {"type": "integer", "minimum": 0},
+        "edge_count": {"type": "integer", "minimum": 0}
+      }
+    },
+    "provenance": {"$ref": "#/$defs/provenance"}
+  },
+  "$defs": {
+    "node": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["target", "function_model", "status"],
+      "properties": {
+        "target": {"type": "string", "minLength": 1},
+        "function_model": {"type": "string", "minLength": 1},
+        "status": {"enum": ["observed", "incomplete", "unknown", "conflict"]}
+      }
+    },
+    "edge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["caller", "callee", "resolved"],
+      "properties": {
+        "caller": {"type": "string", "minLength": 1},
+        "callee": {"type": "string", "minLength": 1},
+        "resolved": {"type": "boolean"}
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["function_model_artifacts"],
+      "properties": {
+        "function_model_artifacts": {"type": "array", "items": {"type": "string"}, "uniqueItems": true}
+      }
+    }
+  }
+}
