@@ -16,10 +16,10 @@ ast-cache/
 reports/
 recipes/
 # Generated reports, regardless of their project subdirectory.
-**/*report*.json
-**/*report*.md
+**/*report*
 **/reports/
-/logcumsumexp-validation/
+# Validation sessions and their reports live in independent root directories.
+**/*-validation/
 *.o
 *.a
 *.so
