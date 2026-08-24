@@ -1,0 +1,365 @@
+"""Evidence capability adapters for explicit contracts and reconciliation."""
+
+from __future__ import annotations
+
+from .. import __version__
+from .adapter_support import (
+    artifact_reference,
+    bound_ids,
+    claim,
+    conflict_recovery,
+    gap,
+    load_payload,
+    required_object,
+    string_list,
+)
+from .artifacts import ArtifactIntegrityError
+from .capability_api import CapabilityContext, CapabilityInputError
+from .contract_models import (
+    AdapterResult,
+    ContractError,
+    EvidenceConflict,
+    EvidenceReconciliation,
+    content_id,
+)
+
+_TOOL_VERSION = __version__
+
+
+def _external_contract(context: CapabilityContext) -> AdapterResult:
+    capability_id = 'evidence.external-contract'
+    allowed = {
+        'contract_kind',
+        'subject',
+        'version',
+        'source',
+        'applicability',
+        'facts',
+        'effects',
+        'missing_effects',
+    }
+    unknown = sorted(set(context.parameters) - allowed)
+    if unknown:
+        raise CapabilityInputError(
+            'external contract contains unknown fields: ' + ', '.join(unknown)
+        )
+    contract_kind = context.text('contract_kind')
+    if contract_kind not in {'public-api', 'header-summary', 'manual-fact'}:
+        raise CapabilityInputError(
+            'contract_kind must be public-api, header-summary or manual-fact'
+        )
+    subject = context.text('subject')
+    version = context.text('version')
+    source = required_object(context, 'source')
+    source_type = source.get('type')
+    source_reference = source.get('reference')
+    if source_type not in {'public-api', 'header', 'manual'}:
+        raise CapabilityInputError(
+            'external source type must be public-api, header or manual'
+        )
+    if not isinstance(source_reference, str) or not source_reference:
+        raise CapabilityInputError('external source reference is required')
+    applicability = required_object(context, 'applicability')
+    target = applicability.get('target')
+    if not isinstance(target, str) or not target:
+        raise CapabilityInputError('external applicability target is required')
+    facts = required_object(context, 'facts')
+    effects = required_object(context, 'effects')
+    raw_missing = context.parameters.get('missing_effects')
+    if raw_missing is None:
+        raise CapabilityInputError(
+            'missing_effects must be explicitly provided, including when empty'
+        )
+    missing_effects = string_list(
+        raw_missing, 'missing_effects', required=False
+    )
+    payload = {
+        'schema_version': 1,
+        'kind': 'external-contract',
+        'provenance': 'external',
+        'status': 'observed' if not missing_effects else 'unknown',
+        'contract_kind': contract_kind,
+        'subject': subject,
+        'version': version,
+        'source': {
+            'type': source_type,
+            'reference': source_reference,
+        },
+        'applicability': applicability,
+        'facts': facts,
+        'effects': effects,
+        'missing_effects': list(missing_effects),
+    }
+    ref = context.draft_json(
+        'external-contract',
+        'external-contract-v1',
+        payload,
+        tool_id=capability_id,
+        tool_version=_TOOL_VERSION,
+        environment_fingerprint=context.session.identity.environment_id,
+        parameters={
+            'contract_kind': contract_kind,
+            'subject': subject,
+            'version': version,
+            'applicability_target': target,
+        },
+    )
+    gaps = ()
+    if missing_effects:
+        gaps = (
+            gap(
+                capability_id=capability_id,
+                code='external-contract-effects-missing',
+                statement=(
+                    'External contract does not declare all effects: '
+                    + ', '.join(missing_effects)
+                ),
+                evidence=(ref.artifact_id,),
+                required_for=context.session.policy.objective_ids,
+            ),
+        )
+    return AdapterResult(
+        capability_id=capability_id,
+        status='incomplete' if gaps else 'ok',
+        artifacts=(ref,),
+        claims=(
+            claim(
+                capability_id=capability_id,
+                statement=f'external contract supplied for {subject}@{version}',
+                evidence=(ref.artifact_id,),
+                authority='agent_assertion',
+            ),
+        ),
+        gaps=gaps,
+    )
+
+
+def _evidence_conflict(context: CapabilityContext) -> AdapterResult:
+    capability_id = 'evidence.conflict'
+    source_artifacts = bound_ids(context, 'source_artifacts')
+    if len(source_artifacts) < 2:
+        raise CapabilityInputError(
+            'evidence conflict needs at least two source artifacts'
+        )
+    source_claims = string_list(
+        context.parameters.get('source_claims'),
+        'source_claims',
+        required=False,
+    )
+    unknown_claims = sorted(set(source_claims) - set(context.session.claim_ids))
+    if unknown_claims:
+        raise CapabilityInputError(
+            'source_claims must reference claims in this session: '
+            + ', '.join(unknown_claims)
+        )
+    conflict_type = context.text('conflict_type')
+    domain = context.text('domain', default='generic')
+    if domain not in {
+        'generic',
+        'integer-range',
+        'loop',
+        'memory',
+        'launch',
+        'dependency',
+    }:
+        raise CapabilityInputError('conflict domain is invalid')
+    statement = context.text('statement')
+    locations_value = context.parameters.get('locations', [])
+    if not isinstance(locations_value, list) or not all(
+        isinstance(item, dict) for item in locations_value
+    ):
+        raise CapabilityInputError('locations must be an object array')
+    observations_value = context.parameters.get('observations', [])
+    if not isinstance(observations_value, list) or not all(
+        isinstance(item, dict) for item in observations_value
+    ):
+        raise CapabilityInputError('observations must be an object array')
+    conflict = EvidenceConflict(
+        conflict_id=content_id(
+            'conflict',
+            {
+                'type': conflict_type,
+                'domain': domain,
+                'statement': statement,
+                'source_artifacts': list(source_artifacts),
+                'source_claims': list(source_claims),
+                'locations': locations_value,
+                'observations': observations_value,
+            },
+        ),
+        conflict_type=conflict_type,
+        statement=statement,
+        source_artifacts=source_artifacts,
+        domain=domain,
+        source_claims=source_claims,
+        locations=tuple(dict(item) for item in locations_value),
+        observations=tuple(dict(item) for item in observations_value),
+    )
+    payload = conflict.to_dict()
+    payload['sources'] = [
+        artifact_reference(context, artifact_id)
+        for artifact_id in source_artifacts
+    ]
+    ref = context.draft_json(
+        'evidence-conflict',
+        'evidence-conflict-v1',
+        payload,
+        tool_id=capability_id,
+        tool_version=_TOOL_VERSION,
+        environment_fingerprint=context.session.identity.environment_id,
+        inputs=source_artifacts,
+        parameters={
+            'conflict_type': conflict_type,
+            'domain': domain,
+            'source_claims': list(source_claims),
+        },
+    )
+    conflict_gap = gap(
+        capability_id=capability_id,
+        code='evidence-conflict-unresolved',
+        statement=statement,
+        evidence=(ref.artifact_id, *source_artifacts, *source_claims),
+        required_for=context.session.policy.objective_ids,
+        recovery_obligations=(conflict_recovery(),),
+    )
+    return AdapterResult(
+        capability_id=capability_id,
+        status='incomplete',
+        artifacts=(ref,),
+        claims=(
+            claim(
+                capability_id=capability_id,
+                statement=f'unresolved evidence conflict: {conflict_type}',
+                evidence=(ref.artifact_id, *source_artifacts),
+            ),
+        ),
+        gaps=(conflict_gap,),
+    )
+
+
+def _evidence_reconcile(context: CapabilityContext) -> AdapterResult:
+    capability_id = 'evidence.reconcile'
+    conflict_id = context.artifact_id('conflict_artifact')
+    conflict_payload = load_payload(context, conflict_id)
+    try:
+        conflict = EvidenceConflict.from_dict(conflict_payload)
+    except ContractError as error:
+        raise ArtifactIntegrityError(
+            f'conflict artifact is invalid: {conflict_id}'
+        ) from error
+    if conflict.resolution_state != 'unresolved':
+        raise CapabilityInputError('conflict is already resolved')
+    evidence_artifacts = bound_ids(context, 'evidence_artifacts')
+    if not evidence_artifacts:
+        raise CapabilityInputError(
+            'reconciliation needs at least one evidence artifact'
+        )
+    resolution_state = context.text('resolution_state')
+    if resolution_state not in {'resolved', 'dismissed'}:
+        raise CapabilityInputError(
+            'resolution_state must be resolved or dismissed'
+        )
+    statement = context.text('statement')
+    reconciliation = EvidenceReconciliation(
+        reconciliation_id=content_id(
+            'reconciliation',
+            {
+                'conflict_artifact': conflict_id,
+                'resolution_state': resolution_state,
+                'statement': statement,
+                'evidence_artifacts': list(evidence_artifacts),
+            },
+        ),
+        conflict_artifact=conflict_id,
+        resolution_state=resolution_state,
+        statement=statement,
+        evidence_artifacts=evidence_artifacts,
+        domain=conflict.domain,
+    )
+    payload = reconciliation.to_dict()
+    payload['conflict'] = artifact_reference(context, conflict_id)
+    payload['evidence'] = [
+        artifact_reference(context, artifact_id)
+        for artifact_id in evidence_artifacts
+    ]
+    ref = context.draft_json(
+        'evidence-reconciliation',
+        'evidence-reconciliation-v1',
+        payload,
+        tool_id=capability_id,
+        tool_version=_TOOL_VERSION,
+        environment_fingerprint=context.session.identity.environment_id,
+        inputs=(conflict_id, *evidence_artifacts),
+        parameters={
+            'conflict_artifact': conflict_id,
+            'resolution_state': resolution_state,
+            'domain': conflict.domain,
+        },
+    )
+    return AdapterResult(
+        capability_id=capability_id,
+        status='ok',
+        artifacts=(ref,),
+        claims=(
+            claim(
+                capability_id=capability_id,
+                statement=f'evidence conflict is {resolution_state}',
+                evidence=(ref.artifact_id, conflict_id, *evidence_artifacts),
+            ),
+        ),
+    )
+
+
+def _evidence_review(context: CapabilityContext) -> AdapterResult:
+    capability_id = 'evidence.review'
+    reviewed_artifacts = bound_ids(context, 'reviewed_artifacts')
+    if not reviewed_artifacts:
+        raise CapabilityInputError('review needs at least one artifact')
+    reviewer_id = context.text('reviewer_id')
+    statement = context.text('statement')
+    disposition = context.text('disposition', default='noted')
+    if disposition not in {'affirmed', 'questioned', 'noted'}:
+        raise CapabilityInputError(
+            'disposition must be affirmed, questioned or noted'
+        )
+    questions = string_list(
+        context.parameters.get('questions'),
+        'questions',
+        required=False,
+    )
+    payload = {
+        'schema_version': 1,
+        'reviewer_id': reviewer_id,
+        'disposition': disposition,
+        'statement': statement,
+        'questions': list(questions),
+        'reviewed': [
+            artifact_reference(context, artifact_id)
+            for artifact_id in reviewed_artifacts
+        ],
+    }
+    ref = context.draft_json(
+        'evidence-review',
+        'evidence-review-v1',
+        payload,
+        tool_id=capability_id,
+        tool_version=_TOOL_VERSION,
+        environment_fingerprint=context.session.identity.environment_id,
+        inputs=reviewed_artifacts,
+        parameters={
+            'reviewer_id': reviewer_id,
+            'disposition': disposition,
+        },
+    )
+    return AdapterResult(
+        capability_id=capability_id,
+        status='ok',
+        artifacts=(ref,),
+        claims=(
+            claim(
+                capability_id=capability_id,
+                statement=f'optional evidence review is {disposition}',
+                evidence=(ref.artifact_id, *reviewed_artifacts),
+            ),
+        ),
+    )

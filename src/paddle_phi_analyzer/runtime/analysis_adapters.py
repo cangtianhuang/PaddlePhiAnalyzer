@@ -1,0 +1,516 @@
+"""Semantic, boundary, proof, and report capability adapters."""
+
+from __future__ import annotations
+
+from z3 import get_version_string
+
+from .. import __version__
+from ..analysis.boundary_contracts import extract_contracts
+from ..analysis.proof import build_proof_record
+from ..analysis.symbolic_paths import build_symbolic_path_records
+from ..frontend.clang_ast import AstUnit
+from ..modeling.semantic_analysis import analyze_semantic_ast
+from ..reporting.analysis_report import (
+    build_report_record,
+    render_markdown,
+)
+from .adapter_support import (
+    claim,
+    gap,
+    load_payload,
+    proof_recovery,
+    require_artifact_binding,
+)
+from .capability_api import CapabilityContext, CapabilityInputError
+from .contract_models import AdapterResult
+
+_TOOL_VERSION = __version__
+
+
+def _semantic_lower(context: CapabilityContext) -> AdapterResult:
+    capability_id = 'modeling.semantic-lower'
+    ast_id = context.artifact_id('ast_artifact')
+    payload = load_payload(context, ast_id)
+    ast_payload = payload.get('ast')
+    if not isinstance(ast_payload, dict):
+        raise ValueError('AST artifact payload is missing ast')
+    entry = context.text('entry')
+    entry_type = context.parameters.get('entry_type')
+    target_dtype = context.parameters.get('target_dtype')
+    if entry_type is not None and not isinstance(entry_type, str):
+        raise ValueError('entry_type must be a string when provided')
+    if target_dtype is not None and not isinstance(target_dtype, str):
+        raise ValueError('target_dtype must be a string when provided')
+    unit = AstUnit.from_dict(ast_payload)
+    semantic = analyze_semantic_ast(
+        unit,
+        project_root=context.project_root,
+        entry=entry,
+        entry_type=entry_type,
+        target_dtype=target_dtype,
+    )
+    ref = context.draft_json(
+        'semantic-model',
+        'generic-kernel-semantic-model-v1',
+        semantic,
+        tool_id=capability_id,
+        tool_version=_TOOL_VERSION,
+        environment_fingerprint=context.session.identity.environment_id,
+        inputs=(ast_id,),
+        parameters={
+            'ast_artifact': ast_id,
+            'entry': entry,
+            'entry_type': entry_type,
+            'target_dtype': target_dtype,
+        },
+    )
+    gaps = tuple(
+        gap(
+            capability_id=capability_id,
+            code=str(item.get('code') or 'semantic-lowering-gap'),
+            statement=str(
+                item.get('message') or 'semantic lowering remains incomplete'
+            ),
+            evidence=(ref.artifact_id, ast_id),
+        )
+        for item in semantic.get('gaps', [])
+        if isinstance(item, dict)
+    )
+    return AdapterResult(
+        capability_id=capability_id,
+        status='incomplete' if gaps else 'ok',
+        artifacts=(ref,),
+        claims=(
+            claim(
+                capability_id=capability_id,
+                statement='IR lowering and kernel semantic modeling completed',
+                evidence=(ref.artifact_id, ast_id),
+            ),
+        ),
+        gaps=gaps,
+        diagnostics=tuple(
+            item
+            for item in semantic.get('diagnostics', [])
+            if isinstance(item, dict)
+        ),
+    )
+
+
+def _boundary_contracts(context: CapabilityContext) -> AdapterResult:
+    capability_id = 'analysis.boundary-contracts'
+    semantic_id = context.artifact_id('semantic_artifact')
+    semantic_payload = load_payload(context, semantic_id)
+    if not isinstance(
+        semantic_payload.get('analysis_format'), str
+    ) and not isinstance(semantic_payload.get('kernel_model'), dict):
+        raise CapabilityInputError(
+            'semantic artifact must contain a kernel model or analysis format'
+        )
+    contracts, graph_gaps = extract_contracts(semantic_payload)
+    semantic_ref = context.artifacts.ref(semantic_id)
+    payload = {
+        'schema_version': 1,
+        'semantic': {
+            'kind': 'artifact',
+            'artifact_id': semantic_id,
+            'sha256': semantic_ref.content_sha256,
+        },
+        'contracts': contracts,
+        'gaps': graph_gaps,
+        'readiness': 'with_gaps' if graph_gaps else 'complete',
+    }
+    ref = context.draft_json(
+        'boundary-contracts',
+        'boundary-contracts-v1',
+        payload,
+        tool_id=capability_id,
+        tool_version=_TOOL_VERSION,
+        environment_fingerprint=context.session.identity.environment_id,
+        inputs=(semantic_id,),
+        parameters={'semantic_artifact': semantic_id},
+    )
+    gaps = tuple(
+        gap(
+            capability_id=capability_id,
+            code=str(item.get('code') or 'boundary-contract-gap'),
+            statement=str(
+                item.get('message')
+                or 'boundary contract extraction is incomplete'
+            ),
+            evidence=(ref.artifact_id, semantic_id),
+        )
+        for item in graph_gaps
+        if isinstance(item, dict)
+    )
+    return AdapterResult(
+        capability_id=capability_id,
+        status='incomplete' if gaps else 'ok',
+        artifacts=(ref,),
+        claims=(
+            claim(
+                capability_id=capability_id,
+                statement='boundary contracts were derived from semantic evidence',
+                evidence=(ref.artifact_id, semantic_id),
+            ),
+        ),
+        gaps=gaps,
+    )
+
+
+def _symbolic_paths(context: CapabilityContext) -> AdapterResult:
+    capability_id = 'analysis.symbolic-paths'
+    semantic_id = context.artifact_id('semantic_artifact')
+    contract_id = context.artifact_id('contracts_artifact')
+    semantic_payload = load_payload(context, semantic_id)
+    contract_payload = load_payload(context, contract_id)
+    require_artifact_binding(contract_payload, 'semantic', semantic_id)
+    model = semantic_payload.get('kernel_model')
+    if not isinstance(model, dict):
+        if (
+            semantic_payload.get('analysis_format')
+            == 'generic-kernel-semantic-model-v1'
+        ):
+            model = semantic_payload
+        else:
+            raise CapabilityInputError(
+                'semantic artifact must contain a generic Kernel model'
+            )
+    contract_values = contract_payload.get('contracts')
+    upstream_gaps = contract_payload.get('gaps')
+    if not isinstance(contract_values, list) or not all(
+        isinstance(item, dict) for item in contract_values
+    ):
+        raise CapabilityInputError(
+            'boundary contracts artifact must contain contracts'
+        )
+    if not isinstance(upstream_gaps, list) or not all(
+        isinstance(item, dict) for item in upstream_gaps
+    ):
+        raise CapabilityInputError(
+            'boundary contracts artifact must contain gaps'
+        )
+    paths, gaps, branch_count, explored_branch_count = (
+        build_symbolic_path_records(
+            model=model,
+            contracts=contract_values,
+            upstream_gaps=upstream_gaps,
+        )
+    )
+    semantic_ref = context.artifacts.ref(semantic_id)
+    contracts_ref = context.artifacts.ref(contract_id)
+    coverage = {
+        'branch_count': branch_count,
+        'explored_branch_count': explored_branch_count,
+        'path_count': len(paths),
+        'complete': explored_branch_count == branch_count and not gaps,
+    }
+    payload = {
+        'schema_version': 1,
+        'semantic': {
+            'kind': 'artifact',
+            'artifact_id': semantic_id,
+            'sha256': semantic_ref.content_sha256,
+        },
+        'contracts': {
+            'kind': 'artifact',
+            'artifact_id': contract_id,
+            'sha256': contracts_ref.content_sha256,
+        },
+        'solver': {
+            'engine': 'z3',
+            'version': get_version_string(),
+            'timeout_ms': 1000,
+            'sat_means': 'path_constraints_satisfiable_only',
+        },
+        'paths': paths,
+        'gaps': gaps,
+        'coverage': coverage,
+        'readiness': 'complete' if not gaps else 'with_gaps',
+    }
+    ref = context.draft_json(
+        'symbolic-paths',
+        'symbolic-paths-v1',
+        payload,
+        tool_id=capability_id,
+        tool_version=_TOOL_VERSION,
+        environment_fingerprint=context.session.identity.environment_id,
+        inputs=(semantic_id, contract_id),
+        parameters={
+            'semantic_artifact': semantic_id,
+            'contracts_artifact': contract_id,
+        },
+    )
+    result_gaps = tuple(
+        gap(
+            capability_id=capability_id,
+            code=str(item.get('code') or 'symbolic-path-gap'),
+            statement=str(
+                item.get('message') or 'symbolic path exploration is incomplete'
+            ),
+            evidence=(ref.artifact_id, semantic_id, contract_id),
+        )
+        for item in gaps
+        if isinstance(item, dict)
+    )
+    return AdapterResult(
+        capability_id=capability_id,
+        status='incomplete' if result_gaps else 'ok',
+        artifacts=(ref,),
+        claims=(
+            claim(
+                capability_id=capability_id,
+                statement='symbolic paths were derived from semantic and boundary artifacts',
+                evidence=(ref.artifact_id, semantic_id, contract_id),
+            ),
+        ),
+        gaps=result_gaps,
+    )
+
+
+def _generic_proof(context: CapabilityContext) -> AdapterResult:
+    capability_id = 'analysis.proof'
+    semantic_id = context.artifact_id('semantic_artifact')
+    contract_id = context.artifact_id('contracts_artifact')
+    paths_id = context.artifact_id('paths_artifact')
+    semantic_payload = load_payload(context, semantic_id)
+    contract_payload = load_payload(context, contract_id)
+    paths_payload = load_payload(context, paths_id)
+    require_artifact_binding(contract_payload, 'semantic', semantic_id)
+    require_artifact_binding(paths_payload, 'semantic', semantic_id)
+    require_artifact_binding(paths_payload, 'contracts', contract_id)
+    if not isinstance(
+        contract_payload.get('contracts'), list
+    ) or not isinstance(contract_payload.get('gaps'), list):
+        raise CapabilityInputError(
+            'boundary contracts artifact must contain contracts and gaps'
+        )
+    if not isinstance(paths_payload.get('paths'), list) or not isinstance(
+        paths_payload.get('gaps'), list
+    ):
+        raise CapabilityInputError(
+            'symbolic paths artifact must contain paths and gaps'
+        )
+    semantic_ref = context.artifacts.ref(semantic_id)
+    contract_ref = context.artifacts.ref(contract_id)
+    paths_ref = context.artifacts.ref(paths_id)
+    path_coverage = paths_payload.get('coverage')
+    if not isinstance(path_coverage, dict):
+        raise CapabilityInputError(
+            'symbolic paths artifact must contain coverage metadata'
+        )
+    semantic_ref_payload = {
+        'kind': 'artifact',
+        'artifact_id': semantic_id,
+        'sha256': semantic_ref.content_sha256,
+    }
+    proof = build_proof_record(
+        semantic=semantic_payload,
+        semantic_ref=semantic_ref_payload,
+        contract_record=contract_payload,
+        contract_reference={
+            'contract_id': contract_id,
+            'manifest_sha256': contract_ref.content_sha256,
+            'record_sha256': contract_ref.content_sha256,
+        },
+        path_record=paths_payload,
+        path_reference={
+            'path_id': paths_id,
+            'manifest_sha256': paths_ref.content_sha256,
+            'record_sha256': paths_ref.content_sha256,
+        },
+    )
+    payload = {
+        'schema_version': 1,
+        'semantic': semantic_ref_payload,
+        'contracts': {
+            'kind': 'artifact',
+            'artifact_id': contract_id,
+            'sha256': contract_ref.content_sha256,
+        },
+        'paths': {
+            'kind': 'artifact',
+            'artifact_id': paths_id,
+            'sha256': paths_ref.content_sha256,
+        },
+        **proof,
+    }
+    ref = context.draft_json(
+        'proof',
+        'proof-v1',
+        payload,
+        tool_id=capability_id,
+        tool_version=_TOOL_VERSION,
+        environment_fingerprint=context.session.identity.environment_id,
+        inputs=(semantic_id, contract_id, paths_id),
+        parameters={
+            'semantic_artifact': semantic_id,
+            'contracts_artifact': contract_id,
+            'paths_artifact': paths_id,
+        },
+    )
+    result_gaps = tuple(
+        gap(
+            capability_id=capability_id,
+            code=str(item.get('code') or 'proof-obligation-blocked'),
+            statement=str(
+                item.get('message') or 'generic proof obligation is unresolved'
+            ),
+            evidence=(ref.artifact_id, semantic_id, contract_id, paths_id),
+            recovery_obligations=(
+                proof_recovery(
+                    str(item.get('code') or 'proof-obligation-blocked')
+                ),
+            ),
+        )
+        for item in proof.get('blockers', [])
+        if isinstance(item, dict)
+    )
+    return AdapterResult(
+        capability_id=capability_id,
+        status='incomplete' if result_gaps else 'ok',
+        artifacts=(ref,),
+        claims=(
+            claim(
+                capability_id=capability_id,
+                statement=f'generic proof result is {proof["result"]}',
+                evidence=(ref.artifact_id, semantic_id, contract_id, paths_id),
+            ),
+        ),
+        gaps=result_gaps,
+    )
+
+
+def _generic_report(context: CapabilityContext) -> AdapterResult:
+    capability_id = 'report.analysis'
+    contract_id = context.artifact_id('contracts_artifact')
+    paths_id = context.artifact_id('paths_artifact')
+    proof_id = context.artifact_id('proof_artifact')
+    contract_payload = load_payload(context, contract_id)
+    paths_payload = load_payload(context, paths_id)
+    proof_payload = load_payload(context, proof_id)
+    require_artifact_binding(proof_payload, 'contracts', contract_id)
+    require_artifact_binding(proof_payload, 'paths', paths_id)
+    semantic_reference = proof_payload.get('semantic')
+    if not isinstance(semantic_reference, dict):
+        evidence = proof_payload.get('evidence')
+        semantic_reference = (
+            evidence.get('semantic') if isinstance(evidence, dict) else None
+        )
+    if not isinstance(semantic_reference, dict):
+        raise CapabilityInputError(
+            'generic proof artifact lacks semantic binding'
+        )
+    semantic_id = semantic_reference.get('artifact_id')
+    if not isinstance(semantic_id, str) or not semantic_id:
+        raise CapabilityInputError('generic proof semantic binding is invalid')
+    require_artifact_binding(contract_payload, 'semantic', semantic_id)
+    require_artifact_binding(paths_payload, 'semantic', semantic_id)
+    require_artifact_binding(paths_payload, 'contracts', contract_id)
+    if not isinstance(
+        contract_payload.get('contracts'), list
+    ) or not isinstance(contract_payload.get('gaps'), list):
+        raise CapabilityInputError(
+            'boundary contracts artifact must contain contracts and gaps'
+        )
+    if not isinstance(paths_payload.get('paths'), list) or not isinstance(
+        paths_payload.get('gaps'), list
+    ):
+        raise CapabilityInputError(
+            'symbolic paths artifact must contain paths and gaps'
+        )
+    if not isinstance(proof_payload.get('obligations'), list) or not isinstance(
+        proof_payload.get('blockers'), list
+    ):
+        raise CapabilityInputError(
+            'generic proof artifact must contain obligations and blockers'
+        )
+    contract_ref = context.artifacts.ref(contract_id)
+    paths_ref = context.artifacts.ref(paths_id)
+    proof_ref = context.artifacts.ref(proof_id)
+    path_coverage = paths_payload.get('coverage')
+    if not isinstance(path_coverage, dict):
+        raise CapabilityInputError(
+            'symbolic paths artifact must contain coverage metadata'
+        )
+    report = build_report_record(
+        contract_record=contract_payload,
+        path_record=paths_payload,
+        proof_record=proof_payload,
+        contract_reference={
+            'contract_id': contract_id,
+            'manifest_sha256': contract_ref.content_sha256,
+            'record_sha256': contract_ref.content_sha256,
+        },
+        path_reference={
+            'path_id': paths_id,
+            'manifest_sha256': paths_ref.content_sha256,
+            'record_sha256': paths_ref.content_sha256,
+        },
+        proof_reference={
+            'proof_id': proof_id,
+            'manifest_sha256': proof_ref.content_sha256,
+            'record_sha256': proof_ref.content_sha256,
+        },
+    )
+    markdown = render_markdown(report)
+    payload = {
+        'schema_version': 1,
+        'format': 'analysis-report-v1',
+        'report': report,
+        'markdown': markdown,
+        'inputs': {
+            'contracts': {
+                'kind': 'artifact',
+                'artifact_id': contract_id,
+                'sha256': contract_ref.content_sha256,
+            },
+            'paths': {
+                'kind': 'artifact',
+                'artifact_id': paths_id,
+                'sha256': paths_ref.content_sha256,
+            },
+            'proof': {
+                'kind': 'artifact',
+                'artifact_id': proof_id,
+                'sha256': proof_ref.content_sha256,
+            },
+        },
+    }
+    ref = context.draft_json(
+        'analysis-report',
+        'analysis-report-v1',
+        payload,
+        tool_id=capability_id,
+        tool_version=_TOOL_VERSION,
+        environment_fingerprint=context.session.identity.environment_id,
+        inputs=(contract_id, paths_id, proof_id),
+        parameters={
+            'contracts_artifact': contract_id,
+            'paths_artifact': paths_id,
+            'proof_artifact': proof_id,
+        },
+    )
+    blockers = report.get('blockers', [])
+    result_gaps = tuple(
+        gap(
+            capability_id=capability_id,
+            code=str(item.get('code') or 'report-blocker'),
+            statement=str(item.get('message') or 'report contains a blocker'),
+            evidence=(ref.artifact_id, contract_id, paths_id, proof_id),
+        )
+        for item in blockers
+        if isinstance(item, dict)
+    )
+    return AdapterResult(
+        capability_id=capability_id,
+        status='incomplete' if result_gaps else 'ok',
+        artifacts=(ref,),
+        claims=(
+            claim(
+                capability_id=capability_id,
+                statement=f'generic report result is {report["result"]}',
+                evidence=(ref.artifact_id, contract_id, paths_id, proof_id),
+            ),
+        ),
+        gaps=result_gaps,
+    )

@@ -1,0 +1,413 @@
+"""Acceptance capability adapter for proof and evidence reconciliation."""
+
+from __future__ import annotations
+
+from .. import __version__
+from ..analysis.evidence_coverage import (
+    EvidenceProjectionError,
+    extend_proof_evidence,
+    project_evidence_provenance,
+    validate_proof_evidence,
+)
+from .adapter_support import (
+    artifact_reference,
+    bound_ids,
+    claim,
+    conflict_recovery,
+    gap,
+    load_payload,
+    proof_recovery,
+)
+from .artifacts import ArtifactIntegrityError
+from .capability_api import CapabilityContext, CapabilityInputError
+from .contract_models import (
+    AdapterResult,
+    ContractError,
+    EvidenceConflict,
+    EvidenceReconciliation,
+    RecoveryObligation,
+)
+
+_TOOL_VERSION = __version__
+
+
+def _acceptance(context: CapabilityContext) -> AdapterResult:
+    capability_id = 'analysis.acceptance'
+    proof_id = context.artifact_id('proof_artifact')
+    report_id = context.artifact_id('report_artifact', required=False)
+    if report_id is not None and (
+        not isinstance(report_id, str) or not report_id
+    ):
+        raise CapabilityInputError('report_artifact must be a non-empty string')
+    conflict_ids = bound_ids(context, 'conflict_artifacts')
+    reconciliation_ids = bound_ids(context, 'reconciliation_artifacts')
+    proof_payload = load_payload(context, proof_id)
+    proof_ref = context.artifacts.ref(proof_id)
+    proof_binding_ids: list[str] = []
+    for field in ('semantic', 'contracts', 'paths'):
+        reference = proof_payload.get(field)
+        if not isinstance(reference, dict):
+            raise CapabilityInputError(
+                f'generic proof artifact lacks {field} binding'
+            )
+        binding_id = reference.get('artifact_id')
+        if not isinstance(binding_id, str) or not binding_id:
+            raise CapabilityInputError(
+                f'generic proof {field} binding is invalid'
+            )
+        binding_ref = context.artifacts.ref(binding_id)
+        if (
+            reference.get('kind') != 'artifact'
+            or reference.get('sha256') != binding_ref.content_sha256
+        ):
+            raise ArtifactIntegrityError(
+                f'generic proof {field} binding does not match artifact'
+            )
+        proof_binding_ids.append(binding_id)
+    if not set(proof_binding_ids).issubset(proof_ref.inputs):
+        raise ArtifactIntegrityError(
+            'generic proof bindings are missing from artifact lineage'
+        )
+    result = proof_payload.get('result')
+    blockers = proof_payload.get('blockers')
+    obligations = proof_payload.get('obligations')
+    if result not in {
+        'bug',
+        'clean_reject',
+        'supported_static',
+        'unknown',
+    }:
+        raise CapabilityInputError(
+            'generic proof result must be bug, clean_reject, '
+            'supported_static or unknown'
+        )
+    if (
+        result == 'supported_static'
+        and proof_payload.get('eligible') is not True
+    ):
+        raise ArtifactIntegrityError(
+            'generic proof result is supported_static but eligible is false'
+        )
+    if (result == 'unknown' and proof_payload.get('eligible') is True) or (
+        result in {'bug', 'clean_reject'}
+        and proof_payload.get('eligible') is not True
+    ):
+        raise ArtifactIntegrityError(
+            'generic proof result and eligible flag do not match'
+        )
+    if not isinstance(blockers, list) or not all(
+        isinstance(item, dict) for item in blockers
+    ):
+        raise CapabilityInputError('generic proof blockers must be objects')
+    if not isinstance(obligations, list) or not all(
+        isinstance(item, dict) for item in obligations
+    ):
+        raise CapabilityInputError('generic proof obligations must be objects')
+    try:
+        proof_projection = validate_proof_evidence(proof_payload)
+    except EvidenceProjectionError as error:
+        raise ArtifactIntegrityError(str(error)) from error
+    proof_gap_ids = proof_projection['gap_ids']
+    proof_provenance = proof_projection.get('evidence_provenance')
+    if not isinstance(proof_provenance, list):
+        proof_provenance = project_evidence_provenance(
+            (
+                (
+                    'semantic',
+                    proof_payload.get('semantic'),
+                    proof_binding_ids[0],
+                ),
+                (
+                    'contracts',
+                    proof_payload.get('contracts'),
+                    proof_binding_ids[1],
+                ),
+                ('paths', proof_payload.get('paths'), proof_binding_ids[2]),
+            )
+        )
+    proof_report_provenance = [
+        *proof_provenance,
+        *project_evidence_provenance(
+            (
+                (
+                    'proof',
+                    {
+                        'artifact_id': proof_id,
+                        'sha256': proof_ref.content_sha256,
+                    },
+                    proof_id,
+                ),
+            )
+        ),
+    ]
+    report_payload: dict[str, object] | None = None
+    inputs = [proof_id, *conflict_ids, *reconciliation_ids]
+    report_ref_payload: dict[str, object] | None = None
+    if isinstance(report_id, str):
+        report_payload = load_payload(context, report_id)
+        report_inputs = report_payload.get('inputs')
+        proof_input = (
+            report_inputs.get('proof')
+            if isinstance(report_inputs, dict)
+            else None
+        )
+        if (
+            not isinstance(proof_input, dict)
+            or proof_input.get('artifact_id') != proof_id
+        ):
+            raise CapabilityInputError(
+                f'report artifact binding does not match {proof_id}'
+            )
+        report_record = report_payload.get('report')
+        if (
+            not isinstance(report_record, dict)
+            or report_record.get('result') != result
+        ):
+            raise ArtifactIntegrityError(
+                'report result does not match generic proof result'
+            )
+        if (
+            report_record.get('gap_ids') != proof_gap_ids
+            or report_record.get('obligation_coverage')
+            != proof_projection['obligation_coverage']
+            or report_record.get('unknown_classification')
+            != proof_projection['unknown_classification']
+            or report_record.get('recovery_recommendations')
+            != proof_projection['recovery_recommendations']
+            or report_record.get('evidence_provenance')
+            != proof_report_provenance
+        ):
+            raise ArtifactIntegrityError(
+                'report coverage does not match generic proof coverage'
+            )
+        report_ref = context.artifacts.ref(report_id)
+        report_ref_payload = {
+            'kind': 'artifact',
+            'artifact_id': report_id,
+            'sha256': report_ref.content_sha256,
+        }
+        inputs.append(report_id)
+    formal_result = {
+        'bug': 'BUG',
+        'clean_reject': 'CLEAN_REJECT',
+        'supported_static': 'SUPPORTED_STATIC',
+        'unknown': 'UNKNOWN',
+    }[result]
+    conflicts: dict[str, EvidenceConflict] = {}
+    for conflict_id in conflict_ids:
+        conflict_payload = load_payload(context, conflict_id)
+        try:
+            conflict = EvidenceConflict.from_dict(conflict_payload)
+        except ContractError as error:
+            raise ArtifactIntegrityError(
+                f'conflict artifact is invalid: {conflict_id}'
+            ) from error
+        conflict_ref = context.artifacts.ref(conflict_id)
+        if not set(conflict.source_artifacts).issubset(conflict_ref.inputs):
+            raise ArtifactIntegrityError(
+                f'conflict lineage is incomplete: {conflict_id}'
+            )
+        if conflict.resolution_state != 'unresolved':
+            raise ArtifactIntegrityError(
+                f'conflict artifact must remain unresolved: {conflict_id}'
+            )
+        conflicts[conflict_id] = conflict
+    resolutions: dict[str, set[str]] = {}
+    for reconciliation_id in reconciliation_ids:
+        reconciliation_payload = load_payload(context, reconciliation_id)
+        try:
+            reconciliation = EvidenceReconciliation.from_dict(
+                reconciliation_payload
+            )
+        except ContractError as error:
+            raise ArtifactIntegrityError(
+                f'reconciliation artifact is invalid: {reconciliation_id}'
+            ) from error
+        if reconciliation.conflict_artifact not in conflicts:
+            raise CapabilityInputError(
+                'reconciliation must reference a supplied conflict artifact'
+            )
+        reconciliation_ref = context.artifacts.ref(reconciliation_id)
+        expected_inputs = {
+            reconciliation.conflict_artifact,
+            *reconciliation.evidence_artifacts,
+        }
+        if not expected_inputs.issubset(reconciliation_ref.inputs):
+            raise ArtifactIntegrityError(
+                f'reconciliation lineage is incomplete: {reconciliation_id}'
+            )
+        resolutions.setdefault(reconciliation.conflict_artifact, set()).add(
+            reconciliation.resolution_state
+        )
+    if formal_result == 'SUPPORTED_STATIC' and blockers:
+        raise ArtifactIntegrityError(
+            'generic proof claims supported_static with blockers'
+        )
+    effective_blockers: list[dict[str, object]] = []
+    for item in blockers:
+        blocker = dict(item)
+        code = str(blocker.get('code') or 'proof-obligation-blocked')
+        if not isinstance(blocker.get('gap_ids'), list):
+            blocker['gap_ids'] = list(proof_gap_ids)
+        if not isinstance(blocker.get('recovery_obligations'), list):
+            blocker['recovery_obligations'] = [proof_recovery(code).to_dict()]
+        effective_blockers.append(blocker)
+    conflict_blockers: list[dict[str, object]] = []
+    for conflict_id, conflict in conflicts.items():
+        states = resolutions.get(conflict_id, set())
+        if len(states) > 1:
+            conflict_blockers.append(
+                {
+                    'code': 'evidence-conflict-resolution-conflict',
+                    'message': f'conflict has contradictory resolutions: {conflict_id}',
+                    'gap_ids': [],
+                    'recovery_obligations': [conflict_recovery().to_dict()],
+                }
+            )
+        elif not states:
+            conflict_blockers.append(
+                {
+                    'code': 'evidence-conflict-unresolved',
+                    'message': conflict.statement,
+                    'gap_ids': [],
+                    'recovery_obligations': [conflict_recovery().to_dict()],
+                }
+            )
+    effective_blockers.extend(conflict_blockers)
+    if conflict_blockers and formal_result != 'UNKNOWN':
+        formal_result = 'UNKNOWN'
+    if formal_result == 'UNKNOWN' and not effective_blockers:
+        effective_blockers.append(
+            {
+                'code': 'proof-result-unknown',
+                'message': 'generic proof did not close all obligations',
+                'gap_ids': list(proof_gap_ids),
+                'recovery_obligations': [
+                    proof_recovery('proof-result-unknown').to_dict()
+                ],
+            }
+        )
+    acceptance_projection = extend_proof_evidence(
+        proof_projection,
+        result=formal_result,
+        blockers=effective_blockers,
+    )
+    evidence_provenance = [
+        *project_evidence_provenance(
+            (
+                (
+                    'proof',
+                    {
+                        'artifact_id': proof_id,
+                        'sha256': proof_ref.content_sha256,
+                    },
+                    proof_id,
+                ),
+            )
+        ),
+        *proof_provenance,
+    ]
+    if isinstance(report_ref_payload, dict):
+        evidence_provenance.extend(
+            project_evidence_provenance(
+                (('report', report_ref_payload, report_id),)
+            )
+        )
+    for role, artifact_ids in (
+        ('conflict', conflict_ids),
+        ('reconciliation', reconciliation_ids),
+    ):
+        evidence_provenance.extend(
+            project_evidence_provenance(
+                (
+                    role,
+                    artifact_reference(context, artifact_id),
+                    artifact_id,
+                )
+                for artifact_id in artifact_ids
+            )
+        )
+    payload = {
+        'schema_version': 1,
+        'objective_ids': list(context.session.policy.objective_ids),
+        'result': formal_result,
+        'proof': {
+            'kind': 'artifact',
+            'artifact_id': proof_id,
+            'sha256': proof_ref.content_sha256,
+        },
+        'report': report_ref_payload,
+        'conflicts': [
+            artifact_reference(context, artifact_id)
+            for artifact_id in conflict_ids
+        ],
+        'reconciliations': [
+            artifact_reference(context, artifact_id)
+            for artifact_id in reconciliation_ids
+        ],
+        'obligations': obligations,
+        'blockers': effective_blockers,
+        **acceptance_projection,
+        'evidence_provenance': evidence_provenance,
+        'reason': (
+            'all declared proof obligations are closed'
+            if formal_result == 'SUPPORTED_STATIC'
+            else f'{len(effective_blockers)} proof obligations remain unresolved'
+        ),
+    }
+    ref = context.draft_json(
+        'acceptance',
+        'acceptance-gate-v1',
+        payload,
+        tool_id=capability_id,
+        tool_version=_TOOL_VERSION,
+        environment_fingerprint=context.session.identity.environment_id,
+        inputs=tuple(inputs),
+        parameters={
+            'proof_artifact': proof_id,
+            'report_artifact': report_id,
+            'conflict_artifacts': list(conflict_ids),
+            'reconciliation_artifacts': list(reconciliation_ids),
+            'objective_ids': list(context.session.policy.objective_ids),
+        },
+    )
+    gaps = tuple(
+        gap(
+            capability_id=capability_id,
+            code=str(item.get('code') or 'acceptance-blocker'),
+            statement=str(
+                item.get('message') or 'acceptance obligation is unresolved'
+            ),
+            evidence=(
+                ref.artifact_id,
+                proof_id,
+                *conflict_ids,
+                *reconciliation_ids,
+            ),
+            required_for=context.session.policy.objective_ids,
+            recovery_obligations=tuple(
+                RecoveryObligation.from_dict(value)
+                for value in item.get('recovery_obligations', [])
+                if isinstance(value, dict)
+            ),
+        )
+        for item in effective_blockers
+    )
+    return AdapterResult(
+        capability_id=capability_id,
+        status='incomplete' if gaps else 'ok',
+        artifacts=(ref,),
+        claims=(
+            claim(
+                capability_id=capability_id,
+                statement=f'acceptance result is {formal_result}',
+                evidence=(
+                    ref.artifact_id,
+                    proof_id,
+                    *conflict_ids,
+                    *reconciliation_ids,
+                ),
+            ),
+        ),
+        gaps=gaps,
+    )

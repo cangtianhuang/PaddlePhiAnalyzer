@@ -77,7 +77,7 @@ analysis.acceptance
 
 ### Phase 3: Single artifact materialization
 
-涉及 `frontend/ast_artifact.py`、`modeling/semantic_analysis.py`、`analysis/boundary_contracts.py`、`analysis/symbolic_paths.py`、`analysis/proof.py`、`reporting/analysis_report.py`、`frontend/artifact_materialization.py` 和 `runtime/adapter_impl.py`。
+涉及 `frontend/ast_artifact.py`、`modeling/semantic_analysis.py`、`analysis/boundary_contracts.py`、`analysis/symbolic_paths.py`、`analysis/proof.py`、`reporting/analysis_report.py`、`frontend/artifact_materialization.py` 和 `runtime/adapters.py`。
 
 - 各领域保留纯 record builder；删除 `prepare_*`、`*Bundle`、旧目录 manifest、旧 loader 和 `.workspace/*-artifacts` 写入。
 - AST 保留 `.workspace/cache/clang-ast`，但 AST capability 只返回一个 Runtime draft。
@@ -112,7 +112,14 @@ typed `AstNode` 仍需要的 helper，`frontend/file_inventory.py` 和
 
 ### Phase 6: Internal module split
 
-在行为和 schema 稳定后再拆分 `runtime/adapters.py`、`runtime/contracts.py`、`runtime/session.py`。按 capability/domain 拆文件，不增加新的公共接口；每次拆分保持 catalog、lineage 和事件语义不变。
+Capability adapter 的 domain locality 已完成：`runtime/adapters.py` 只保留注册 facade；
+`frontend_adapters.py`、`analysis_adapters.py`、`evidence_adapters.py` 和
+`acceptance_adapters.py` 分别承载对应 domain 的 handler。跨 domain 只通过窄的
+`adapter_support.py` 共享 payload、binding、claim/gap 和 recovery 原语。
+
+剩余的 `runtime/contracts.py`、`runtime/session.py` 拆分仍需在行为和 schema 稳定后进行。
+按 capability/domain 拆文件，不增加新的公共接口；每次拆分保持 catalog、lineage 和事件
+语义不变。
 
 ## Guardrails
 
