@@ -51,9 +51,9 @@ from .symbolic_paths import (
 )
 
 PROOF_SCHEMA_VERSION = 1
-PROOF_FORMAT = 'generic-static-proof-v1'
-_RECORD = Path('generic-proof.json')
-_MANIFEST = Path('generic-proof-manifest.json')
+PROOF_FORMAT = 'proof-v1'
+_RECORD = Path('proof.json')
+_MANIFEST = Path('proof-manifest.json')
 
 
 class GenericProofError(ValueError):
@@ -304,7 +304,7 @@ def build_proof_record(
         'format': PROOF_FORMAT,
         'eligible': eligible,
         'result': 'supported_static' if eligible else 'unknown',
-        'scope': 'generic-boundary-contracts-and-symbolic-paths',
+        'scope': 'kernel-boundary-contracts-and-symbolic-paths',
         'claim': (
             '仅在当前语义、边界契约和有限路径 artifact 完整时，证明范围内的通用入口边界义务已闭合。'
         ),
@@ -475,7 +475,7 @@ def prepare_generic_proof(
         'proof': record,
     }
     proof_id = 'proof-' + hashlib.sha256(_canonical(identity)).hexdigest()[:24]
-    root_directory = root / '.workspace' / 'generic-proofs'
+    root_directory = root / '.workspace' / 'proofs'
     root_directory.mkdir(parents=True, exist_ok=True)
     directory = root_directory / proof_id
     if directory.exists():
@@ -485,7 +485,7 @@ def prepare_generic_proof(
             contracts=contract_bundle,
             paths=path_bundle,
         )
-    with stage_directory(directory, prefix='.generic-proof.') as temporary:
+    with stage_directory(directory, prefix='.proof.') as temporary:
         record_path = temporary / _RECORD
         write_json(record_path, record)
         summary = {

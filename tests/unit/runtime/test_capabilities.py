@@ -104,7 +104,6 @@ def test_registry_exposes_frontend_adapters_and_unknown_is_blocked():
         'frontend.inventory',
         'frontend.kernel-discover',
         'frontend.ast-build',
-        'frontend.semantic',
         'analysis.boundary-contracts',
         'analysis.symbolic-paths',
         'analysis.proof',
@@ -963,7 +962,7 @@ def test_acceptance_evaluates_proof_and_allows_unknown_result(tmp_path):
         'proof',
         'proof-manifest-v1',
         {
-            'format': 'generic-static-proof-v1',
+            'format': 'proof-v1',
             'result': 'unknown',
             'eligible': False,
             'semantic': {

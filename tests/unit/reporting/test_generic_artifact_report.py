@@ -92,19 +92,19 @@ def test_generic_report_is_deterministic_and_cached(tmp_path):
     assert first.to_dict(tmp_path) == second.to_dict(tmp_path)
     assert 'supported_static' in first.report_markdown.read_text()
     report = json.loads(first.report_json.read_text())
-    assert report['format'] == 'generic-kernel-analysis-report-v1'
+    assert report['format'] == 'analysis-report-v1'
     assert report['paths'][0]['safety'] == 'unknown'
     schema = json.loads(
         (
             Path(__file__).parents[3] / 'schemas/phi-boundary/reporting/'
-            'generic-kernel-analysis-report-v1.schema.json'
+            'analysis-report-v1.schema.json'
         ).read_text(encoding='utf-8')
     )
     Draft202012Validator(schema).validate(report)
     manifest_schema = json.loads(
         (
             Path(__file__).parents[3] / 'schemas/phi-boundary/reporting/'
-            'generic-report-manifest-v1.schema.json'
+            'analysis-report-manifest-v1.schema.json'
         ).read_text(encoding='utf-8')
     )
     manifest = json.loads(first.manifest.read_text(encoding='utf-8'))

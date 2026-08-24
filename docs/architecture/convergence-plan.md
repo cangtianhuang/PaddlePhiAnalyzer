@@ -1,6 +1,7 @@
 # Runtime Convergence Plan
 
-本计划落实 [ADR 0001](../adr/0001-explorer-only-kernel-runtime.md)。目标是让固定 Paddle PHI Kernel 的分析只经过一个 Explorer execution seam，并删除重复的 bundle、generic target、旧 CLI 和不可达能力。
+本计划落实 [ADR 0001](../adr/0001-explorer-only-kernel-runtime.md)。固定 Paddle PHI
+Kernel 的分析只经过一个 Explorer execution seam，正式证据只经过 Runtime ArtifactStore。
 
 ## Target Shape
 
@@ -41,7 +42,8 @@ report.analysis
 analysis.acceptance
 ```
 
-`frontend.semantic`、`modeling.dependency-graph`、`analysis.generic-proof` 和 `report.generic-analysis` 不再注册。
+语义 facts 由 modeling 层直接生成，proof/report 使用 `analysis.proof` 和
+`report.analysis` 的最终命名。
 
 ## Phases
 
@@ -84,35 +86,24 @@ analysis.acceptance
 
 验收：capability execution 只生成 `.workspace/artifacts`；旧目录不创建；重复执行得到相同 content identity；输入篡改冻结或阻断 session。
 
-### Phase 4: Remove duplicate and unreachable code
+### Phase 4: Remove duplicate and unreachable code (completed)
 
-删除或迁移后删除：
+已删除未达 reachable runtime 的旧分析、loader、selection、规则和 process adapter
+模块；AST semantic facts 已并入 `modeling.semantic_analysis`。`entry_ast.py` 只保留
+typed `AstNode` 仍需要的 helper，`frontend/file_inventory.py` 和
+`frontend/kernel_discovery.py` 只服务 session scope。
 
-```text
-analysis/call_binding.py
-analysis/generic_bundle.py
-analysis/rules.py
-frontend/language_analysis.py
-frontend/semantic_analysis.py        # 必要 typed facts 合并到 modeling semantic
-modeling/dependency_graph.py
-modeling/function_model.py
-modeling/selection.py                # 只保留前置迁移所需 schema 校验
-modeling/semantic_artifact.py
-reporting/generic_report.py
-runtime/subprocess.py
-```
+验收：生产 import graph 只包含当前 capability catalog，schema registry 和测试 fixture
+不再包含已删除的旧 artifact 类型。
 
-`entry_ast.py` 仅保留迁移到 typed `AstNode` 前仍需要的 helper，随后删除 dict AST 兼容层。`frontend/target.py` 重构为 `KernelTarget` 后删除 generic loader。`frontend/file_inventory.py` 保留，但只接收 scope 内路径；`frontend/kernel_discovery.py` 保留。
-
-验收：生产 import graph 不再包含上述旧模块；dependency/function-model/selection kind/schema 不再出现在 catalog、schema registry、测试 fixture 或文档中。
-
-### Phase 5: CLI, schema and documentation cutover
+### Phase 5: CLI, schema and documentation cutover (completed)
 
 涉及 `cli.py`、`schemas/phi-boundary`、README、`AGENTS.md`、`docs/architecture/*` 和 plugin skill/reference。
 
 - CLI 只保留 session/runtime 七个命令；所有 scope mutation 通过 `capability-invoke`。
-- 删除 direct `inventory`/`analyze`/`ast-build`/`semantic-build`/`dependency-graph`/`boundary-contracts`/`symbolic-paths`/`generic-proof`/`generic-report` handlers 和测试。
-- 删除 generic target、file report、inspection、dependency graph、function-model、selection 旧 schemas；同步 proof/report 新 schema 名称。
+- 删除所有 direct analysis handlers 和测试；scope mutation 与 capability 执行统一经过
+  `capability-invoke`。
+- 删除旧 target/report schemas，并将 proof/report schema 统一为最终命名。
 - 文档只描述 fixed KernelTarget、explicit scope、ArtifactStore 和 final catalog。
 
 验收：`phi-tool --help` 不出现旧命令；文档不出现旧目录或兼容别名；固定 target smoke 覆盖 create、inventory、AST、semantic、contracts、paths、proof、report、acceptance、finalize。

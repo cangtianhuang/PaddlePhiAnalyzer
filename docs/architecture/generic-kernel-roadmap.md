@@ -9,15 +9,14 @@
    建立 session/artifact/claim/gap/event/policy 契约。
 2. **Runtime graph**：实现全局 immutable artifact store、scope policy、事件 lineage、
    session snapshot 和完整性冻结。
-3. **Capability adapters**：已迁移 inventory、AST、semantic、dependency、boundary、
-   symbolic-path、proof 和 report。每项 capability 独立声明输入、输出、effects 和失败模式，
+3. **Capability adapters**：已迁移 inventory、AST、semantic、boundary、symbolic-path、
+   proof 和 report。每项 capability 独立声明输入、输出、effects 和失败模式，
    registry 会执行 policy effects、输入/输出 kind、artifact hash 和结果状态契约。
 4. **Semantic coverage**：`modeling.semantic-lower` 已接入入口解析和 IR/kernel model，
-   `modeling.dependency-graph` 已接入显式候选/模型/选择 lineage，
    `analysis.boundary-contracts` 已接入输入、调用、条件、内存和 launch 事实，
    `analysis.symbolic-paths` 已接入有限分支枚举和 Z3 可满足性，
-   `analysis.generic-proof` 已接入 semantic/contract/path proof obligations，
-   `report.generic-analysis` 已接入可追溯 JSON/Markdown 呈现，
+   `analysis.proof` 已接入 semantic/contract/path proof obligations，
+   `report.analysis` 已接入可追溯 JSON/Markdown 呈现，
    `analysis.acceptance` 已接入 BUG/CLEAN_REJECT/SUPPORTED_STATIC/UNKNOWN gate；注册宏的
    未展开 backend/dtype 集合会以 kernel-discovery gap 保留；重载/模板绑定已保留未决注册
    宏，跨函数参数与返回值现在显式保存契约和 unknown gap；整数域、区间运算和溢出证据
@@ -31,8 +30,8 @@
    lineage 错配阻断、scope 扩展、篡改冻结、UNKNOWN 传播和 CLI finalize；证据冲突与可选
    review 已作为独立 capability 接入，不恢复固定角色或流程。
 
-详细的 execution seam、draft 协议、subprocess adapter、acceptance 结果模型和迁移提交
-顺序见 [Explorer execution migration plan](explorer-execution-migration-plan.md)。
+详细的 execution seam、draft 协议、acceptance 结果模型和阶段门禁见
+[Runtime convergence plan](convergence-plan.md)。
 
 ## 不变量
 

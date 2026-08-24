@@ -67,7 +67,7 @@ def _prepare(tmp_path, *, complete=True):
         contracts=contracts.directory,
         paths=paths.directory,
     )
-    record = json.loads((proof.directory / 'generic-proof.json').read_text())
+    record = json.loads((proof.directory / 'proof.json').read_text())
     return proof, record
 
 
@@ -76,7 +76,7 @@ def test_generic_proof_allows_only_complete_artifact_chain(tmp_path):
 
     assert bundle.eligible is True
     assert bundle.result == 'supported_static'
-    assert record['format'] == 'generic-static-proof-v1'
+    assert record['format'] == 'proof-v1'
     assert all(
         obligation['status'] == 'satisfied'
         for obligation in record['obligations']
@@ -132,9 +132,7 @@ def test_gap_identity_is_preserved_through_proof_and_report(tmp_path):
     path_record = json.loads(
         (paths.directory / 'symbolic-paths.json').read_text()
     )
-    proof_record = json.loads(
-        (proof.directory / 'generic-proof.json').read_text()
-    )
+    proof_record = json.loads((proof.directory / 'proof.json').read_text())
     report_record = json.loads(report.report_json.read_text())
     assert 'gap-semantic-root' in {
         item['gap_id'] for item in contract_record['gaps']

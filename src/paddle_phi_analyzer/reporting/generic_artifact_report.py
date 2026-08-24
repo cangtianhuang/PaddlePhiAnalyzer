@@ -58,10 +58,10 @@ from ..frontend.artifact_materialization import (
 )
 
 REPORT_SCHEMA_VERSION = 1
-REPORT_FORMAT = 'generic-kernel-analysis-report-v1'
+REPORT_FORMAT = 'analysis-report-v1'
 _JSON = Path('report.json')
 _MARKDOWN = Path('report.md')
-_MANIFEST = Path('generic-report-manifest.json')
+_MANIFEST = Path('analysis-report-manifest.json')
 
 
 class GenericReportError(ValueError):
@@ -265,9 +265,7 @@ def _report_record(
         path_record=_read(
             paths.directory / 'symbolic-paths.json', '符号路径记录'
         ),
-        proof_record=_read(
-            proof.directory / 'generic-proof.json', '通用证明记录'
-        ),
+        proof_record=_read(proof.directory / 'proof.json', '证明记录'),
         contract_reference={
             'contract_id': contracts.contract_id,
             'manifest_sha256': contracts.manifest_sha256,
@@ -289,7 +287,7 @@ def _report_record(
 def render_markdown(report: dict[str, object]) -> str:
     summary = report['summary']
     lines = [
-        '# Generic Kernel Analysis Report',
+        '# Kernel Analysis Report',
         '',
         f'- Result: `{report["result"]}`',
         f'- Scope: `{report["scope"]}`',
@@ -336,7 +334,9 @@ def render_markdown(report: dict[str, object]) -> str:
             )
     else:
         lines.append('- None')
-    lines.extend(['', 'The report is generated from hashed generic artifacts.'])
+    lines.extend(
+        ['', 'The report is generated from hashed analysis artifacts.']
+    )
     return '\n'.join(lines) + '\n'
 
 
@@ -435,14 +435,14 @@ def prepare_generic_artifact_report(
     report_id = (
         'report-' + hashlib.sha256(_canonical(identity)).hexdigest()[:24]
     )
-    root_directory = root / '.workspace' / 'generic-reports'
+    root_directory = root / '.workspace' / 'reports'
     root_directory.mkdir(parents=True, exist_ok=True)
     directory = root_directory / report_id
     if directory.exists():
         return _load_report(
             directory=directory, project_root=root, inputs=inputs
         )
-    with stage_directory(directory, prefix='.generic-report.') as temporary:
+    with stage_directory(directory, prefix='.report.') as temporary:
         json_path = temporary / _JSON
         markdown_path = temporary / _MARKDOWN
         write_json(json_path, report)

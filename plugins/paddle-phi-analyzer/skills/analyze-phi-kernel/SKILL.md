@@ -33,27 +33,13 @@ plugins/paddle-phi-analyzer/scripts/phi-tool capabilities
 
 根据当前 artifact heads、claims 和 gaps 选择 capability。当前可用能力包括
 `scope.expand`、`frontend.inventory`、`frontend.kernel-discover`、`frontend.ast-build`、
-`frontend.semantic`、`modeling.semantic-lower`、`modeling.dependency-graph`、
-`analysis.boundary-contracts`、`analysis.symbolic-paths`、`analysis.generic-proof`、
-`report.generic-analysis`、`analysis.acceptance`、`evidence.conflict`、
+`modeling.semantic-lower`、`analysis.boundary-contracts`、`analysis.symbolic-paths`、
+`analysis.proof`、`report.analysis`、`analysis.acceptance`、`evidence.conflict`、
 `evidence.reconcile` 和可选 `evidence.review`。通过 `capability-invoke --input execution.json`
 调用时，文件根对象必须使用显式 `parameters` 和 `inputs` 字段；`inputs` 将参数名绑定到
-artifact ID，不能再把 artifact ID 放在任意 `*_artifact` 字段中等待 runtime 扫描。依赖图能力
-需要 Explorer 显式提供候选、函数模型和选择 artifact；每次调用都记录 capability、输入 JSON、
+artifact ID，不能再把 artifact ID 放在任意 `*_artifact` 字段中等待 runtime 扫描。每次调用都记录 capability、输入 JSON、
 输出 JSON、actor、理由、预算、artifact refs 和 gap。不要把 capability 的
 推荐顺序当作强制流程；工具 precondition、scope、effects 和 lineage 是真正约束。
-
-Explorer 也可以选择注册的 local subprocess adapter 处理特殊实现模板。它不是固定流程的
-下一步，也不引入 Executor/Reviewer 角色。子进程只返回 protocol version 1 的 canonical
-`ArtifactDraft` envelope；不要相信子进程提供的 `artifact_id`、工具版本或环境 fingerprint，
-不要让它写 formal store。runtime 会在本次 execution 内按显式输入 lineage staging draft，
-拒绝绝对/临时路径和未绑定输入，并将超时、非零退出、输出超限或 malformed JSON 作为可恢复
-诊断。Explorer 可据此切换 Python adapter、补 scope 或换一项能力。
-
-`modeling.dependency-graph` 只从 immutable artifact lineage 组装依赖闭包，不读取工作区中
-临时或旧的 bundle。其输出是 `dependency-graph` artifact；模型缺失、递归依赖、外部边界
-和待选择候选都会使结果保持 `incomplete` 并留下 gap，Explorer 可以据此扩展 scope、补充
-模型或选择替代能力。
 
 `frontend.kernel-discover` 对具体 `PD_REGISTER_KERNEL`/`PD_REGISTER_GENERAL_KERNEL` 生成
 确定性 variant；`PD_REGISTER_KERNEL_FOR_ALL_BACKEND_DTYPE` 和
@@ -97,11 +83,11 @@ model 和显式 public contract 的传递状态全部 observed、且无 missing 
 分支并记录 Z3 `sat`/`unsat`/`unknown`。`sat` 只代表路径约束可满足，`safety` 仍是
 `unknown`；路径预算、表达式翻译、循环上界或契约缺口会继续传播。
 
-`analysis.generic-proof` 绑定 semantic、boundary 和 symbolic-path artifact，逐项检查
+`analysis.proof` 绑定 semantic、boundary 和 symbolic-path artifact，逐项检查
 semantic completeness、observed contracts 和 path coverage。它可以返回 `supported_static`
 或 `unknown`；后者必须包含可恢复的 blocker/gap，不得被 Explorer 改写为通过。
 
-`report.generic-analysis` 消费 contract/path/proof artifact，生成包含 JSON、Markdown、结果、
+`report.analysis` 消费 contract/path/proof artifact，生成包含 JSON、Markdown、结果、
 obligations 和 blocker 的 immutable report artifact。报告只是证据呈现，不改变上游结论或
 删除 gap。
 
@@ -115,7 +101,7 @@ source claims、冲突类型、观察值和 blocking gap；不要覆盖任一来
 解决记录绑定到 acceptance。未解决或互相矛盾的 resolution 会使 acceptance 保持
 `UNKNOWN`。`evidence.review` 仅是可选的 append-only 复核资料，不是固定 reviewer 流程。
 
-未注册 capability 的 `capability-invoke` 返回 `blocked`；不要用旧命令或直接 Python
+未注册 capability 的 `capability-invoke` 返回 `blocked`；不要用 direct command 或直接 Python
 调用绕过 registry。
 
 源码扩展使用 `scope.expand`，不能调用独立的 scope mutation 命令。参数中必须提供路径、理由

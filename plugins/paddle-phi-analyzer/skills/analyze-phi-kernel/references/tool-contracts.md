@@ -74,27 +74,11 @@ scope mutation、事件和 session `revision`/`tip_event_id` 在同一锁保护�
 
 ## Capability descriptor
 
-每个 capability 必须声明 `contract_version`、`requires`、`inputs`、`outputs`、`consumes`、
-`produces`、`effects`、`limits`、`mutation_kinds`、`failure_modes` 和可能闭合的
+每个 capability 必须声明 `contract_version`、`requires`、`inputs`、`outputs`、`effects`、
+`limits`、`mutation_kinds`、`failure_modes` 和可能闭合的
 `acceptance_obligations`。runtime 在执行前校验 requires、descriptor、绑定的 artifact kind/
 schema/cardinality 和 limits，执行后校验输出 schema/cardinality、mutation kind、内容 hash、
 工具版本、环境 fingerprint、scope 和 parent refs。
-
-## Local subprocess adapter
-
-可选的 local subprocess capability 使用 protocol version `1` 的 canonical JSON。父进程通过
-stdin 发送 capability id、parameters、显式 input bindings 和最小 session identity；子进程只
-返回一个 JSON envelope：`status`、`retryable`、`diagnostics` 和 `artifacts` draft 数组。
-draft 必须使用 `output_key`、`kind`、`schema`、`payload`、可选 `inputs` 和 `parameters`，
-不能带 `artifact_id`、tool/environment identity、绝对路径或临时路径。runtime 会校验 draft
-输入只能指向本次 execution 的 input bindings，使用 descriptor version、capability id 和
-session environment 物化正式 artifact，然后才追加 graph event。子进程不能写
-`.workspace/artifacts` 或 session graph，也不能让调用方自行伪造 artifact ref。
-
-adapter 使用 `shell=False`、显式 executable allowlist、timeout 和 stdout/stderr 总字节上限。
-超时、非零退出、超限或 malformed/non-canonical JSON 都返回结构化 `recoverable`；allowlist
-拒绝发生在 adapter 构造之前。descriptor 的 effects 仍由 session policy 执行，不能替代 OS
-sandbox。
 
 ## Artifact/claim/gap/event
 
@@ -105,21 +89,15 @@ gap 必须带 code、severity、影响的 proof obligations 和 recovery capabil
 可选 review 只能追加 artifact，不能覆盖原始 claim。任何旧结果、旧日志或旧 session 都
 不是新 session 的输入。
 
-## 通用静态命令
+## Runtime commands
 
-`inventory`、`analyze`、`kernel-discover`、`ast-build`、`semantic-build`、
-`dependency-graph`、`boundary-contracts`、`symbolic-paths`、`generic-proof` 和
-`generic-report` 是确定性事实/证明工具。当前 registry 已暴露
-`modeling.dependency-graph`、`analysis.boundary-contracts` 和
-`analysis.symbolic-paths`、`analysis.generic-proof`、`report.generic-analysis`、
-`analysis.acceptance`、`evidence.conflict`、`evidence.reconcile` 和可选 `evidence.review`；
-它们消费 session 内 immutable artifact，输出新的依赖图、契约、路径、proof、report、
-acceptance 或追加证据 artifact。尚未迁移的命令仍可直接用于 fixture 和 artifact 开发，
-且不编译、链接或运行代码。
+CLI 只提供 session lifecycle、capability catalog 和 `capability-invoke`。所有分析能力
+都消费 session 内 immutable artifact，输出新的契约、路径、proof、report、acceptance
+或追加证据 artifact；不存在绕过 runtime 的 direct analysis command。
 
 ## Acceptance outcomes and conflicts
 
-`analysis.acceptance` 接受 generic proof 的 `supported_static`、`unknown`、`bug` 和
+`analysis.acceptance` 接受 proof 的 `supported_static`、`unknown`、`bug` 和
 `clean_reject` 结果，并分别输出大写的正式结果。`BUG` 和 `CLEAN_REJECT` 只有在 proof
 `eligible=true` 且证据引用完整时才有效；`UNKNOWN` 仍是可正式 finalize 的结果。
 

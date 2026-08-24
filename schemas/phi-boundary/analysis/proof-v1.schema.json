@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://paddlephi.example/schemas/analysis/generic-static-proof-v1.schema.json",
+  "$id": "https://paddlephi.example/schemas/analysis/proof-v1.schema.json",
   "type": "object",
   "required": [
     "format",
@@ -12,7 +12,7 @@
     "reason"
   ],
   "properties": {
-    "format": {"const": "generic-static-proof-v1"},
+    "format": {"const": "proof-v1"},
     "eligible": {"type": "boolean"},
     "scope": {"type": "string", "minLength": 1},
     "claim": {"type": "string", "minLength": 1},

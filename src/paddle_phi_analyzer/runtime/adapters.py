@@ -31,7 +31,7 @@ from ..frontend.file_inventory import (
 from ..frontend.kernel_discovery import discover_kernels
 from ..frontend.profile import load_locked_header_profile
 from ..frontend.target import TargetDescriptor, descriptor_from_path
-from ..modeling.semantic_analysis import analyze_ast_unit, analyze_semantic_ast
+from ..modeling.semantic_analysis import analyze_semantic_ast
 from ..reporting.generic_artifact_report import (
     build_report_record,
     render_markdown,
@@ -220,12 +220,12 @@ def _proof_recovery(code: str) -> RecoveryObligation:
     """Return a candidate evidence contract for one proof blocker."""
     capability = {
         'proof-semantic-incomplete': (
-            'frontend.semantic',
+            'modeling.semantic-lower',
             ('ast-artifact',),
             ('semantic-model',),
         ),
         'proof-artifact-binding-incomplete': (
-            'frontend.semantic',
+            'modeling.semantic-lower',
             ('ast-artifact',),
             ('semantic-model',),
         ),
@@ -641,64 +641,6 @@ def _ast_build(context: CapabilityContext) -> AdapterResult:
             ),
         ),
         gaps=gaps,
-    )
-
-
-def _semantic(context: CapabilityContext) -> AdapterResult:
-    capability_id = 'frontend.semantic'
-    ast_id = context.artifact_id('ast_artifact')
-    payload = _payload(context, ast_id)
-    ast_payload = payload.get('ast')
-    if not isinstance(ast_payload, dict):
-        raise ValueError('AST artifact payload is missing ast')
-    unit = AstUnit.from_dict(ast_payload)
-    entry = context.parameters.get('entry')
-    if entry is not None and not isinstance(entry, str):
-        raise ValueError('entry must be a string when provided')
-    semantic = analyze_ast_unit(
-        unit,
-        project_root=context.project_root,
-        entry=entry,
-    )
-    ref = context.draft_json(
-        'semantic',
-        'clang-semantic-facts-v1',
-        semantic,
-        tool_id=capability_id,
-        tool_version=_TOOL_VERSION,
-        environment_fingerprint=context.session.identity.environment_id,
-        inputs=(ast_id,),
-        parameters={'ast_artifact': ast_id, 'entry': entry},
-    )
-    gaps = tuple(
-        _gap(
-            capability_id=capability_id,
-            code=str(item.get('code') or 'semantic-gap'),
-            statement=str(
-                item.get('message') or 'semantic analysis is incomplete'
-            ),
-            evidence=(ref.artifact_id, ast_id),
-        )
-        for item in semantic.get('gaps', [])
-        if isinstance(item, dict)
-    )
-    return AdapterResult(
-        capability_id=capability_id,
-        status='incomplete' if gaps else 'ok',
-        artifacts=(ref,),
-        claims=(
-            _claim(
-                capability_id=capability_id,
-                statement='semantic facts were derived from normalized AST',
-                evidence=(ref.artifact_id, ast_id),
-            ),
-        ),
-        gaps=gaps,
-        diagnostics=tuple(
-            item
-            for item in semantic.get('diagnostics', [])
-            if isinstance(item, dict)
-        ),
     )
 
 
@@ -1870,25 +1812,6 @@ def register_frontend_capabilities(registry: Any) -> None:
             failure_modes=('blocked', 'incomplete', 'recoverable'),
         ),
         _ast_build,
-    )
-    registry.register(
-        CapabilityDescriptor(
-            capability_id='frontend.semantic',
-            version='1',
-            description='Derive semantic facts from a normalized AST',
-            consumes=('ast',),
-            produces=('semantic',),
-            inputs=(
-                CapabilityInputSpec(
-                    'ast_artifact', ('ast',), ('generic-ast-manifest-v1',)
-                ),
-            ),
-            outputs=(
-                CapabilityOutputSpec('semantic', ('clang-semantic-facts-v1',)),
-            ),
-            failure_modes=('blocked', 'incomplete', 'recoverable'),
-        ),
-        _semantic,
     )
     registry.register(
         CapabilityDescriptor(

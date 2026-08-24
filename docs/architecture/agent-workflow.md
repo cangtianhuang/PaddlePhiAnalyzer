@@ -87,13 +87,9 @@ session 状态的一部分，policy 本身保持不变。
 - `failure_modes`：blocked、incomplete、recoverable、invalidated、integrity_error；
 - `contract_version`：descriptor contract 的版本。
 
-adapter 可以返回两类结果：in-process Python adapter 可以返回已经由同一个 staged
-`ArtifactStore` 创建的 `ArtifactRef`；local subprocess adapter 只能返回版本化 canonical
-JSON envelope 中的 `ArtifactDraft`。draft 只有 `output_key`、kind、schema、payload、输入
-引用和参数，不得包含 `artifact_id`、工具身份或环境身份。ExplorerRuntime 会使用 descriptor
-version、capability id 和 session environment fingerprint 统一计算 artifact identity，并在
-图事务提交前 staging；draft 的输入只能引用本次 execution 的显式 input bindings，绝对路径、
-临时路径和路径泄漏会被拒绝。adapter 不得同时返回 trusted artifacts 与 drafts。
+adapter 只读取显式 input bindings 并返回内部 `AdapterResult`。ExplorerRuntime 会使用
+descriptor version、capability id 和 session environment fingerprint 统一计算 artifact identity，
+在图事务提交前校验 draft；adapter 不得绕过 Runtime 写入 formal store。
 
 调用入口为 `capability-invoke --capability-id <id> --input <execution.json>`。输入文件是
 显式 execution document：`parameters` 保存普通 capability 参数，`inputs` 是名称到 artifact ID
@@ -114,11 +110,6 @@ hash 和 lineage，并返回带 `committed`、`event_id` 和最新 session 的 r
 | `recoverable` | 工具失败，可重试或切换 adapter |
 | `invalidated` | 上游输入变化，重算下游图 |
 | `integrity_error` | 冻结 session，不删除或覆盖证据 |
-
-subprocess adapter 的超时、非零退出、stdout/stderr 总量超限和 malformed/non-canonical
-envelope 统一转为结构化 `recoverable` 结果。allowlist 由调用方显式提供，process runner
-使用 `shell=False`；descriptor effects 仍由 runtime policy 检查，不能把 capability contract
-误当成操作系统级 sandbox。
 
 ## 6. Acceptance
 
@@ -146,10 +137,10 @@ proof 拥有的同一组 projection 字段；acceptance 会校验 report 与 pro
 1. hard cutover：删除旧产物、角色编排、线性 runtime、旧契约和旧测试；建立新 schema。
 2. runtime graph：已实现全局 artifact store、session graph、scope policy、事件审计和完整性
    冻结。
-3. capability registry：已迁移 inventory、kernel discovery、AST、semantic、
-   `modeling.semantic-lower`、`modeling.dependency-graph` 和
-   `analysis.boundary-contracts`、`analysis.symbolic-paths`、`analysis.generic-proof`、
-   `report.generic-analysis`、`analysis.acceptance`、`evidence.conflict`、
+3. capability registry：已迁移 inventory、kernel discovery、AST、
+   `modeling.semantic-lower`、`analysis.boundary-contracts`、
+   `analysis.symbolic-paths`、`analysis.proof`、`report.analysis`、
+   `analysis.acceptance`、`evidence.conflict`、
    `evidence.reconcile` 和可选 `evidence.review` 已接入，并由 registry 执行 capability
    输入/输出、effects、artifact 完整性和 session 状态约束。
 4. Explorer 文档：更新 Skill、Plugin 和恢复/重试协议。

@@ -81,14 +81,27 @@ def test_help_lists_current_commands_in_chinese():
 
     assert result.returncode == 0
     assert 'PHI 边界静态分析器' in result.stdout
-    assert 'inventory' in result.stdout
-    assert 'kernel-discover' in result.stdout
-    assert 'semantic' in result.stdout
-    assert 'ast-build' in result.stdout
-    assert 'boundary-contracts' in result.stdout
-    assert 'symbolic-paths' in result.stdout
-    assert 'proof' in result.stdout
-    assert 'generic-report' in result.stdout
+    for command in (
+        'session-create',
+        'session-status',
+        'session-snapshot',
+        'session-audit',
+        'capabilities',
+        'capability-invoke',
+        'session-finalize',
+    ):
+        assert command in result.stdout
+    for removed in (
+        'inventory',
+        'kernel-discover',
+        'semantic',
+        'ast-build',
+        'boundary-contracts',
+        'symbolic-paths',
+        'generic-proof',
+        'generic-report',
+    ):
+        assert removed not in result.stdout
     assert 'parse' not in result.stdout
     assert '\n    target-check ' not in result.stdout
     assert 'session-create' in result.stdout
@@ -99,28 +112,6 @@ def test_help_lists_current_commands_in_chinese():
     assert 'run-create' not in result.stdout
     assert 'Executor' not in result.stdout
     assert 'Reviewer' not in result.stdout
-
-
-def test_inventory_command_accepts_file_and_returns_structured_manifest(
-    tmp_path,
-):
-    source = tmp_path / 'fixture.cu'
-    source.write_text('__global__ void k() {}\n', encoding='utf-8')
-
-    result = run_cli(
-        'inventory',
-        '--project-root',
-        str(tmp_path),
-        '--path',
-        str(source),
-    )
-
-    assert result.returncode == 0, result.stderr
-    payload = json.loads(result.stdout)
-    assert payload['tool'] == 'inventory'
-    assert payload['status'] == 'ok'
-    assert payload['data']['target']['kind'] == 'file'
-    assert payload['data']['entries'][0]['language'] == 'cuda'
 
 
 def test_capability_invoke_uses_execution_receipt_and_commits_event(tmp_path):
@@ -232,94 +223,6 @@ def test_capability_input_requires_explicit_execution_document(tmp_path):
     error = json.loads(result.stderr)
     assert error['status'] == 'error'
     assert error['diagnostics'][0]['code'] == 'ValueError'
-
-
-def test_semantic_command_consumes_normalized_ast_artifact(tmp_path):
-    source = tmp_path / 'fixture.cu'
-    source.write_text('void Kernel() {}\n', encoding='utf-8')
-    ast_path = tmp_path / 'ast.json'
-    ast_path.write_text(
-        json.dumps(
-            {
-                'source': str(source),
-                'command': ['clang++', '-ast-dump=json'],
-                'root': {
-                    'kind': 'TranslationUnitDecl',
-                    'name': None,
-                    'type_name': None,
-                    'value': None,
-                    'opcode': None,
-                    'cast_kind': None,
-                    'value_category': None,
-                    'referenced_name': None,
-                    'referenced_kind': None,
-                    'has_else': False,
-                    'location': None,
-                    'children': [
-                        {
-                            'kind': 'FunctionDecl',
-                            'name': 'Kernel',
-                            'type_name': 'void ()',
-                            'value': None,
-                            'opcode': None,
-                            'cast_kind': None,
-                            'value_category': None,
-                            'referenced_name': None,
-                            'referenced_kind': None,
-                            'has_else': False,
-                            'location': {
-                                'file': str(source),
-                                'line': 1,
-                                'column': 1,
-                            },
-                            'children': [
-                                {'kind': 'CompoundStmt', 'children': []}
-                            ],
-                        }
-                    ],
-                },
-            }
-        ),
-        encoding='utf-8',
-    )
-
-    result = run_cli(
-        'semantic',
-        '--project-root',
-        str(tmp_path),
-        '--ast',
-        str(ast_path),
-    )
-
-    assert result.returncode == 0, result.stderr
-    payload = json.loads(result.stdout)
-    assert payload['tool'] == 'semantic'
-    assert payload['data']['facts']['function_count'] == 1
-
-
-def test_kernel_discover_returns_explicit_target(tmp_path):
-    source = tmp_path / 'registration.cu'
-    source.write_text(
-        'PD_REGISTER_KERNEL(foo, GPU, ALL_LAYOUT, phi::FooKernel, float) {}\n',
-        encoding='utf-8',
-    )
-
-    discovered = run_cli(
-        'kernel-discover',
-        '--project-root',
-        str(tmp_path),
-        '--path',
-        str(source),
-    )
-
-    assert discovered.returncode == 0, discovered.stderr
-    discovery_payload = json.loads(discovered.stdout)
-    target = discovery_payload['data']['targets'][0]
-    target_path = tmp_path / 'target.json'
-    target_path.write_text(
-        json.dumps(target, ensure_ascii=False), encoding='utf-8'
-    )
-    assert json.loads(target_path.read_text(encoding='utf-8')) == target
 
 
 def test_removed_parse_command_returns_nonzero():

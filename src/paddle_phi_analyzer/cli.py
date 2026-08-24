@@ -1,24 +1,15 @@
-"""CLI for generic static analysis and the Explorer session seam."""
+"""CLI for the Explorer session and runtime execution seam."""
 
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import sys
 from collections.abc import Sequence
 from pathlib import Path
 
 from . import __version__
-from .analysis.boundary_contracts import prepare_boundary_contracts
-from .frontend.ast_artifact import prepare_ast_artifact
-from .frontend.file_inventory import build_inventory
-from .frontend.kernel_discovery import discover_kernels
-from .frontend.profile import load_locked_header_profile
-from .frontend.target import descriptor_from_path
 from .frontend.workspace import WorkspaceConfigError
-from .modeling.contracts import ContractEvidenceError, load_contract_index
-from .modeling.semantic_analysis import analyze_semantic_ast, load_ast_artifact
 from .runtime.execution import (
     ArtifactBinding,
     ExecutionError,
@@ -103,65 +94,6 @@ def build_parser() -> argparse.ArgumentParser:
     finalize.add_argument('--acceptance-artifact')
     _project(finalize)
 
-    inventory = sub.add_parser('inventory', help='清单化任意项目文件或目录')
-    inventory.add_argument('--path', required=True, type=Path)
-    inventory.add_argument('--target-id')
-    inventory.add_argument('--language', default='auto')
-    inventory.add_argument('--max-files', type=int, default=10000)
-    inventory.add_argument('--max-bytes', type=int, default=128 * 1024 * 1024)
-    _project(inventory)
-
-    discover = sub.add_parser('kernel-discover', help='发现 Paddle Kernel 注册')
-    discover.add_argument('--path', required=True, type=Path)
-    discover.add_argument('--target-id')
-    discover.add_argument('--max-files', type=int, default=10000)
-    discover.add_argument('--max-bytes', type=int, default=128 * 1024 * 1024)
-    _project(discover)
-    semantic = sub.add_parser('semantic', help='分析 normalized Clang AST')
-    semantic.add_argument('--ast', required=True, type=Path)
-    semantic.add_argument('--entry')
-    semantic.add_argument('--entry-type')
-    semantic.add_argument('--target-dtype')
-    semantic.add_argument(
-        '--contract-record', action='append', type=Path, default=[]
-    )
-    _project(semantic)
-
-    ast_build = sub.add_parser('ast-build', help='生成通用 AST artifact')
-    ast_build.add_argument('--source', required=True, type=Path)
-    command = ast_build.add_mutually_exclusive_group(required=True)
-    command.add_argument('--compile-database', type=Path)
-    command.add_argument('--normalized-command', type=Path)
-    ast_build.add_argument('--entry')
-    ast_build.add_argument(
-        '--profile-lock',
-        type=Path,
-        default=Path('configs/header-profile.lock.json'),
-    )
-    _project(ast_build)
-
-    contracts = sub.add_parser('boundary-contracts', help='生成边界契约')
-    contracts.add_argument('--semantic', required=True, type=Path)
-    _project(contracts)
-
-    paths = sub.add_parser('symbolic-paths', help='生成符号路径')
-    paths.add_argument('--semantic', required=True, type=Path)
-    paths.add_argument('--contracts', required=True, type=Path)
-    _project(paths)
-
-    proof = sub.add_parser('generic-proof', help='生成通用证明 artifact')
-    proof.add_argument('--semantic', required=True, type=Path)
-    proof.add_argument('--contracts', required=True, type=Path)
-    proof.add_argument('--paths', required=True, type=Path)
-    _project(proof)
-
-    report = sub.add_parser(
-        'generic-report', help='生成通用 JSON/Markdown 报告'
-    )
-    report.add_argument('--contracts', required=True, type=Path)
-    report.add_argument('--paths', required=True, type=Path)
-    report.add_argument('--proof', required=True, type=Path)
-    _project(report)
     return parser
 
 
@@ -384,221 +316,6 @@ def _session_finalize(args: argparse.Namespace) -> int:
     return _print(_envelope('session-finalize', 'ok', record.to_dict()))
 
 
-def _inventory(args: argparse.Namespace) -> int:
-    root = args.project_root.resolve()
-    target = descriptor_from_path(
-        args.path,
-        project_root=root,
-        target_id=args.target_id,
-        language=args.language,
-    )
-    inventory = build_inventory(
-        target,
-        project_root=root,
-        max_files=args.max_files,
-        max_bytes=args.max_bytes,
-    )
-    return _print(
-        _envelope(
-            'inventory',
-            'blocked' if inventory.truncated else 'ok',
-            inventory.to_dict(root),
-            inventory.diagnostics,
-        )
-    )
-
-
-def _semantic_record(
-    unit: object,
-    *,
-    ast_path: Path,
-    project_root: Path,
-    entry: str | None,
-    entry_type: str | None = None,
-    target_dtype: str | None = None,
-    target: object | None = None,
-    contract_records: tuple[Path, ...] = (),
-) -> dict[str, object]:
-    if not hasattr(unit, 'source') or not hasattr(unit, 'command'):
-        raise ValueError('AST artifact 类型无效')
-    source = unit.source
-    try:
-        source.resolve().relative_to(project_root.resolve())
-        ast_sha256 = hashlib.sha256(ast_path.read_bytes()).hexdigest()
-        source_sha256 = hashlib.sha256(source.read_bytes()).hexdigest()
-    except (OSError, ValueError) as error:
-        raise ValueError(
-            'AST artifact 或 source 无法绑定到 project-root'
-        ) from error
-    artifact_source_sha256 = getattr(unit, 'source_sha256', None)
-    if (
-        artifact_source_sha256 is not None
-        and artifact_source_sha256 != source_sha256
-    ):
-        raise ValueError('AST artifact 与当前 source 的 SHA256 不一致')
-    try:
-        contracts = load_contract_index(
-            contract_records, project_root=project_root
-        )
-    except ContractEvidenceError as error:
-        raise ValueError(str(error)) from error
-    result = analyze_semantic_ast(
-        unit,
-        project_root=project_root,
-        entry=entry,
-        entry_type=entry_type,
-        target_dtype=target_dtype,
-        contracts=contracts,
-    )
-    result['contract_sources'] = [dict(item) for item in contracts.sources]
-    result['ast_sha256'] = ast_sha256
-    result['source_sha256'] = source_sha256
-    result['command_sha256'] = hashlib.sha256(
-        json.dumps(
-            list(unit.command), ensure_ascii=False, separators=(',', ':')
-        ).encode()
-    ).hexdigest()
-    if artifact_source_sha256 is None:
-        result['gaps'].append(
-            {
-                'code': 'semantic-source-hash-missing',
-                'message': 'AST artifact 没有携带生成时 source SHA256。',
-            }
-        )
-        coverage = result.get('coverage')
-        if isinstance(coverage, dict):
-            coverage['complete'] = False
-    if target is not None:
-        result['target_id'] = target.target_id
-        result['target_kind'] = target.kind
-    return result
-
-
-def _kernel_discover(args: argparse.Namespace) -> int:
-    root = args.project_root.resolve()
-    target = descriptor_from_path(
-        args.path, project_root=root, target_id=args.target_id
-    )
-    inventory = build_inventory(
-        target,
-        project_root=root,
-        max_files=args.max_files,
-        max_bytes=args.max_bytes,
-    )
-    discovery = discover_kernels(inventory, project_root=root)
-    return _print(
-        _envelope(
-            'kernel-discover',
-            'blocked' if inventory.truncated else 'ok',
-            {**discovery.to_dict(root), 'inventory': inventory.to_dict(root)},
-            inventory.diagnostics,
-        )
-    )
-
-
-def _semantic(args: argparse.Namespace) -> int:
-    root = args.project_root.resolve()
-    data = _semantic_record(
-        load_ast_artifact(args.ast),
-        ast_path=args.ast,
-        project_root=root,
-        entry=args.entry,
-        entry_type=args.entry_type,
-        target_dtype=args.target_dtype,
-        contract_records=tuple(args.contract_record),
-    )
-    return _print(
-        _envelope(
-            'semantic',
-            'blocked' if data['gaps'] else 'ok',
-            data,
-            data['diagnostics'],
-        )
-    )
-
-
-def _ast_build(args: argparse.Namespace) -> int:
-    root = args.project_root.resolve()
-    lock = (
-        args.profile_lock
-        if args.profile_lock.is_absolute()
-        else root / args.profile_lock
-    )
-    bundle = prepare_ast_artifact(
-        project_root=root,
-        source=args.source,
-        profile=load_locked_header_profile(lock),
-        entry=args.entry,
-        compile_database=args.compile_database,
-        normalized_command=args.normalized_command,
-    )
-    return _print(_envelope('ast-build', 'ok', bundle.to_dict(root)))
-
-
-def _boundary_contracts(args: argparse.Namespace) -> int:
-    root = args.project_root.resolve()
-    bundle = prepare_boundary_contracts(
-        project_root=root, semantic=args.semantic
-    )
-    return _print(
-        _envelope(
-            'boundary-contracts',
-            'ok' if bundle.readiness == 'complete' else 'blocked',
-            bundle.to_dict(root),
-        )
-    )
-
-
-def _symbolic_paths(args: argparse.Namespace) -> int:
-    from .analysis.symbolic_paths import prepare_symbolic_paths
-
-    root = args.project_root.resolve()
-    bundle = prepare_symbolic_paths(
-        project_root=root, semantic=args.semantic, contracts=args.contracts
-    )
-    return _print(
-        _envelope(
-            'symbolic-paths',
-            'ok' if bundle.readiness == 'complete' else 'blocked',
-            bundle.to_dict(root),
-        )
-    )
-
-
-def _generic_proof(args: argparse.Namespace) -> int:
-    from .analysis.proof_bundle import prepare_generic_proof
-
-    root = args.project_root.resolve()
-    bundle = prepare_generic_proof(
-        project_root=root,
-        semantic=args.semantic,
-        contracts=args.contracts,
-        paths=args.paths,
-    )
-    return _print(
-        _envelope(
-            'generic-proof',
-            'ok' if bundle.eligible else 'blocked',
-            bundle.to_dict(root),
-        )
-    )
-
-
-def _generic_report(args: argparse.Namespace) -> int:
-    from .reporting.generic_artifact_report import (
-        prepare_generic_artifact_report,
-    )
-
-    root = args.project_root.resolve()
-    bundle = prepare_generic_artifact_report(
-        project_root=root,
-        contracts=args.contracts,
-        paths=args.paths,
-        proof=args.proof,
-    )
-    return _print(_envelope('generic-report', 'ok', bundle.to_dict(root)))
-
-
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -613,14 +330,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         'capabilities': _capabilities,
         'capability-invoke': _capability_invoke,
         'session-finalize': _session_finalize,
-        'inventory': _inventory,
-        'kernel-discover': _kernel_discover,
-        'semantic': _semantic,
-        'ast-build': _ast_build,
-        'boundary-contracts': _boundary_contracts,
-        'symbolic-paths': _symbolic_paths,
-        'generic-proof': _generic_proof,
-        'generic-report': _generic_report,
     }
     try:
         return handlers[args.command](args)

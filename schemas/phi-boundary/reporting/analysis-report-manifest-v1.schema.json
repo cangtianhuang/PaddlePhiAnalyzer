@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://paddlepaddle.org/schemas/phi-boundary/generic-report-manifest-v1.schema.json",
-  "title": "PaddlePhiAnalyzer generic artifact report manifest v1",
+  "$id": "https://paddlepaddle.org/schemas/phi-boundary/analysis-report-manifest-v1.schema.json",
+  "title": "PaddlePhiAnalyzer analysis report manifest v1",
   "type": "object",
   "required": ["schema_version", "report_id", "json", "markdown", "summary"],
   "properties": {
