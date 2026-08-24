@@ -1,0 +1,180 @@
+# Copyright (c) 2026 PaddlePaddle Authors. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""Deterministic JSON and Markdown reports for analysis artifacts."""
+
+from __future__ import annotations
+
+from ..analysis.evidence_coverage import (
+    EvidenceProjectionError,
+    project_evidence_provenance,
+    validate_proof_evidence,
+)
+
+REPORT_SCHEMA_VERSION = 1
+REPORT_FORMAT = 'analysis-report-v1'
+
+
+class GenericReportError(ValueError):
+    pass
+
+
+def build_report_record(
+    *,
+    contract_record: dict[str, object],
+    path_record: dict[str, object],
+    proof_record: dict[str, object],
+    contract_reference: dict[str, object],
+    path_reference: dict[str, object],
+    proof_reference: dict[str, object],
+) -> dict[str, object]:
+    try:
+        projection = validate_proof_evidence(proof_record)
+    except EvidenceProjectionError as error:
+        raise GenericReportError(str(error)) from error
+    evidence = proof_record.get('evidence')
+    semantic = evidence.get('semantic') if isinstance(evidence, dict) else None
+    if not isinstance(semantic, dict):
+        raise GenericReportError('通用证明缺少语义证据引用')
+    obligations = projection['obligations']
+    blockers = projection['blockers']
+    proof_provenance = proof_record.get('evidence_provenance')
+    if not isinstance(proof_provenance, list):
+        proof_provenance = project_evidence_provenance(
+            (
+                ('semantic', semantic, semantic.get('path')),
+                (
+                    'contracts',
+                    evidence.get('contracts')
+                    if isinstance(evidence, dict)
+                    else None,
+                    contract_reference.get('contract_id'),
+                ),
+                (
+                    'paths',
+                    evidence.get('paths')
+                    if isinstance(evidence, dict)
+                    else None,
+                    path_reference.get('path_id'),
+                ),
+            )
+        )
+    provenance = [
+        *proof_provenance,
+        *project_evidence_provenance(
+            (('proof', proof_reference, proof_reference.get('proof_id')),)
+        ),
+    ]
+    report = {
+        'schema_version': REPORT_SCHEMA_VERSION,
+        'format': REPORT_FORMAT,
+        'result': proof_record.get('result', 'unknown'),
+        'scope': proof_record.get('scope'),
+        'claim': proof_record.get('claim'),
+        'semantic': semantic,
+        'artifacts': {
+            'contracts': contract_reference,
+            'paths': path_reference,
+            'proof': proof_reference,
+        },
+        'summary': {
+            'contract_count': len(contract_record.get('contracts', [])),
+            'contract_gap_count': len(contract_record.get('gaps', [])),
+            'path_count': len(path_record.get('paths', [])),
+            'path_gap_count': len(path_record.get('gaps', [])),
+            'branch_count': path_record.get('coverage', {}).get(
+                'branch_count', 0
+            ),
+            'explored_branch_count': path_record.get('coverage', {}).get(
+                'explored_branch_count', 0
+            ),
+            'obligation_count': len(proof_record.get('obligations', [])),
+            'blocker_count': len(blockers),
+        },
+        'paths': [
+            {
+                'path_id': item.get('path_id'),
+                'solver_result': item.get('solver_result'),
+                'safety': item.get('safety'),
+                'coverage': item.get('coverage'),
+                'blocker_ids': item.get('blocker_ids', []),
+            }
+            for item in path_record.get('paths', [])
+            if isinstance(item, dict)
+        ],
+        'obligations': obligations,
+        'blockers': blockers,
+        'gap_ids': projection['gap_ids'],
+        'obligation_coverage': projection['obligation_coverage'],
+        'evidence_provenance': provenance,
+        'unknown_classification': projection['unknown_classification'],
+        'recovery_recommendations': projection['recovery_recommendations'],
+    }
+    return report
+
+
+def render_markdown(report: dict[str, object]) -> str:
+    summary = report['summary']
+    lines = [
+        '# Kernel Analysis Report',
+        '',
+        f'- Result: `{report["result"]}`',
+        f'- Scope: `{report["scope"]}`',
+        f'- Contracts: {summary["contract_count"]} (gaps: {summary["contract_gap_count"]})',
+        f'- Paths: {summary["path_count"]} (gaps: {summary["path_gap_count"]})',
+        f'- Branch coverage: {summary["explored_branch_count"]}/{summary["branch_count"]}',
+        f'- Proof obligations: {summary["obligation_count"]}',
+        f'- Blockers: {summary["blocker_count"]}',
+        f'- Obligation coverage: {report["obligation_coverage"]["satisfied"]}/'
+        f'{report["obligation_coverage"]["total"]}',
+        f'- Unknown classification: {", ".join(report["unknown_classification"]["categories"]) or "none"}',
+        f'- Stable gaps: {len(report["gap_ids"])}',
+        '',
+        '## Paths',
+        '',
+        '| Path | Solver | Safety | Coverage | Blockers |',
+        '| --- | --- | --- | --- | --- |',
+    ]
+    for item in report['paths']:
+        lines.append(
+            f'| `{item["path_id"]}` | `{item["solver_result"]}` | `{item["safety"]}` | '
+            f'`{item["coverage"]}` | {len(item["blocker_ids"])} |'
+        )
+    lines.extend(['', '## Proof Obligations', ''])
+    for item in report['obligations']:
+        lines.append(f'- `{item["id"]}`: `{item["status"]}` - {item["reason"]}')
+    lines.extend(['', '## Blockers', ''])
+    if report['blockers']:
+        for item in report['blockers']:
+            lines.append(f'- `{item["code"]}`: {item["message"]}')
+    else:
+        lines.append('- None')
+    lines.extend(['', '## Evidence Provenance', ''])
+    for item in report['evidence_provenance']:
+        lines.append(
+            f'- `{item["role"]}`: `{item["artifact_id"]}` (`{item["sha256"]}`)'
+        )
+    lines.extend(['', '## Recovery Recommendations', ''])
+    if report['recovery_recommendations']:
+        for item in report['recovery_recommendations']:
+            lines.append(
+                f'- `{item["blocker_code"]}`: '
+                f'{len(item["obligations"])} obligation contract(s)'
+            )
+    else:
+        lines.append('- None')
+    lines.extend(
+        ['', 'The report is generated from hashed analysis artifacts.']
+    )
+    return '\n'.join(lines) + '\n'

@@ -19,7 +19,7 @@ from ..analysis.evidence_coverage import (
     project_evidence_provenance,
     validate_proof_evidence,
 )
-from ..analysis.proof_bundle import build_proof_record
+from ..analysis.proof import build_proof_record
 from ..analysis.symbolic_paths import build_symbolic_path_records
 from ..frontend.ast_artifact import prepare_ast_artifact
 from ..frontend.clang_ast import AstUnit
@@ -32,7 +32,7 @@ from ..frontend.kernel_discovery import discover_kernels
 from ..frontend.profile import load_locked_header_profile
 from ..frontend.target import TargetDescriptor, descriptor_from_path
 from ..modeling.semantic_analysis import analyze_semantic_ast
-from ..reporting.generic_artifact_report import (
+from ..reporting.analysis_report import (
     build_report_record,
     render_markdown,
 )
@@ -723,9 +723,7 @@ def _boundary_contracts(context: CapabilityContext) -> AdapterResult:
         raise CapabilityInputError(
             'semantic artifact must contain a kernel model or analysis format'
         )
-    contracts, graph_gaps = extract_contracts(
-        semantic_payload, semantic_path=context.project_root
-    )
+    contracts, graph_gaps = extract_contracts(semantic_payload)
     semantic_ref = context.artifacts.ref(semantic_id)
     payload = {
         'schema_version': 1,

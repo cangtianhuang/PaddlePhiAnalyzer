@@ -24,74 +24,20 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 from z3 import (
     Bool,
     BoolRef,
     Solver,
-    get_version_string,
     sat,
     unsat,
 )
 
 from ..frontend.artifact_materialization import (
-    MaterializationError,
     canonical_json,
-    project_path,
-    read_json_object,
-    sha256_file,
-    stage_directory,
-    write_json,
 )
 from ..modeling.structured_expression import expression_blockers, lower_to_z3
-from .boundary_contracts import (
-    BoundaryContractBundle,
-    BoundaryContractError,
-)
-from .boundary_contracts import (
-    _load_bundle as _load_contract_bundle,
-)
-
-PATH_SCHEMA_VERSION = 1
-_RECORD = Path('symbolic-paths.json')
-_MANIFEST = Path('symbolic-paths-manifest.json')
-
-
-class SymbolicPathError(ValueError):
-    pass
-
-
-@dataclass(frozen=True)
-class SymbolicPathBundle:
-    path_id: str
-    directory: Path
-    manifest: Path
-    manifest_sha256: str
-    record_sha256: str
-    path_count: int
-    branch_count: int
-    explored_branch_count: int
-    blocker_count: int
-    gap_count: int
-    readiness: str
-
-    def to_dict(self, project_root: Path) -> dict[str, object]:
-        return {
-            'path_id': self.path_id,
-            'directory': self.directory.relative_to(project_root).as_posix(),
-            'manifest': self.manifest.relative_to(project_root).as_posix(),
-            'manifest_sha256': self.manifest_sha256,
-            'record_sha256': self.record_sha256,
-            'path_count': self.path_count,
-            'branch_count': self.branch_count,
-            'explored_branch_count': self.explored_branch_count,
-            'blocker_count': self.blocker_count,
-            'gap_count': self.gap_count,
-            'readiness': self.readiness,
-        }
 
 
 def _canonical(value: object) -> bytes:
@@ -100,28 +46,6 @@ def _canonical(value: object) -> bytes:
 
 def _stable(prefix: str, value: object, length: int = 16) -> str:
     return prefix + hashlib.sha256(_canonical(value)).hexdigest()[:length]
-
-
-def _sha256(path: Path) -> str:
-    try:
-        return sha256_file(path)
-    except MaterializationError as error:
-        raise SymbolicPathError(f'无法读取路径输入：{path}') from error
-
-
-def _read(path: Path, label: str) -> dict[str, Any]:
-    try:
-        value = read_json_object(path, label)
-    except MaterializationError as error:
-        raise SymbolicPathError(f'无法读取{label}：{path}') from error
-    return value
-
-
-def _project_path(root: Path, value: object, label: str) -> Path:
-    try:
-        return project_path(root, value, label)
-    except MaterializationError as error:
-        raise SymbolicPathError(str(error)) from error
 
 
 def _location_key(location: object) -> tuple[str, int, int]:
@@ -456,205 +380,4 @@ def build_symbolic_path_records(
         sorted(unique_gaps.values(), key=lambda item: str(item['gap_id'])),
         branch_count,
         len(decisions),
-    )
-
-
-_build_paths = build_symbolic_path_records
-
-
-def _load_bundle(
-    *, directory: Path, project_root: Path, contracts: BoundaryContractBundle
-) -> SymbolicPathBundle:
-    manifest_path = directory / _MANIFEST
-    record_path = directory / _RECORD
-    manifest = _read(manifest_path, '符号路径 manifest')
-    record = _read(record_path, '符号路径记录')
-    if manifest.get('schema_version') != PATH_SCHEMA_VERSION:
-        raise SymbolicPathError('符号路径 manifest 版本无效')
-    if _sha256(record_path) != (manifest.get('record') or {}).get('sha256'):
-        raise SymbolicPathError('符号路径记录哈希不一致')
-    semantic = manifest.get('semantic')
-    if not isinstance(semantic, dict):
-        raise SymbolicPathError('符号路径缺少语义引用')
-    semantic_path = _project_path(
-        project_root, semantic.get('path'), '语义 artifact'
-    )
-    if _sha256(semantic_path) != semantic.get('sha256'):
-        raise SymbolicPathError('符号路径语义 artifact 发生变化')
-    if manifest.get('contracts') != {
-        'contract_id': contracts.contract_id,
-        'manifest_sha256': contracts.manifest_sha256,
-        'record_sha256': contracts.record_sha256,
-    }:
-        raise SymbolicPathError('符号路径边界契约引用不一致')
-    expected = _build_record(
-        semantic_path=semantic_path,
-        semantic_ref=semantic,
-        contracts=contracts,
-    )
-    if record != expected:
-        raise SymbolicPathError('符号路径记录与输入 artifact 不一致')
-    identity = {
-        'semantic': semantic,
-        'contracts': manifest['contracts'],
-        'paths': expected['paths'],
-        'gaps': expected['gaps'],
-        'coverage': expected['coverage'],
-    }
-    expected_id = (
-        'paths-' + hashlib.sha256(_canonical(identity)).hexdigest()[:24]
-    )
-    if manifest.get('path_id') != expected_id or directory.name != expected_id:
-        raise SymbolicPathError('符号路径稳定身份不一致')
-    summary = manifest.get('record')
-    if not isinstance(summary, dict):
-        raise SymbolicPathError('符号路径摘要无效')
-    counts = {
-        'path_count': len(expected['paths']),
-        'branch_count': expected['coverage']['branch_count'],
-        'explored_branch_count': expected['coverage']['explored_branch_count'],
-        'blocker_count': len(expected['gaps']),
-        'gap_count': len(expected['gaps']),
-        'readiness': expected['readiness'],
-    }
-    for field, value in counts.items():
-        if summary.get(field) != value:
-            raise SymbolicPathError(f'符号路径摘要的 {field} 不一致')
-    return SymbolicPathBundle(
-        path_id=str(manifest['path_id']),
-        directory=directory,
-        manifest=manifest_path,
-        manifest_sha256=_sha256(manifest_path),
-        record_sha256=_sha256(record_path),
-        **counts,
-    )
-
-
-def _build_record(
-    *,
-    semantic_path: Path,
-    semantic_ref: dict[str, object],
-    contracts: BoundaryContractBundle,
-) -> dict[str, object]:
-    semantic = _read(semantic_path, '语义 artifact')
-    model = semantic.get('kernel_model')
-    if not isinstance(model, dict):
-        if (
-            semantic.get('analysis_format')
-            == 'generic-kernel-semantic-model-v1'
-        ):
-            model = semantic
-        else:
-            raise SymbolicPathError('语义 artifact 缺少 generic Kernel model')
-    contract_record = _read(
-        contracts.directory / 'boundary-contracts.json', '边界契约记录'
-    )
-    contract_values = contract_record.get('contracts')
-    upstream_gaps = contract_record.get('gaps')
-    if not isinstance(contract_values, list) or not all(
-        isinstance(item, dict) for item in contract_values
-    ):
-        raise SymbolicPathError('边界契约记录 contracts 字段无效')
-    if not isinstance(upstream_gaps, list) or not all(
-        isinstance(item, dict) for item in upstream_gaps
-    ):
-        raise SymbolicPathError('边界契约记录 gaps 字段无效')
-    paths, gaps, branch_count, explored_branch_count = _build_paths(
-        model=model,
-        contracts=contract_values,
-        upstream_gaps=upstream_gaps,
-    )
-    coverage = {
-        'branch_count': branch_count,
-        'explored_branch_count': explored_branch_count,
-        'path_count': len(paths),
-        'complete': explored_branch_count == branch_count and not gaps,
-    }
-    return {
-        'schema_version': PATH_SCHEMA_VERSION,
-        'semantic': semantic_ref,
-        'contracts': {
-            'contract_id': contracts.contract_id,
-            'manifest_sha256': contracts.manifest_sha256,
-            'record_sha256': contracts.record_sha256,
-        },
-        'solver': {
-            'engine': 'z3',
-            'version': get_version_string(),
-            'timeout_ms': 1000,
-            'sat_means': 'path_constraints_satisfiable_only',
-        },
-        'paths': paths,
-        'gaps': gaps,
-        'coverage': coverage,
-        'readiness': 'complete' if not gaps else 'with_gaps',
-    }
-
-
-def prepare_symbolic_paths(
-    *, project_root: Path, semantic: Path, contracts: Path
-) -> SymbolicPathBundle:
-    root = project_root.resolve()
-    semantic_path = _project_path(root, semantic, '语义 artifact')
-    contracts_directory = _project_path(root, contracts, '边界契约目录')
-    try:
-        contract_bundle = _load_contract_bundle(
-            directory=contracts_directory, project_root=root
-        )
-    except BoundaryContractError as error:
-        raise SymbolicPathError(str(error)) from error
-    semantic_ref = {
-        'path': semantic_path.relative_to(root).as_posix(),
-        'sha256': _sha256(semantic_path),
-    }
-    contract_reference = {
-        'contract_id': contract_bundle.contract_id,
-        'manifest_sha256': contract_bundle.manifest_sha256,
-        'record_sha256': contract_bundle.record_sha256,
-    }
-    record = _build_record(
-        semantic_path=semantic_path,
-        semantic_ref=semantic_ref,
-        contracts=contract_bundle,
-    )
-    identity = {
-        'semantic': semantic_ref,
-        'contracts': contract_reference,
-        'paths': record['paths'],
-        'gaps': record['gaps'],
-        'coverage': record['coverage'],
-    }
-    path_id = 'paths-' + hashlib.sha256(_canonical(identity)).hexdigest()[:24]
-    root_directory = root / '.workspace' / 'symbolic-paths'
-    root_directory.mkdir(parents=True, exist_ok=True)
-    directory = root_directory / path_id
-    if directory.exists():
-        return _load_bundle(
-            directory=directory, project_root=root, contracts=contract_bundle
-        )
-    with stage_directory(directory, prefix='.symbolic-paths.') as temporary:
-        record_path = temporary / _RECORD
-        write_json(record_path, record)
-        summary = {
-            'path': _RECORD.as_posix(),
-            'sha256': _sha256(record_path),
-            'path_count': len(record['paths']),
-            'branch_count': record['coverage']['branch_count'],
-            'explored_branch_count': record['coverage'][
-                'explored_branch_count'
-            ],
-            'blocker_count': len(record['gaps']),
-            'gap_count': len(record['gaps']),
-            'readiness': record['readiness'],
-        }
-        manifest = {
-            'schema_version': PATH_SCHEMA_VERSION,
-            'path_id': path_id,
-            'semantic': semantic_ref,
-            'contracts': contract_reference,
-            'record': summary,
-        }
-        write_json(temporary / _MANIFEST, manifest)
-    return _load_bundle(
-        directory=directory, project_root=root, contracts=contract_bundle
     )

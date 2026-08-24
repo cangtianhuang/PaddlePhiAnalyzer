@@ -17,18 +17,10 @@
 from __future__ import annotations
 
 import hashlib
-from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 from ..frontend.artifact_materialization import (
-    MaterializationError,
     canonical_json,
-    project_path,
-    read_json_object,
-    sha256_file,
-    stage_directory,
-    write_json,
 )
 from ..modeling.integer_ranges import domain_for_type, interval_fits
 from ..modeling.structured_expression import (
@@ -36,67 +28,13 @@ from ..modeling.structured_expression import (
     is_structured_expression,
 )
 
-CONTRACT_SCHEMA_VERSION = 1
-_RECORD = Path('boundary-contracts.json')
-_MANIFEST = Path('boundary-contracts-manifest.json')
-
 
 class BoundaryContractError(ValueError):
     pass
 
 
-@dataclass(frozen=True)
-class BoundaryContractBundle:
-    contract_id: str
-    directory: Path
-    manifest: Path
-    manifest_sha256: str
-    record_sha256: str
-    contract_count: int
-    observed_count: int
-    unknown_count: int
-    gap_count: int
-    readiness: str
-
-    def to_dict(self, project_root: Path) -> dict[str, object]:
-        return {
-            'contract_id': self.contract_id,
-            'directory': self.directory.relative_to(project_root).as_posix(),
-            'manifest': self.manifest.relative_to(project_root).as_posix(),
-            'manifest_sha256': self.manifest_sha256,
-            'record_sha256': self.record_sha256,
-            'contract_count': self.contract_count,
-            'observed_count': self.observed_count,
-            'unknown_count': self.unknown_count,
-            'gap_count': self.gap_count,
-            'readiness': self.readiness,
-        }
-
-
 def _canonical(value: object) -> bytes:
     return canonical_json(value)
-
-
-def _sha256(path: Path) -> str:
-    try:
-        return sha256_file(path)
-    except MaterializationError as error:
-        raise BoundaryContractError(f'无法读取语义 artifact：{path}') from error
-
-
-def _read(path: Path, label: str) -> dict[str, Any]:
-    try:
-        value = read_json_object(path, label)
-    except MaterializationError as error:
-        raise BoundaryContractError(f'无法读取{label}：{path}') from error
-    return value
-
-
-def _path(root: Path, value: str, label: str) -> Path:
-    try:
-        return project_path(root, value, label)
-    except MaterializationError as error:
-        raise BoundaryContractError(str(error)) from error
 
 
 def _stable(prefix: str, value: object) -> str:
@@ -194,7 +132,7 @@ def _cast_status(cast: dict[str, object]) -> str:
 
 
 def extract_contracts(
-    semantic: dict[str, Any], *, semantic_path: Path
+    semantic: dict[str, Any],
 ) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
     model = semantic.get('kernel_model')
     if not isinstance(model, dict):
@@ -902,144 +840,3 @@ def extract_contracts(
     contracts.sort(key=lambda item: str(item['contract_id']))
     gaps.sort(key=lambda item: str(item['gap_id']))
     return contracts, gaps
-
-
-_extract_contracts = extract_contracts
-
-
-def _load_bundle(
-    *, directory: Path, project_root: Path
-) -> BoundaryContractBundle:
-    manifest_path = directory / _MANIFEST
-    record_path = directory / _RECORD
-    manifest = _read(manifest_path, '边界契约 manifest')
-    record = _read(record_path, '边界契约记录')
-    if set(manifest) != {
-        'schema_version',
-        'contract_id',
-        'semantic',
-        'record',
-    }:
-        raise BoundaryContractError('边界契约 manifest 字段无效')
-    if manifest.get('schema_version') != CONTRACT_SCHEMA_VERSION:
-        raise BoundaryContractError('边界契约 manifest 版本无效')
-    semantic = manifest.get('semantic')
-    summary = manifest.get('record')
-    if not isinstance(semantic, dict) or not isinstance(summary, dict):
-        raise BoundaryContractError('边界契约 manifest 结构无效')
-    if _sha256(record_path) != summary.get('sha256'):
-        raise BoundaryContractError('边界契约记录哈希不一致')
-    semantic_path = _path(
-        project_root, str(semantic.get('path')), '语义 artifact'
-    )
-    if _sha256(semantic_path) != semantic.get('sha256'):
-        raise BoundaryContractError('语义 artifact 发生变化')
-    expected_contracts, expected_gaps = _extract_contracts(
-        _read(semantic_path, '语义 artifact'), semantic_path=semantic_path
-    )
-    expected_record = {
-        'schema_version': CONTRACT_SCHEMA_VERSION,
-        'semantic': semantic,
-        'contracts': expected_contracts,
-        'gaps': expected_gaps,
-        'readiness': 'with_gaps' if expected_gaps else 'complete',
-    }
-    if record != expected_record:
-        raise BoundaryContractError('边界契约记录与语义 artifact 不一致')
-    identity = {
-        'semantic': semantic,
-        'contracts': expected_contracts,
-        'gaps': expected_gaps,
-        'readiness': expected_record['readiness'],
-    }
-    contract_id = manifest.get('contract_id')
-    expected_id = (
-        'contracts-' + hashlib.sha256(_canonical(identity)).hexdigest()[:24]
-    )
-    if contract_id != expected_id or directory.name != contract_id:
-        raise BoundaryContractError('边界契约稳定身份不一致')
-    counts = {
-        'contract_count': len(expected_contracts),
-        'observed_count': sum(
-            item['status'] == 'observed' for item in expected_contracts
-        ),
-        'unknown_count': sum(
-            item['status'] == 'unknown' for item in expected_contracts
-        ),
-        'gap_count': len(expected_gaps),
-        'readiness': expected_record['readiness'],
-    }
-    if summary.get('path') != _RECORD.as_posix() or summary.get(
-        'sha256'
-    ) != _sha256(record_path):
-        raise BoundaryContractError('边界契约摘要无效')
-    for field, value in counts.items():
-        if summary.get(field) != value:
-            raise BoundaryContractError(f'边界契约摘要的 {field} 不一致')
-    return BoundaryContractBundle(
-        contract_id=str(contract_id),
-        directory=directory,
-        manifest=manifest_path,
-        manifest_sha256=_sha256(manifest_path),
-        record_sha256=_sha256(record_path),
-        **counts,
-    )
-
-
-def prepare_boundary_contracts(
-    *, project_root: Path, semantic: Path
-) -> BoundaryContractBundle:
-    root = project_root.resolve()
-    semantic_path = _path(root, str(semantic), '语义 artifact')
-    semantic_ref = {
-        'path': semantic_path.relative_to(root).as_posix(),
-        'sha256': _sha256(semantic_path),
-    }
-    contracts, gaps = _extract_contracts(
-        _read(semantic_path, '语义 artifact'), semantic_path=semantic_path
-    )
-    readiness = 'with_gaps' if gaps else 'complete'
-    identity = {
-        'semantic': semantic_ref,
-        'contracts': contracts,
-        'gaps': gaps,
-        'readiness': readiness,
-    }
-    contract_id = (
-        'contracts-' + hashlib.sha256(_canonical(identity)).hexdigest()[:24]
-    )
-    root_directory = root / '.workspace' / 'boundary-contracts'
-    root_directory.mkdir(parents=True, exist_ok=True)
-    directory = root_directory / contract_id
-    if directory.exists():
-        return _load_bundle(directory=directory, project_root=root)
-    with stage_directory(directory, prefix='.boundary-contracts.') as temporary:
-        record = {
-            'schema_version': CONTRACT_SCHEMA_VERSION,
-            'semantic': semantic_ref,
-            'contracts': contracts,
-            'gaps': gaps,
-            'readiness': readiness,
-        }
-        record_path = temporary / _RECORD
-        write_json(record_path, record)
-        manifest = {
-            'schema_version': CONTRACT_SCHEMA_VERSION,
-            'contract_id': contract_id,
-            'semantic': semantic_ref,
-            'record': {
-                'path': _RECORD.as_posix(),
-                'sha256': _sha256(record_path),
-                'contract_count': len(contracts),
-                'observed_count': sum(
-                    item['status'] == 'observed' for item in contracts
-                ),
-                'unknown_count': sum(
-                    item['status'] == 'unknown' for item in contracts
-                ),
-                'gap_count': len(gaps),
-                'readiness': readiness,
-            },
-        }
-        write_json(temporary / _MANIFEST, manifest)
-    return _load_bundle(directory=directory, project_root=root)
