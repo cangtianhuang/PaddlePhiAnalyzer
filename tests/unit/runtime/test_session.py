@@ -25,6 +25,7 @@ from paddle_phi_analyzer.runtime.execution import (
     ExecutionRequest,
     ExplorerRuntime,
 )
+from paddle_phi_analyzer.runtime.objectives import ObjectiveBinding
 from paddle_phi_analyzer.runtime.session_contracts import SessionPolicy
 from paddle_phi_analyzer.runtime.session_store import SessionStore
 
@@ -104,12 +105,51 @@ def _config(root: Path) -> tuple[Path, Path, Path]:
         ),
         encoding='utf-8',
     )
+    objective = configs / 'objective.json'
+    objective.write_text(
+        json.dumps(
+            {
+                'schema_version': 1,
+                'objective_id': 'boundary-safety-v1',
+                'version': '1',
+                'description': 'fixture objective',
+                'applicability': {
+                    'target_kind': ['kernel'],
+                    'backend': ['GPU'],
+                    'layout': ['ALL_LAYOUT'],
+                    'dtype': ['float'],
+                },
+                'obligations': [
+                    {
+                        'id': 'boundary',
+                        'description': 'fixture boundary obligation',
+                        'rule_id': 'boundary-safety',
+                        'required_evidence': [
+                            {'kind': 'semantic', 'schema': 'semantic-v1'}
+                        ],
+                    }
+                ],
+                'allowed_results': [
+                    'BUG',
+                    'CLEAN_REJECT',
+                    'SUPPORTED_STATIC',
+                    'UNKNOWN',
+                ],
+            }
+        ),
+        encoding='utf-8',
+    )
     return source_lock, target, profile
 
 
 def test_session_create_persists_identity_policy_and_event(tmp_path):
     source_lock, target, profile = _config(tmp_path)
-    record = SessionStore(tmp_path).create(source_lock, target, profile)
+    record = SessionStore(tmp_path).create(
+        source_lock,
+        target,
+        profile,
+        objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
+    )
 
     assert record.status == 'OPEN'
     assert record.identity.target_id == 'fixture-target'
@@ -130,7 +170,53 @@ def test_session_create_rejects_commit_mismatch(tmp_path):
     with pytest.raises(
         ContractError, match='profile and source lock commits differ'
     ):
+        SessionStore(tmp_path).create(
+            source_lock,
+            target,
+            profile,
+            objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
+        )
+
+
+def test_session_create_requires_explicit_objective_lock(tmp_path):
+    source_lock, target, profile = _config(tmp_path)
+
+    with pytest.raises(TypeError, match='objective_lock_paths'):
         SessionStore(tmp_path).create(source_lock, target, profile)
+
+
+def test_session_create_persists_objective_binding_and_artifact(tmp_path):
+    source_lock, target, profile = _config(tmp_path)
+    store = SessionStore(tmp_path)
+    record = store.create(
+        source_lock,
+        target,
+        profile,
+        objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
+    )
+
+    binding = record.policy.objective_bindings[0]
+    assert binding.objective_id == 'boundary-safety-v1'
+    assert binding.path == 'configs/objective.json'
+    payload = store.artifacts.load(binding.artifact_id)
+    assert payload['payload']['objective_id'] == binding.objective_id
+    assert payload['manifest']['artifact']['schema'] == 'objective-v1'
+
+
+def test_session_create_rejects_inapplicable_objective(tmp_path):
+    source_lock, target, profile = _config(tmp_path)
+    objective = tmp_path / 'configs' / 'objective.json'
+    payload = json.loads(objective.read_text(encoding='utf-8'))
+    payload['applicability'] = {'backend': ['CPU']}
+    objective.write_text(json.dumps(payload), encoding='utf-8')
+
+    with pytest.raises(ContractError, match='does not apply to target'):
+        SessionStore(tmp_path).create(
+            source_lock,
+            target,
+            profile,
+            objective_lock_paths=(objective,),
+        )
 
 
 def test_content_addressed_contracts_and_policy_are_structured():
@@ -178,7 +264,16 @@ def test_content_addressed_contracts_and_policy_are_structured():
             required_evidence=(),
             prohibited_assumptions=('do not guess',),
         )
-    assert SessionPolicy(('objective',), ('target.cu',)).read_only is True
+    binding = ObjectiveBinding(
+        objective_id='objective',
+        version='1',
+        path='objective.json',
+        sha256='a' * 64,
+        artifact_id='artifact-objective',
+        artifact_sha256='b' * 64,
+    )
+    policy = SessionPolicy((binding,), ('target.cu',))
+    assert policy.read_only is True
 
 
 def test_empty_registry_reports_recoverable_block_without_throwing():
@@ -221,7 +316,12 @@ def test_session_append_updates_graph_and_audit(tmp_path):
         'PD_REGISTER_KERNEL(fixture, GPU, ALL_LAYOUT, Kernel, float) {}\n',
         encoding='utf-8',
     )
-    record = SessionStore(tmp_path).create(source_lock, target, profile)
+    record = SessionStore(tmp_path).create(
+        source_lock,
+        target,
+        profile,
+        objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
+    )
     artifacts = ArtifactStore(tmp_path)
     ref = artifacts.put_json(
         'ast',
@@ -266,7 +366,12 @@ def test_scope_expansion_requires_source_and_stays_inside_root(tmp_path):
     )
     shared.write_text('shared\n', encoding='utf-8')
     store = SessionStore(tmp_path)
-    record = store.create(source_lock, target, profile)
+    record = store.create(
+        source_lock,
+        target,
+        profile,
+        objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
+    )
     runtime = ExplorerRuntime(tmp_path, store=store)
     blocked = runtime.execute(
         ExecutionRequest(
@@ -316,7 +421,12 @@ def test_audit_freezes_session_when_claim_is_tampered(tmp_path):
         encoding='utf-8',
     )
     store = SessionStore(tmp_path)
-    record = store.create(source_lock, target, profile)
+    record = store.create(
+        source_lock,
+        target,
+        profile,
+        objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
+    )
     result = CapabilityResult(
         capability_id='probe',
         status='ok',
@@ -337,7 +447,12 @@ def test_audit_freezes_session_when_claim_is_tampered(tmp_path):
 def test_session_finalize_accepts_unknown_acceptance_result(tmp_path):
     source_lock, target, profile = _config(tmp_path)
     store = SessionStore(tmp_path)
-    record = store.create(source_lock, target, profile)
+    record = store.create(
+        source_lock,
+        target,
+        profile,
+        objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
+    )
     acceptance = store.artifacts.put_json(
         'acceptance',
         'acceptance-gate-v1',
@@ -373,7 +488,12 @@ def test_session_finalize_accepts_deterministic_acceptance_results(
 ):
     source_lock, target, profile = _config(tmp_path)
     store = SessionStore(tmp_path)
-    record = store.create(source_lock, target, profile)
+    record = store.create(
+        source_lock,
+        target,
+        profile,
+        objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
+    )
     acceptance = store.artifacts.put_json(
         'acceptance',
         'acceptance-gate-v1',

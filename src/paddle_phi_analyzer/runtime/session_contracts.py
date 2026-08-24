@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .contract_primitives import (
-    CONTRACT_VERSION,
-    ContractError,
-)
+from .contract_primitives import ContractError
+from .objectives import ObjectiveBinding
+
+SESSION_CONTRACT_VERSION = 2
 
 
 @dataclass(frozen=True)
@@ -40,7 +40,7 @@ class SessionIdentity:
 class SessionPolicy:
     """Immutable safety policy fixed when a session is created."""
 
-    objective_ids: tuple[str, ...]
+    objective_bindings: tuple[ObjectiveBinding, ...]
     scope_roots: tuple[str, ...]
     allow_scope_expansion: bool = True
     read_only: bool = True
@@ -55,16 +55,13 @@ class SessionPolicy:
     max_artifacts: int = 4096
 
     def __post_init__(self) -> None:
-        if (
-            not self.objective_ids
-            or len(self.objective_ids) != len(set(self.objective_ids))
-            or not all(
-                isinstance(item, str) and item for item in self.objective_ids
-            )
-        ):
-            raise ContractError(
-                'policy objective_ids must be unique and non-empty'
-            )
+        if not self.objective_bindings:
+            raise ContractError('policy objective bindings are required')
+        objective_ids = tuple(
+            item.objective_id for item in self.objective_bindings
+        )
+        if len(objective_ids) != len(set(objective_ids)):
+            raise ContractError('policy objective IDs must be unique')
         if (
             not self.scope_roots
             or len(self.scope_roots) != len(set(self.scope_roots))
@@ -82,7 +79,9 @@ class SessionPolicy:
 
     def to_dict(self) -> dict[str, object]:
         return {
-            'objective_ids': list(self.objective_ids),
+            'objective_bindings': [
+                item.to_dict() for item in self.objective_bindings
+            ],
             'scope_roots': list(self.scope_roots),
             'allow_scope_expansion': self.allow_scope_expansion,
             'read_only': self.read_only,
@@ -90,6 +89,10 @@ class SessionPolicy:
             'max_scope_files': self.max_scope_files,
             'max_artifacts': self.max_artifacts,
         }
+
+    @property
+    def objective_ids(self) -> tuple[str, ...]:
+        return tuple(item.objective_id for item in self.objective_bindings)
 
 
 @dataclass(frozen=True)
@@ -110,7 +113,7 @@ class SessionRecord:
 
     def to_dict(self) -> dict[str, object]:
         return {
-            'schema_version': CONTRACT_VERSION,
+            'schema_version': SESSION_CONTRACT_VERSION,
             'session_id': self.session_id,
             'status': self.status,
             'identity': self.identity.to_dict(),

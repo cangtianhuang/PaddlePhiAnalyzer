@@ -88,8 +88,41 @@ def _session(tmp_path):
         ),
         encoding='utf-8',
     )
+    (configs / 'objective.json').write_text(
+        json.dumps(
+            {
+                'schema_version': 1,
+                'objective_id': 'boundary-safety-v1',
+                'version': '1',
+                'description': 'fixture objective',
+                'applicability': {'target_kind': ['kernel']},
+                'obligations': [
+                    {
+                        'id': 'boundary',
+                        'description': 'fixture obligation',
+                        'rule_id': 'boundary-safety',
+                        'required_evidence': [
+                            {'kind': 'semantic', 'schema': 'semantic-v1'}
+                        ],
+                    }
+                ],
+                'allowed_results': [
+                    'BUG',
+                    'CLEAN_REJECT',
+                    'SUPPORTED_STATIC',
+                    'UNKNOWN',
+                ],
+            }
+        ),
+        encoding='utf-8',
+    )
     store = SessionStore(tmp_path)
-    session = store.create(source_lock, target, profile)
+    session = store.create(
+        source_lock,
+        target,
+        profile,
+        objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
+    )
     artifact = store.artifacts.put_json(
         'semantic',
         'semantic-v1',

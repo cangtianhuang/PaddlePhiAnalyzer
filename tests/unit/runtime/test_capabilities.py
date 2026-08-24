@@ -94,6 +94,34 @@ def _session_root(root: Path) -> tuple[Path, Path, Path]:
         ),
         encoding='utf-8',
     )
+    (configs / 'objective.json').write_text(
+        json.dumps(
+            {
+                'schema_version': 1,
+                'objective_id': 'boundary-safety-v1',
+                'version': '1',
+                'description': 'fixture objective',
+                'applicability': {'target_kind': ['kernel']},
+                'obligations': [
+                    {
+                        'id': 'boundary',
+                        'description': 'fixture obligation',
+                        'rule_id': 'boundary-safety',
+                        'required_evidence': [
+                            {'kind': 'semantic', 'schema': 'semantic-v1'}
+                        ],
+                    }
+                ],
+                'allowed_results': [
+                    'BUG',
+                    'CLEAN_REJECT',
+                    'SUPPORTED_STATIC',
+                    'UNKNOWN',
+                ],
+            }
+        ),
+        encoding='utf-8',
+    )
     return source_lock, target, profile
 
 
@@ -137,7 +165,12 @@ def test_descriptor_exposes_versioned_contract_projection():
 def test_external_contract_is_explicit_and_preserves_unknown_effects(tmp_path):
     source_lock, target, profile = _session_root(tmp_path)
     store = SessionStore(tmp_path)
-    session = store.create(source_lock, target, profile)
+    session = store.create(
+        source_lock,
+        target,
+        profile,
+        objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
+    )
     runtime = ExplorerRuntime(tmp_path, store=store)
     parameters = {
         'contract_kind': 'public-api',
@@ -172,7 +205,12 @@ def test_external_contract_is_explicit_and_preserves_unknown_effects(tmp_path):
 def test_registry_rejects_declared_output_schema_mismatch(tmp_path):
     source_lock, target, profile = _session_root(tmp_path)
     store = SessionStore(tmp_path)
-    session = store.create(source_lock, target, profile)
+    session = store.create(
+        source_lock,
+        target,
+        profile,
+        objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
+    )
     wrong = store.artifacts.put_json(
         'derived',
         'wrong-v1',
@@ -209,7 +247,12 @@ def test_registry_rejects_declared_output_schema_mismatch(tmp_path):
 def test_registry_enforces_session_effect_policy_before_handler(tmp_path):
     source_lock, target, profile = _session_root(tmp_path)
     store = SessionStore(tmp_path)
-    session = store.create(source_lock, target, profile)
+    session = store.create(
+        source_lock,
+        target,
+        profile,
+        objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
+    )
     registry = CapabilityRegistry(register_defaults=False)
     called = []
 
@@ -243,7 +286,12 @@ def test_registry_enforces_session_effect_policy_before_handler(tmp_path):
 def test_registry_rejects_invocation_after_session_finalization(tmp_path):
     source_lock, target, profile = _session_root(tmp_path)
     store = SessionStore(tmp_path)
-    session = store.create(source_lock, target, profile)
+    session = store.create(
+        source_lock,
+        target,
+        profile,
+        objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
+    )
     acceptance = store.artifacts.put_json(
         'acceptance',
         'acceptance-gate-v1',
@@ -293,7 +341,12 @@ def test_registry_rejects_invocation_after_session_finalization(tmp_path):
 def test_registry_rejects_undeclared_output_artifact_kind(tmp_path):
     source_lock, target, profile = _session_root(tmp_path)
     store = SessionStore(tmp_path)
-    session = store.create(source_lock, target, profile)
+    session = store.create(
+        source_lock,
+        target,
+        profile,
+        objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
+    )
     registry = CapabilityRegistry(register_defaults=False)
 
     def handler(context: CapabilityContext) -> CapabilityResult:
@@ -337,7 +390,12 @@ def test_registry_rejects_undeclared_output_artifact_kind(tmp_path):
 def test_registry_rejects_undeclared_input_artifact_kind(tmp_path):
     source_lock, target, profile = _session_root(tmp_path)
     store = SessionStore(tmp_path)
-    session = store.create(source_lock, target, profile)
+    session = store.create(
+        source_lock,
+        target,
+        profile,
+        objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
+    )
     input_ref = store.artifacts.put_json(
         'unexpected',
         'unexpected-v1',
@@ -382,7 +440,12 @@ def test_registry_rejects_undeclared_input_artifact_kind(tmp_path):
 def test_inventory_capability_writes_artifact_and_session_graph(tmp_path):
     source_lock, target, profile = _session_root(tmp_path)
     store = SessionStore(tmp_path)
-    session = store.create(source_lock, target, profile)
+    session = store.create(
+        source_lock,
+        target,
+        profile,
+        objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
+    )
     context = CapabilityContext(
         project_root=tmp_path,
         session=session,
@@ -406,7 +469,12 @@ def test_inventory_capability_writes_artifact_and_session_graph(tmp_path):
 def test_kernel_discovery_consumes_inventory_lineage(tmp_path):
     source_lock, target, profile = _session_root(tmp_path)
     store = SessionStore(tmp_path)
-    session = store.create(source_lock, target, profile)
+    session = store.create(
+        source_lock,
+        target,
+        profile,
+        objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
+    )
     context = CapabilityContext(
         project_root=tmp_path,
         session=session,
@@ -450,7 +518,12 @@ def test_kernel_discovery_consumes_inventory_lineage(tmp_path):
 def test_changed_inventory_source_becomes_integrity_error_and_freezes(tmp_path):
     source_lock, target, profile = _session_root(tmp_path)
     store = SessionStore(tmp_path)
-    session = store.create(source_lock, target, profile)
+    session = store.create(
+        source_lock,
+        target,
+        profile,
+        objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
+    )
     inventory = CapabilityRegistry().invoke(
         'frontend.inventory',
         {'path': '.workspace/paddle/paddle/kernel.cu'},
@@ -491,7 +564,12 @@ def test_changed_inventory_source_becomes_integrity_error_and_freezes(tmp_path):
 def test_semantic_lower_consumes_ast_artifact_and_keeps_gaps(tmp_path):
     source_lock, target, profile = _session_root(tmp_path)
     store = SessionStore(tmp_path)
-    session = store.create(source_lock, target, profile)
+    session = store.create(
+        source_lock,
+        target,
+        profile,
+        objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
+    )
     ast_payload = {
         'ast': {
             'source': str(
@@ -548,7 +626,12 @@ def test_boundary_contracts_consumes_semantic_artifact_and_preserves_gaps(
 ):
     source_lock, target, profile = _session_root(tmp_path)
     store = SessionStore(tmp_path)
-    session = store.create(source_lock, target, profile)
+    session = store.create(
+        source_lock,
+        target,
+        profile,
+        objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
+    )
     semantic = store.artifacts.put_json(
         'semantic-model',
         'generic-kernel-semantic-model-v1',
@@ -610,7 +693,12 @@ def test_boundary_contracts_consumes_semantic_artifact_and_preserves_gaps(
 def test_symbolic_paths_bind_semantic_and_contract_artifacts(tmp_path):
     source_lock, target, profile = _session_root(tmp_path)
     store = SessionStore(tmp_path)
-    session = store.create(source_lock, target, profile)
+    session = store.create(
+        source_lock,
+        target,
+        profile,
+        objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
+    )
     semantic = store.artifacts.put_json(
         'semantic-model',
         'generic-kernel-semantic-model-v1',
@@ -708,7 +796,12 @@ def test_generic_proof_consumes_evidence_artifacts_and_preserves_unknown(
 ):
     source_lock, target, profile = _session_root(tmp_path)
     store = SessionStore(tmp_path)
-    session = store.create(source_lock, target, profile)
+    session = store.create(
+        source_lock,
+        target,
+        profile,
+        objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
+    )
     semantic = store.artifacts.put_json(
         'semantic-model',
         'generic-kernel-semantic-model-v1',
@@ -791,7 +884,12 @@ def test_generic_proof_consumes_evidence_artifacts_and_preserves_unknown(
 def test_generic_report_consumes_proof_lineage_without_temp_paths(tmp_path):
     source_lock, target, profile = _session_root(tmp_path)
     store = SessionStore(tmp_path)
-    session = store.create(source_lock, target, profile)
+    session = store.create(
+        source_lock,
+        target,
+        profile,
+        objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
+    )
     semantic = store.artifacts.put_json(
         'semantic-model',
         'generic-kernel-semantic-model-v1',
@@ -933,7 +1031,12 @@ def test_generic_report_consumes_proof_lineage_without_temp_paths(tmp_path):
 def test_acceptance_evaluates_proof_and_allows_unknown_result(tmp_path):
     source_lock, target, profile = _session_root(tmp_path)
     store = SessionStore(tmp_path)
-    session = store.create(source_lock, target, profile)
+    session = store.create(
+        source_lock,
+        target,
+        profile,
+        objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
+    )
     semantic_input = store.artifacts.put_json(
         'semantic-model',
         'generic-kernel-semantic-model-v1',
@@ -1098,7 +1201,12 @@ def _minimal_proof(store, session, result: str):
 def test_evidence_conflict_reconciliation_and_acceptance(tmp_path):
     source_lock, target, profile = _session_root(tmp_path)
     store = SessionStore(tmp_path)
-    session = store.create(source_lock, target, profile)
+    session = store.create(
+        source_lock,
+        target,
+        profile,
+        objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
+    )
     left = store.artifacts.put_json(
         'evidence-left',
         'evidence-v1',
@@ -1205,7 +1313,12 @@ def test_evidence_conflict_reconciliation_and_acceptance(tmp_path):
 def test_unresolved_conflict_downgrades_acceptance_to_unknown(tmp_path):
     source_lock, target, profile = _session_root(tmp_path)
     store = SessionStore(tmp_path)
-    session = store.create(source_lock, target, profile)
+    session = store.create(
+        source_lock,
+        target,
+        profile,
+        objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
+    )
     left = store.artifacts.put_json(
         'evidence-left',
         'evidence-v1',
@@ -1268,7 +1381,12 @@ def test_unresolved_conflict_downgrades_acceptance_to_unknown(tmp_path):
 def test_acceptance_preserves_bug_and_clean_reject_outcomes(tmp_path):
     source_lock, target, profile = _session_root(tmp_path)
     store = SessionStore(tmp_path)
-    session = store.create(source_lock, target, profile)
+    session = store.create(
+        source_lock,
+        target,
+        profile,
+        objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
+    )
     registry = CapabilityRegistry()
     for result in ('bug', 'clean_reject'):
         proof = _minimal_proof(store, session, result)
@@ -1295,7 +1413,12 @@ def test_acceptance_preserves_bug_and_clean_reject_outcomes(tmp_path):
 def test_optional_evidence_review_is_append_only(tmp_path):
     source_lock, target, profile = _session_root(tmp_path)
     store = SessionStore(tmp_path)
-    session = store.create(source_lock, target, profile)
+    session = store.create(
+        source_lock,
+        target,
+        profile,
+        objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
+    )
     evidence = store.artifacts.put_json(
         'evidence',
         'evidence-v1',
@@ -1327,7 +1450,12 @@ def test_optional_evidence_review_is_append_only(tmp_path):
 def test_explorer_can_choose_capabilities_in_reverse_order_and_branch(tmp_path):
     source_lock, target, profile = _session_root(tmp_path)
     store = SessionStore(tmp_path)
-    session = store.create(source_lock, target, profile)
+    session = store.create(
+        source_lock,
+        target,
+        profile,
+        objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
+    )
     registry = CapabilityRegistry(register_defaults=False)
 
     def register_probe(capability_id: str) -> None:
@@ -1408,7 +1536,12 @@ def test_explorer_can_record_recoverable_failure_then_switch_capability(
 ):
     source_lock, target, profile = _session_root(tmp_path)
     store = SessionStore(tmp_path)
-    session = store.create(source_lock, target, profile)
+    session = store.create(
+        source_lock,
+        target,
+        profile,
+        objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
+    )
     registry = CapabilityRegistry(register_defaults=False)
 
     def failing_handler(_: CapabilityContext) -> CapabilityResult:
@@ -1488,7 +1621,12 @@ def test_explorer_can_record_recoverable_failure_then_switch_capability(
 def test_lineage_mismatch_blocks_without_freezing_session(tmp_path):
     source_lock, target, profile = _session_root(tmp_path)
     store = SessionStore(tmp_path)
-    session = store.create(source_lock, target, profile)
+    session = store.create(
+        source_lock,
+        target,
+        profile,
+        objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
+    )
     semantic_a = store.artifacts.put_json(
         'semantic-model',
         'generic-kernel-semantic-model-v1',
@@ -1552,7 +1690,12 @@ def test_lineage_mismatch_blocks_without_freezing_session(tmp_path):
 def test_inventory_capability_preserves_scope_block(tmp_path):
     source_lock, target, profile = _session_root(tmp_path)
     store = SessionStore(tmp_path)
-    session = store.create(source_lock, target, profile)
+    session = store.create(
+        source_lock,
+        target,
+        profile,
+        objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
+    )
     context = CapabilityContext(
         project_root=tmp_path,
         session=session,

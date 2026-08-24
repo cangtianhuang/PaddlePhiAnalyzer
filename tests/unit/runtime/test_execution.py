@@ -119,13 +119,46 @@ def _session_root(root: Path) -> tuple[Path, Path, Path]:
         ),
         encoding='utf-8',
     )
+    (configs / 'objective.json').write_text(
+        json.dumps(
+            {
+                'schema_version': 1,
+                'objective_id': 'boundary-safety-v1',
+                'version': '1',
+                'description': 'fixture objective',
+                'applicability': {'target_kind': ['kernel']},
+                'obligations': [
+                    {
+                        'id': 'boundary',
+                        'description': 'fixture obligation',
+                        'rule_id': 'boundary-safety',
+                        'required_evidence': [
+                            {'kind': 'semantic', 'schema': 'semantic-v1'}
+                        ],
+                    }
+                ],
+                'allowed_results': [
+                    'BUG',
+                    'CLEAN_REJECT',
+                    'SUPPORTED_STATIC',
+                    'UNKNOWN',
+                ],
+            }
+        ),
+        encoding='utf-8',
+    )
     return source_lock, target, profile
 
 
 def test_execution_materializes_staged_output_and_returns_receipt(tmp_path):
     source_lock, target, profile = _session_root(tmp_path)
     store = SessionStore(tmp_path)
-    session = store.create(source_lock, target, profile)
+    session = store.create(
+        source_lock,
+        target,
+        profile,
+        objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
+    )
     registry = CapabilityRegistry(register_defaults=False)
 
     def handler(context: CapabilityContext) -> AdapterResult:
@@ -175,7 +208,12 @@ def test_execution_materializes_staged_output_and_returns_receipt(tmp_path):
 def test_execution_materializes_untrusted_draft_with_runtime_identity(tmp_path):
     source_lock, target, profile = _session_root(tmp_path)
     store = SessionStore(tmp_path)
-    session = store.create(source_lock, target, profile)
+    session = store.create(
+        source_lock,
+        target,
+        profile,
+        objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
+    )
     registry = CapabilityRegistry(register_defaults=False)
 
     def handler(_: CapabilityContext) -> AdapterResult:
@@ -225,7 +263,12 @@ def test_execution_materializes_untrusted_draft_with_runtime_identity(tmp_path):
 def test_execution_rejects_draft_fabricated_input_and_path(tmp_path):
     source_lock, target, profile = _session_root(tmp_path)
     store = SessionStore(tmp_path)
-    session = store.create(source_lock, target, profile)
+    session = store.create(
+        source_lock,
+        target,
+        profile,
+        objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
+    )
     registry = CapabilityRegistry(register_defaults=False)
 
     def handler(context: CapabilityContext) -> AdapterResult:
@@ -270,7 +313,12 @@ def test_execution_rejects_draft_fabricated_input_and_path(tmp_path):
 def test_execution_rejects_draft_path_leak(tmp_path):
     source_lock, target, profile = _session_root(tmp_path)
     store = SessionStore(tmp_path)
-    session = store.create(source_lock, target, profile)
+    session = store.create(
+        source_lock,
+        target,
+        profile,
+        objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
+    )
     registry = CapabilityRegistry(register_defaults=False)
 
     def handler(_: CapabilityContext) -> AdapterResult:
@@ -313,7 +361,12 @@ def test_execution_rejects_draft_path_leak(tmp_path):
 def test_execution_uses_named_bindings_and_commits_blocked_attempts(tmp_path):
     source_lock, target, profile = _session_root(tmp_path)
     store = SessionStore(tmp_path)
-    session = store.create(source_lock, target, profile)
+    session = store.create(
+        source_lock,
+        target,
+        profile,
+        objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
+    )
     source = store.artifacts.put_json(
         'source-evidence',
         'source-evidence-v1',
@@ -390,7 +443,12 @@ def test_execution_uses_named_bindings_and_commits_blocked_attempts(tmp_path):
 def test_execution_preserves_explicit_branch_parent(tmp_path):
     source_lock, target, profile = _session_root(tmp_path)
     store = SessionStore(tmp_path)
-    session = store.create(source_lock, target, profile)
+    session = store.create(
+        source_lock,
+        target,
+        profile,
+        objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
+    )
     registry = CapabilityRegistry(register_defaults=False)
 
     def handler(context: CapabilityContext) -> AdapterResult:
@@ -447,7 +505,12 @@ def test_execution_preserves_explicit_branch_parent(tmp_path):
 def test_execution_rejects_stale_revision_without_appending_event(tmp_path):
     source_lock, target, profile = _session_root(tmp_path)
     store = SessionStore(tmp_path)
-    session = store.create(source_lock, target, profile)
+    session = store.create(
+        source_lock,
+        target,
+        profile,
+        objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
+    )
     registry = CapabilityRegistry(register_defaults=False)
 
     def handler(context: CapabilityContext) -> CapabilityResult:
@@ -480,7 +543,12 @@ def test_execution_graph_commit_failure_does_not_append_partial_event(
 ):
     source_lock, target, profile = _session_root(tmp_path)
     store = SessionStore(tmp_path)
-    session = store.create(source_lock, target, profile)
+    session = store.create(
+        source_lock,
+        target,
+        profile,
+        objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
+    )
     registry = CapabilityRegistry(register_defaults=False)
 
     def handler(context: CapabilityContext) -> AdapterResult:
@@ -522,7 +590,12 @@ def test_execution_graph_commit_failure_does_not_append_partial_event(
 def test_concurrent_processes_serialize_session_commit(tmp_path):
     source_lock, target, profile = _session_root(tmp_path)
     store = SessionStore(tmp_path)
-    session = store.create(source_lock, target, profile)
+    session = store.create(
+        source_lock,
+        target,
+        profile,
+        objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
+    )
     values = (
         str(tmp_path),
         session.session_id,

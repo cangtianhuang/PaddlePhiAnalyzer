@@ -16,7 +16,11 @@ from .runtime.execution import (
     ExecutionRequest,
     ExplorerRuntime,
 )
-from .runtime.session_store import SessionError, SessionStore
+from .runtime.session_store import (
+    LegacySessionError,
+    SessionError,
+    SessionStore,
+)
 
 
 def _project(parser: argparse.ArgumentParser) -> None:
@@ -46,14 +50,17 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest='command')
 
     session_create = sub.add_parser(
-        'session-create', help='创建固定目标的 Explorer session'
+        'session-create', help='创建显式目标和 objective 的 Explorer session'
     )
     session_create.add_argument('--source-lock', required=True, type=Path)
     session_create.add_argument('--target', required=True, type=Path)
+    session_create.add_argument('--profile-lock', required=True, type=Path)
     session_create.add_argument(
-        '--profile-lock',
+        '--objective-lock',
+        required=True,
+        action='append',
         type=Path,
-        default=Path('configs/header-profile.lock.json'),
+        help='版本化 objective contract；可重复传入多个',
     )
     _project(session_create)
 
@@ -99,7 +106,12 @@ def build_parser() -> argparse.ArgumentParser:
 
 def _session_create(args: argparse.Namespace) -> int:
     store = SessionStore(args.project_root)
-    record = store.create(args.source_lock, args.target, args.profile_lock)
+    record = store.create(
+        args.source_lock,
+        args.target,
+        args.profile_lock,
+        objective_lock_paths=tuple(args.objective_lock),
+    )
     return _print(_envelope('session-create', 'ok', record.to_dict()))
 
 
@@ -333,6 +345,29 @@ def main(argv: Sequence[str] | None = None) -> int:
     }
     try:
         return handlers[args.command](args)
+    except LegacySessionError as error:
+        print(
+            json.dumps(
+                _envelope(
+                    args.command,
+                    'blocked',
+                    {
+                        'session_id': getattr(args, 'session_id', None),
+                        'legacy': True,
+                        'read_only': True,
+                    },
+                    [
+                        {
+                            'code': 'legacy-session-read-only',
+                            'message': str(error),
+                        }
+                    ],
+                ),
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+        return 0
     except (
         ValueError,
         SessionError,

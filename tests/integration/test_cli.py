@@ -76,6 +76,39 @@ def prepare_paddle_workspace(root: Path) -> str:
     ).stdout.strip()
 
 
+def write_objective(configs: Path) -> Path:
+    objective = configs / 'objective.json'
+    objective.write_text(
+        json.dumps(
+            {
+                'schema_version': 1,
+                'objective_id': 'boundary-safety-v1',
+                'version': '1',
+                'description': 'fixture objective',
+                'applicability': {'target_kind': ['kernel']},
+                'obligations': [
+                    {
+                        'id': 'boundary',
+                        'description': 'fixture obligation',
+                        'rule_id': 'boundary-safety',
+                        'required_evidence': [
+                            {'kind': 'semantic', 'schema': 'semantic-v1'}
+                        ],
+                    }
+                ],
+                'allowed_results': [
+                    'BUG',
+                    'CLEAN_REJECT',
+                    'SUPPORTED_STATIC',
+                    'UNKNOWN',
+                ],
+            }
+        ),
+        encoding='utf-8',
+    )
+    return objective
+
+
 def test_help_lists_current_commands_in_chinese():
     result = run_cli('--help')
 
@@ -155,6 +188,7 @@ def test_capability_invoke_uses_execution_receipt_and_commits_event(tmp_path):
         ),
         encoding='utf-8',
     )
+    write_objective(configs)
     created = run_cli(
         'session-create',
         '--project-root',
@@ -165,6 +199,8 @@ def test_capability_invoke_uses_execution_receipt_and_commits_event(tmp_path):
         'configs/target.json',
         '--profile-lock',
         'configs/profile.json',
+        '--objective-lock',
+        'configs/objective.json',
     )
     assert created.returncode == 0, created.stderr
     session_id = json.loads(created.stdout)['data']['session_id']
@@ -225,6 +261,21 @@ def test_capability_input_requires_explicit_execution_document(tmp_path):
     assert error['diagnostics'][0]['code'] == 'ValueError'
 
 
+def test_session_create_requires_profile_and_objective_locks(tmp_path):
+    result = run_cli(
+        'session-create',
+        '--project-root',
+        str(tmp_path),
+        '--source-lock',
+        'configs/source.json',
+        '--target',
+        'configs/target.json',
+    )
+
+    assert result.returncode == 2
+    assert 'required' in result.stderr
+
+
 def test_removed_parse_command_returns_nonzero():
     result = run_cli('parse')
 
@@ -283,6 +334,7 @@ def test_session_finalize_cli_accepts_unknown_acceptance_artifact(tmp_path):
         ),
         encoding='utf-8',
     )
+    objective = write_objective(configs)
 
     created = run_cli(
         'session-create',
@@ -294,6 +346,8 @@ def test_session_finalize_cli_accepts_unknown_acceptance_artifact(tmp_path):
         str(target),
         '--profile-lock',
         str(profile),
+        '--objective-lock',
+        str(objective),
     )
     assert created.returncode == 0, created.stderr
     session_id = json.loads(created.stdout)['data']['session_id']

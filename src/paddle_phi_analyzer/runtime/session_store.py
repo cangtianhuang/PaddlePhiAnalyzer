@@ -26,7 +26,6 @@ from .artifacts import (
 )
 from .capability_contracts import CapabilityResult, ScopeExpansion
 from .contract_primitives import (
-    CONTRACT_VERSION,
     ContractError,
     content_id,
     required_string,
@@ -35,7 +34,18 @@ from .contract_primitives import (
 )
 from .evidence import EvidenceSnapshot
 from .evidence_contracts import Claim, Event, Gap
-from .session_contracts import SessionIdentity, SessionPolicy, SessionRecord
+from .objectives import (
+    ObjectiveBinding,
+    ObjectiveError,
+    load_objective_contract,
+    objective_binding,
+)
+from .session_contracts import (
+    SESSION_CONTRACT_VERSION,
+    SessionIdentity,
+    SessionPolicy,
+    SessionRecord,
+)
 
 
 class SessionError(ContractError):
@@ -44,6 +54,10 @@ class SessionError(ContractError):
 
 class SessionConflictError(SessionError):
     """Raised when an execution was prepared from a stale session tip."""
+
+
+class LegacySessionError(SessionError):
+    """Raised when a pre-objective session is used as a mutable session."""
 
 
 _STATUSES = {
@@ -94,6 +108,8 @@ def _bool(value: object, field: str) -> bool:
 
 
 def _record_from_dict(payload: dict[str, Any]) -> SessionRecord:
+    if payload.get('schema_version') != SESSION_CONTRACT_VERSION:
+        raise SessionError('unsupported session record schema version')
     identity = payload.get('identity')
     policy = payload.get('policy')
     if not isinstance(identity, dict) or not isinstance(policy, dict):
@@ -127,8 +143,51 @@ def _record_from_dict(payload: dict[str, Any]) -> SessionRecord:
                 identity['environment_id'], 'environment_id'
             ),
         )
+        bindings_payload = policy.get('objective_bindings')
+        if not isinstance(bindings_payload, list):
+            raise LegacySessionError(
+                'legacy session has no objective bindings and is read-only'
+            )
+        bindings: list[ObjectiveBinding] = []
+        for item in bindings_payload:
+            if not isinstance(item, dict):
+                raise SessionError('objective_bindings must contain objects')
+            if set(item) != {
+                'objective_id',
+                'version',
+                'path',
+                'sha256',
+                'artifact_id',
+                'artifact_sha256',
+            }:
+                raise SessionError('objective binding fields are invalid')
+            try:
+                bindings.append(
+                    ObjectiveBinding(
+                        objective_id=required_string(
+                            item['objective_id'], 'objective_id'
+                        ),
+                        version=required_string(
+                            item['version'], 'objective version'
+                        ),
+                        path=required_string(item['path'], 'objective path'),
+                        sha256=validate_sha256(
+                            item['sha256'], 'objective sha256'
+                        ),
+                        artifact_id=validate_id(
+                            item['artifact_id'], 'objective artifact_id'
+                        ),
+                        artifact_sha256=validate_sha256(
+                            item['artifact_sha256'], 'objective artifact_sha256'
+                        ),
+                    )
+                )
+            except (KeyError, TypeError, ValueError) as error:
+                if isinstance(error, (ContractError, SessionError)):
+                    raise
+                raise SessionError('invalid objective binding') from error
         policy_value = SessionPolicy(
-            objective_ids=_strings(policy['objective_ids'], 'objective_ids'),
+            objective_bindings=tuple(bindings),
             scope_roots=_strings(policy['scope_roots'], 'scope_roots'),
             allow_scope_expansion=_bool(
                 policy['allow_scope_expansion'], 'allow_scope_expansion'
@@ -274,7 +333,7 @@ class SessionStore:
         gaps: dict[str, Gap],
     ) -> dict[str, object]:
         return {
-            'schema_version': CONTRACT_VERSION,
+            'schema_version': SESSION_CONTRACT_VERSION,
             'session': record.to_dict(),
             'events': [item.to_dict() for item in events],
             'claims': [claims[key].to_dict() for key in sorted(claims)],
@@ -289,7 +348,12 @@ class SessionStore:
         payload = read_json_object(
             self._record_path(session_id), 'session graph'
         )
-        if payload.get('schema_version') != CONTRACT_VERSION:
+        graph_version = payload.get('schema_version')
+        if graph_version == 1:
+            raise LegacySessionError(
+                'legacy session graph is read-only; create a new session'
+            )
+        if graph_version != SESSION_CONTRACT_VERSION:
             raise SessionError('unsupported session graph schema version')
         session_payload = payload.get('session')
         event_payload = payload.get('events')
@@ -340,14 +404,14 @@ class SessionStore:
         target_path: Path,
         profile_path: Path,
         *,
-        objective_ids: tuple[str, ...] = ('boundary-safety-v1',),
+        objective_lock_paths: tuple[Path, ...],
     ) -> SessionRecord:
         with self._environment_shared_lock():
             return self._create(
                 source_lock_path,
                 target_path,
                 profile_path,
-                objective_ids=objective_ids,
+                objective_lock_paths=objective_lock_paths,
             )
 
     def _create(
@@ -356,7 +420,7 @@ class SessionStore:
         target_path: Path,
         profile_path: Path,
         *,
-        objective_ids: tuple[str, ...] = ('boundary-safety-v1',),
+        objective_lock_paths: tuple[Path, ...],
     ) -> SessionRecord:
         source_lock_path = _path(
             self.project_root, source_lock_path, 'source lock'
@@ -366,6 +430,27 @@ class SessionStore:
         source_lock = load_source_lock(source_lock_path)
         target = load_kernel_target(target_path)
         profile = load_header_profile_lock(profile_path)
+        if not objective_lock_paths:
+            raise SessionError('at least one objective lock is required')
+        objective_contracts: list[tuple[Path, Any]] = []
+        for objective_path in objective_lock_paths:
+            objective_path = _path(
+                self.project_root, objective_path, 'objective lock'
+            )
+            try:
+                contract = load_objective_contract(objective_path)
+            except ObjectiveError as error:
+                raise SessionError(str(error)) from error
+            if not contract.matches_target(target):
+                raise SessionError(
+                    f'objective does not apply to target: {contract.objective_id}'
+                )
+            objective_contracts.append((objective_path, contract))
+        objective_ids = tuple(
+            contract.objective_id for _, contract in objective_contracts
+        )
+        if len(objective_ids) != len(set(objective_ids)):
+            raise SessionError('objective lock IDs must be unique')
         if profile.paddle_commit != source_lock.commit:
             raise SessionError('profile and source lock commits differ')
         try:
@@ -374,6 +459,29 @@ class SessionStore:
             )
         except WorkspaceConfigError as error:
             raise SessionError(str(error)) from error
+        objective_bindings: list[ObjectiveBinding] = []
+        for objective_path, contract in objective_contracts:
+            artifact = self.artifacts.put_json(
+                'objective',
+                'objective-v1',
+                contract.to_dict(),
+                tool_id='session.objective',
+                tool_version='1',
+                environment_fingerprint=profile.fingerprint,
+                parameters={
+                    'source_path': objective_path.relative_to(
+                        self.project_root
+                    ).as_posix()
+                },
+            )
+            objective_bindings.append(
+                objective_binding(
+                    objective_path,
+                    contract,
+                    artifact,
+                    project_root=self.project_root,
+                )
+            )
         source_relative = (
             resolved_target.source.resolve()
             .relative_to(self.project_root.resolve())
@@ -394,7 +502,7 @@ class SessionStore:
             environment_id=profile.fingerprint,
         )
         policy = SessionPolicy(
-            objective_ids=objective_ids,
+            objective_bindings=tuple(objective_bindings),
             scope_roots=(scope_root,),
         )
         stamp = datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ')
@@ -854,6 +962,44 @@ class SessionStore:
                 errors.append(
                     {
                         'code': 'session-identity-unavailable',
+                        'message': str(error),
+                    }
+                )
+        for binding in record.policy.objective_bindings:
+            try:
+                current = _path(
+                    self.project_root, Path(binding.path), 'objective lock'
+                )
+                if sha256_file(current) != binding.sha256:
+                    errors.append(
+                        {
+                            'code': 'session-objective-changed',
+                            'message': (
+                                f'objective hash differs: {binding.objective_id}'
+                            ),
+                        }
+                    )
+                stored = self.artifacts.load(binding.artifact_id)
+                ref = ArtifactRef.from_dict(stored['manifest']['artifact'])
+                payload = stored['payload']
+                if (
+                    ref.kind != 'objective'
+                    or ref.schema != 'objective-v1'
+                    or ref.content_sha256 != binding.artifact_sha256
+                    or not isinstance(payload, dict)
+                    or payload.get('objective_id') != binding.objective_id
+                    or payload.get('version') != binding.version
+                ):
+                    errors.append(
+                        {
+                            'code': 'session-objective-artifact-mismatch',
+                            'message': binding.objective_id,
+                        }
+                    )
+            except (ArtifactError, ContractError, SessionError) as error:
+                errors.append(
+                    {
+                        'code': 'session-objective-invalid',
                         'message': str(error),
                     }
                 )
