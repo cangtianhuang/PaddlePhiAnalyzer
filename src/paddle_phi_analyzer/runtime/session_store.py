@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from ..canonical_io import read_json_object, sha256_file, write_json
 from ..frontend.profile import load_header_profile_lock
 from ..frontend.workspace import (
     WorkspaceConfigError,
@@ -22,9 +23,6 @@ from .artifacts import (
     ArtifactError,
     ArtifactIntegrityError,
     ArtifactStore,
-    read_json_object,
-    sha256_file,
-    write_json,
 )
 from .capability_contracts import CapabilityResult, ScopeExpansion
 from .contract_primitives import (

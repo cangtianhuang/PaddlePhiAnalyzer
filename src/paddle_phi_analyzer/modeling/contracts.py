@@ -8,35 +8,28 @@ when the source evidence is complete and contains no gaps.
 
 from __future__ import annotations
 
-import hashlib
-import json
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+from ..canonical_io import (
+    CanonicalIOError,
+    canonical_json,
+    read_json,
+    sha256_bytes,
+    sha256_file,
+)
 
 
 class ContractEvidenceError(ValueError):
     """Invalid or unverifiable contract evidence."""
 
 
-def _canonical(value: object) -> bytes:
-    return json.dumps(
-        value, ensure_ascii=False, separators=(',', ':'), sort_keys=True
-    ).encode('utf-8')
-
-
-def _sha256(path: Path) -> str:
-    try:
-        return hashlib.sha256(path.read_bytes()).hexdigest()
-    except OSError as error:
-        raise ContractEvidenceError(f'无法读取契约资料：{path}') from error
-
-
 def _read(path: Path) -> dict[str, Any]:
     try:
-        value: Any = json.loads(path.read_text(encoding='utf-8'))
-    except (OSError, UnicodeError, json.JSONDecodeError) as error:
+        value = read_json(path)
+    except CanonicalIOError as error:
         raise ContractEvidenceError(f'无法读取契约资料：{path}') from error
     if not isinstance(value, dict):
         raise ContractEvidenceError(f'契约资料根节点必须是对象：{path}')
@@ -247,13 +240,18 @@ def build_contract_index(
         if not names:
             continue
         if path is not None:
-            evidence_id = _sha256(path)
+            try:
+                evidence_id = sha256_file(path)
+            except CanonicalIOError as error:
+                raise ContractEvidenceError(
+                    f'无法读取契约资料：{path}'
+                ) from error
             if project_root is not None:
                 source = path.relative_to(project_root.resolve()).as_posix()
             else:
                 source = path.as_posix()
         else:
-            evidence_id = hashlib.sha256(_canonical(record)).hexdigest()
+            evidence_id = sha256_bytes(canonical_json(record))
             source = None
         evidence = {
             'evidence_id': evidence_id,
@@ -359,7 +357,7 @@ def load_contract_index(
 
 def contract_source_digest(index: ContractIndex) -> str:
     """Return a stable digest for artifact identity and cache validation."""
-    return hashlib.sha256(_canonical(index.sources)).hexdigest()
+    return sha256_bytes(canonical_json(index.sources))
 
 
 def contract_source_records(index: ContractIndex) -> list[dict[str, object]]:

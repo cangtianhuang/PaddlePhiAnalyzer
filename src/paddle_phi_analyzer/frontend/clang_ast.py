@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from ..canonical_io import canonical_json, sha256_file
 from .compile_db import NormalizedCommand
 from .recipe import ParseRecipe, command_fingerprint
 
@@ -32,14 +33,6 @@ _ALLOWED_ENVIRONMENT = (
     'TMP',
     'TMPDIR',
 )
-
-
-def _sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open('rb') as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b''):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def clang_subprocess_environment(
@@ -442,14 +435,7 @@ class ClangAstFrontend:
         digest.update((command.profile_id or '').encode())
         digest.update((command.profile_fingerprint or '').encode())
         digest.update((recipe.fingerprint if recipe else '').encode())
-        digest.update(
-            json.dumps(
-                self.environment,
-                ensure_ascii=False,
-                separators=(',', ':'),
-                sort_keys=True,
-            ).encode()
-        )
+        digest.update(canonical_json(self.environment))
         digest.update('\0'.join(arguments).encode())
         digest.update(command.source.read_bytes())
         return self.cache_dir / f'{digest.hexdigest()}.json'
@@ -549,7 +535,7 @@ class ClangAstFrontend:
                 command=arguments,
                 from_cache=True,
                 diagnostics=diagnostics,
-                source_sha256=_sha256_file(command.source),
+                source_sha256=sha256_file(command.source),
                 returncode=returncode,
             )
 
@@ -615,7 +601,7 @@ class ClangAstFrontend:
             command=arguments,
             from_cache=False,
             diagnostics=result.stderr,
-            source_sha256=_sha256_file(command.source),
+            source_sha256=sha256_file(command.source),
             returncode=result.returncode,
         )
         return unit

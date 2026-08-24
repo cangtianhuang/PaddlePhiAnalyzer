@@ -7,11 +7,10 @@ remain visible in ``gaps`` so callers can keep the result at ``unknown``.
 
 from __future__ import annotations
 
-import hashlib
-import json
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..canonical_io import canonical_json, sha256_bytes
 from .contracts import ContractIndex, contract_source_records
 from .dependency_closure import summarize_dependency_closure
 from .integer_ranges import (
@@ -476,13 +475,7 @@ def _call_name(function: str) -> str:
 
 
 def _stable_id(prefix: str, value: object) -> str:
-    encoded = json.dumps(
-        value,
-        ensure_ascii=False,
-        separators=(',', ':'),
-        sort_keys=True,
-    ).encode('utf-8')
-    return prefix + hashlib.sha256(encoded).hexdigest()[:16]
+    return prefix + sha256_bytes(canonical_json(value))[:16]
 
 
 def _model_call(

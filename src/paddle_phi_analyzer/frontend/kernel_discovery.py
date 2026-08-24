@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..canonical_io import canonical_json, sha256_bytes
 from ..domain import KernelVariant
 from .file_inventory import FileInventory
 from .inventory import InventoryDiagnostic, scan_registration_file
@@ -18,12 +17,6 @@ _REGISTRATION_LANGUAGES = frozenset({'cpp', 'cpp-header', 'cuda'})
 
 class KernelDiscoveryError(ValueError):
     pass
-
-
-def _canonical_json(value: object) -> bytes:
-    return json.dumps(
-        value, ensure_ascii=False, separators=(',', ':'), sort_keys=True
-    ).encode('utf-8')
 
 
 def _target_id(variant: KernelVariant, *, project_root: Path) -> str:
@@ -39,9 +32,7 @@ def _target_id(variant: KernelVariant, *, project_root: Path) -> str:
         'source': source,
         'line': variant.line,
     }
-    return (
-        'kernel-' + hashlib.sha256(_canonical_json(identity)).hexdigest()[:16]
-    )
+    return 'kernel-' + sha256_bytes(canonical_json(identity))[:16]
 
 
 def _language(source: Path) -> str:
@@ -97,9 +88,9 @@ class KernelDiscovery:
             'schema_version': KERNEL_DISCOVERY_SCHEMA_VERSION,
             'discovery_format': 'generic-kernel-discovery-v1',
             'target': self.inventory.target.to_dict(root),
-            'inventory_sha256': hashlib.sha256(
-                _canonical_json(self.inventory.to_dict(root))
-            ).hexdigest(),
+            'inventory_sha256': sha256_bytes(
+                canonical_json(self.inventory.to_dict(root))
+            ),
             'variants': [
                 _variant_dict(item, project_root=root) for item in self.variants
             ],

@@ -125,6 +125,11 @@ Runtime contract model 已按 domain 收窄为 `contract_primitives.py`、
 capability/domain 拆文件，不增加新的公共接口；每次拆分保持 catalog、lineage 和事件
 语义不变。
 
+低层 canonical identity 和 JSON file IO 已统一到包级 `canonical_io.py`；Runtime
+ArtifactStore、frontend/analysis/modeling 的 identity helper 直接使用同一套原语。
+domain-specific 的读取错误仍在调用方转换，配置 loader 和原始 Clang cache 文本保持各自
+语义；旧 frontend materialization helper 仅剩的重复 IO 已删除。
+
 ## Guardrails
 
 - 不修改 `.workspace/paddle` 内容，不编译/链接/运行 Paddle 或 GPU。

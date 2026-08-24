@@ -3,9 +3,15 @@ from pathlib import Path
 
 SOURCE_ROOT = Path('src/paddle_phi_analyzer')
 ALLOWED_DEPENDENCIES = {
-    'frontend': {'domain', 'frontend'},
-    'modeling': {'domain', 'frontend', 'modeling'},
-    'analysis': {'domain', 'frontend', 'modeling', 'analysis'},
+    'frontend': {'canonical_io', 'domain', 'frontend'},
+    'modeling': {'canonical_io', 'domain', 'frontend', 'modeling'},
+    'analysis': {
+        'canonical_io',
+        'domain',
+        'frontend',
+        'modeling',
+        'analysis',
+    },
     'reporting': {
         'domain',
         'frontend',
@@ -14,6 +20,7 @@ ALLOWED_DEPENDENCIES = {
         'reporting',
     },
     'runtime': {
+        'canonical_io',
         'domain',
         'frontend',
         'modeling',

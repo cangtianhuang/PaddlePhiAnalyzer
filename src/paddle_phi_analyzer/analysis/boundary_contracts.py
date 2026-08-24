@@ -16,12 +16,9 @@
 
 from __future__ import annotations
 
-import hashlib
 from typing import Any
 
-from ..frontend.artifact_materialization import (
-    canonical_json,
-)
+from ..canonical_io import canonical_json, sha256_bytes
 from ..modeling.integer_ranges import domain_for_type, interval_fits
 from ..modeling.structured_expression import (
     constant_bool,
@@ -33,12 +30,8 @@ class BoundaryContractError(ValueError):
     pass
 
 
-def _canonical(value: object) -> bytes:
-    return canonical_json(value)
-
-
 def _stable(prefix: str, value: object) -> str:
-    return prefix + hashlib.sha256(_canonical(value)).hexdigest()[:16]
+    return prefix + sha256_bytes(canonical_json(value))[:16]
 
 
 def _location(value: object) -> dict[str, object] | None:

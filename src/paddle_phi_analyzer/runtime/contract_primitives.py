@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import re
 
-from .artifacts import canonical_json
+from ..canonical_io import canonical_json
 
 CONTRACT_VERSION = 1
 _SAFE_ID = re.compile(r'^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$')

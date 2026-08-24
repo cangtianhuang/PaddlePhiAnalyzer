@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import hashlib
 import mimetypes
 import os
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..canonical_io import sha256_file
 from .target import TargetDescriptor
 
 INVENTORY_SCHEMA_VERSION = 1
@@ -91,14 +91,6 @@ class FileInventory:
             },
             'diagnostics': list(self.diagnostics),
         }
-
-
-def _sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open('rb') as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b''):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def _line_count(path: Path, language: str) -> int | None:
@@ -197,7 +189,7 @@ def build_inventory(
                 kind='file',
                 language=language,
                 size=size,
-                sha256=_sha256(path),
+                sha256=sha256_file(path),
                 line_count=_line_count(path, language),
                 mime_type=mimetypes.guess_type(path.name)[0],
             )

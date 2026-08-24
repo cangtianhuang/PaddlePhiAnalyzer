@@ -12,13 +12,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import hashlib
 import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from ..canonical_io import sha256_bytes, sha256_file
 from .environment import resolve_workspace_environment
 
 
@@ -78,14 +78,6 @@ def _resolve(manifest: Path, value: Any, field: str) -> Path:
     return path.resolve()
 
 
-def _sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open('rb') as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b''):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
 def load_header_profile_lock(path: Path) -> HeaderProfileLock:
     try:
         payload = json.loads(path.read_text(encoding='utf-8'))
@@ -135,7 +127,7 @@ def load_locked_header_profile(path: Path) -> HeaderProfile:
             raise ProfileManifestError(
                 'workspace 环境 profile_id 与 header profile lock 不一致'
             )
-        fingerprint = hashlib.sha256(lock.manifest.read_bytes()).hexdigest()
+        fingerprint = sha256_bytes(lock.manifest.read_bytes())
         if fingerprint != lock.fingerprint:
             raise ProfileManifestError(
                 'workspace 环境 fingerprint 不一致：'
@@ -228,7 +220,7 @@ def load_header_profile(path: Path) -> HeaderProfile:
         )
         if not archive.is_file():
             raise ProfileManifestError(f'软件包不存在：{archive}')
-        if _sha256(archive) != expected:
+        if sha256_file(archive) != expected:
             raise ProfileManifestError(f'软件包哈希不匹配：{archive}')
 
     include_values = payload.get('include_dirs', [])
@@ -253,6 +245,6 @@ def load_header_profile(path: Path) -> HeaderProfile:
         cuda_root=cuda_root,
         paddle_commit=_commit(paddle.get('commit'), 'paddle.commit'),
         parse_mode=parse_mode,
-        fingerprint=hashlib.sha256(raw).hexdigest(),
+        fingerprint=sha256_bytes(raw),
         include_dirs=include_dirs,
     )

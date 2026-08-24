@@ -6,7 +6,7 @@ import json
 from dataclasses import dataclass, field
 from typing import Any
 
-from .artifacts import canonical_json
+from ..canonical_io import canonical_json
 from .contract_primitives import (
     ContractError,
     _string_tuple,

@@ -14,12 +14,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
+from ..canonical_io import canonical_json
 from .artifact_contracts import ArtifactDraft, ArtifactRef
 from .artifacts import (
     ArtifactError,
     ArtifactIntegrityError,
     ArtifactStore,
-    canonical_json,
     prepare_json_artifact,
 )
 from .capabilities import CapabilityDescriptor, CapabilityRegistry

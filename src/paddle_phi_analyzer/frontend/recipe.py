@@ -12,27 +12,18 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import hashlib
-import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from ..canonical_io import canonical_json, sha256_bytes, sha256_file
 from .compile_db import CompileCommand, NormalizedCommand
 from .profile import HeaderProfile
 
 
 class ParseRecipeError(ValueError):
     pass
-
-
-def _sha256_bytes(value: bytes) -> str:
-    return hashlib.sha256(value).hexdigest()
-
-
-def _sha256_file(path: Path) -> str:
-    return _sha256_bytes(path.read_bytes())
 
 
 def _command_payload(
@@ -45,17 +36,8 @@ def _command_payload(
     }
 
 
-def _json_bytes(payload: Mapping[str, Any]) -> bytes:
-    return json.dumps(
-        payload,
-        ensure_ascii=False,
-        separators=(',', ':'),
-        sort_keys=True,
-    ).encode()
-
-
 def command_fingerprint(command: CompileCommand | NormalizedCommand) -> str:
-    return _sha256_bytes(_json_bytes(_command_payload(command)))
+    return sha256_bytes(canonical_json(_command_payload(command)))
 
 
 def _include_directories(arguments: tuple[str, ...]) -> tuple[Path, ...]:
@@ -135,7 +117,7 @@ class ParseRecipe:
 
     @property
     def fingerprint(self) -> str:
-        return _sha256_bytes(_json_bytes(self._payload()))
+        return sha256_bytes(canonical_json(self._payload()))
 
     def to_dict(self) -> dict[str, Any]:
         payload = self._payload()
@@ -222,14 +204,14 @@ def create_parse_recipe(
 
     return ParseRecipe(
         source=normalized_command.source.resolve(),
-        source_sha256=_sha256_file(normalized_command.source),
+        source_sha256=sha256_file(normalized_command.source),
         entry=entry,
         original_source_root=original_source_root,
         source_root=source_root,
         source_commit=source_commit,
         build_dir=build_dir,
         build_commit=build_commit,
-        build_ninja_sha256=_sha256_file(build_ninja),
+        build_ninja_sha256=sha256_file(build_ninja),
         compdb_fingerprint=compdb_fingerprint,
         compdb_origin=compdb_origin,
         raw_command_sha256=command_fingerprint(raw_command),

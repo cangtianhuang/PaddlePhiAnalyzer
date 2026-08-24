@@ -16,8 +16,6 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 import re
 import shutil
 import subprocess
@@ -26,6 +24,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from ..canonical_io import (
+    CanonicalIOError,
+    canonical_json,
+    read_json,
+    sha256_bytes,
+    sha256_file,
+    write_json,
+)
 from .clang_ast import AstParseError, AstUnit, ClangAstFrontend
 from .compile_db import (
     NormalizedCommand,
@@ -126,35 +132,17 @@ class AstArtifactBundle:
         }
 
 
-def _canonical_json(value: object) -> bytes:
-    return json.dumps(
-        value, ensure_ascii=False, separators=(',', ':'), sort_keys=True
-    ).encode('utf-8')
-
-
 def _sha256(path: Path) -> str:
     try:
-        return hashlib.sha256(path.read_bytes()).hexdigest()
-    except OSError as error:
+        return sha256_file(path)
+    except CanonicalIOError as error:
         raise AstArtifactError(f'无法读取 AST artifact 输入：{path}') from error
-
-
-def _write_json(path: Path, value: object) -> None:
-    path.write_text(
-        json.dumps(value, ensure_ascii=False, indent=2) + '\n',
-        encoding='utf-8',
-    )
 
 
 def _read_object(path: Path, label: str) -> dict[str, Any]:
     try:
-        value: Any = json.loads(path.read_text(encoding='utf-8'))
-    except (
-        FileNotFoundError,
-        OSError,
-        UnicodeError,
-        json.JSONDecodeError,
-    ) as error:
+        value = read_json(path)
+    except CanonicalIOError as error:
         raise AstArtifactError(f'无法读取{label}：{path}') from error
     if not isinstance(value, dict):
         raise AstArtifactError(f'{label}根节点必须是对象')
@@ -394,7 +382,7 @@ def _executed_sha256(arguments: object) -> str:
         isinstance(item, str) for item in arguments
     ):
         raise AstArtifactError('AST command 字段无效')
-    return hashlib.sha256(_canonical_json(arguments)).hexdigest()
+    return sha256_bytes(canonical_json(arguments))
 
 
 def _manifest_identity(
@@ -475,8 +463,8 @@ def prepare_ast_artifact(
         ast_path = temporary / _AST
         command_path = temporary / _COMMAND
         diagnostics_path = temporary / _DIAGNOSTICS
-        _write_json(ast_path, unit.to_dict())
-        _write_json(command_path, _command_payload(command, project_root=root))
+        write_json(ast_path, unit.to_dict())
+        write_json(command_path, _command_payload(command, project_root=root))
         diagnostics_path.write_text(unit.diagnostics, encoding='utf-8')
         ast_sha256 = _sha256(ast_path)
         diagnostics_sha256 = _sha256(diagnostics_path)
@@ -494,9 +482,7 @@ def prepare_ast_artifact(
             diagnostics_sha256=diagnostics_sha256,
             executed_sha256=executed_sha256,
         )
-        artifact_id = (
-            'ast-' + hashlib.sha256(_canonical_json(identity)).hexdigest()[:24]
-        )
+        artifact_id = 'ast-' + sha256_bytes(canonical_json(identity))[:24]
         directory = artifacts / artifact_id
         if directory.exists():
             shutil.rmtree(temporary, ignore_errors=True)
@@ -553,7 +539,7 @@ def prepare_ast_artifact(
                 'line_count': len(unit.diagnostics.splitlines()),
             },
         }
-        _write_json(temporary / _MANIFEST, manifest)
+        write_json(temporary / _MANIFEST, manifest)
         temporary.rename(directory)
     except Exception:
         shutil.rmtree(temporary, ignore_errors=True)
@@ -734,9 +720,7 @@ def load_ast_artifact_bundle(
         diagnostics_sha256=str(diagnostics_data.get('sha256')),
         executed_sha256=str(command_data.get('executed_sha256')),
     )
-    expected_id = (
-        'ast-' + hashlib.sha256(_canonical_json(identity)).hexdigest()[:24]
-    )
+    expected_id = 'ast-' + sha256_bytes(canonical_json(identity))[:24]
     if expected_id != artifact_id:
         raise AstArtifactError('AST artifact 的稳定身份不一致')
     return AstArtifactBundle(

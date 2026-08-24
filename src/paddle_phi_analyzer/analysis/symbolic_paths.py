@@ -22,8 +22,6 @@ path is still marked ``unknown`` until a later proof gate validates operations.
 
 from __future__ import annotations
 
-import hashlib
-import json
 from typing import Any
 
 from z3 import (
@@ -34,18 +32,12 @@ from z3 import (
     unsat,
 )
 
-from ..frontend.artifact_materialization import (
-    canonical_json,
-)
+from ..canonical_io import canonical_json, sha256_bytes
 from ..modeling.structured_expression import expression_blockers, lower_to_z3
 
 
-def _canonical(value: object) -> bytes:
-    return canonical_json(value)
-
-
 def _stable(prefix: str, value: object, length: int = 16) -> str:
-    return prefix + hashlib.sha256(_canonical(value)).hexdigest()[:length]
+    return prefix + sha256_bytes(canonical_json(value))[:length]
 
 
 def _location_key(location: object) -> tuple[str, int, int]:
@@ -85,9 +77,7 @@ def _condition_expression(condition: dict[str, Any]) -> str:
     expression = condition.get('expression')
     if isinstance(expression, str) and expression:
         return expression
-    return json.dumps(
-        expression, ensure_ascii=False, separators=(',', ':'), sort_keys=True
-    )
+    return canonical_json(expression).decode('utf-8')
 
 
 def _operation_records(
