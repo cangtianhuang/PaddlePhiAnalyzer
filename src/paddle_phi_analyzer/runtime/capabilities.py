@@ -11,7 +11,7 @@ from .capability_api import (
     CapabilityHandler,
     CapabilityInputError,
 )
-from .contracts import (
+from .contract_models import (
     AdapterResult,
     ArtifactDraft,
     ArtifactRef,
@@ -183,7 +183,7 @@ class CapabilityRegistry:
             self._register_defaults()
 
     def _register_defaults(self) -> None:
-        from .adapters import register_frontend_capabilities
+        from .adapter_impl import register_frontend_capabilities
         from .native_capabilities import register_native_capabilities
 
         register_frontend_capabilities(self)

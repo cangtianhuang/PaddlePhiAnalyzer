@@ -7,7 +7,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
-from .contracts import AdapterResult, ArtifactDraft, ArtifactRef, SessionRecord
+from .contract_models import (
+    AdapterResult,
+    ArtifactDraft,
+    ArtifactRef,
+    SessionRecord,
+)
 
 if TYPE_CHECKING:
     from .evidence import EvidenceSnapshot

@@ -6,7 +6,7 @@ from typing import Any
 
 from .capabilities import CapabilityDescriptor, CapabilityInputSpec
 from .capability_api import CapabilityContext, CapabilityInputError
-from .contracts import AdapterResult, ScopeExpansion
+from .contract_models import AdapterResult, ScopeExpansion
 from .evidence import inspect_evidence
 
 

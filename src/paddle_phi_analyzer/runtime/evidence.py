@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .capability_api import CapabilityContext, CapabilityInputError
-from .contracts import AdapterResult, ArtifactRef, Claim, Event, Gap
+from .contract_models import AdapterResult, ArtifactRef, Claim, Event, Gap
 
 
 @dataclass(frozen=True)

@@ -16,7 +16,7 @@ from .runtime.execution import (
     ExecutionRequest,
     ExplorerRuntime,
 )
-from .runtime.session import SessionError, SessionStore
+from .runtime.session_store import SessionError, SessionStore
 
 
 def _project(parser: argparse.ArgumentParser) -> None:
