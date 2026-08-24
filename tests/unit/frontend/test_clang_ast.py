@@ -288,6 +288,90 @@ def test_ast_frontend_requires_signature_to_resolve_overload(tmp_path):
     assert selected.type_name == 'void (int)'
 
 
+def test_ast_unit_resolve_collapses_semantic_duplicate_definitions(tmp_path):
+    def function(line: int, body_name: str) -> dict[str, object]:
+        return {
+            'kind': 'FunctionDecl',
+            'name': 'Kernel',
+            'type': {'qualType': 'void (int)'},
+            'loc': {'file': 'kernel.cu', 'line': line, 'col': 1},
+            'inner': [
+                {
+                    'kind': 'CompoundStmt',
+                    'loc': {'file': 'kernel.cu', 'line': line, 'col': 20},
+                    'inner': [
+                        {
+                            'kind': 'DeclStmt',
+                            'name': body_name,
+                            'loc': {
+                                'file': 'kernel.cu',
+                                'line': line + 1,
+                                'col': 3,
+                            },
+                            'inner': [],
+                        }
+                    ],
+                }
+            ],
+        }
+
+    unit = AstUnit.from_dict(
+        {
+            'source': 'kernel.cu',
+            'command': ['clang++'],
+            'root': {
+                'kind': 'TranslationUnitDecl',
+                'inner': [function(10, 'same'), function(30, 'same')],
+            },
+        },
+        project_root=tmp_path,
+    )
+
+    selected = unit.resolve_function('Kernel', expected_type='void (int)')
+
+    assert selected.location is not None
+    assert selected.location.line == 10
+
+
+def test_ast_unit_keeps_semantically_distinct_same_signature_definitions(
+    tmp_path,
+):
+    def function(body_name: str) -> dict[str, object]:
+        return {
+            'kind': 'FunctionDecl',
+            'name': 'Kernel',
+            'type': {'qualType': 'void (int)'},
+            'loc': {'file': 'kernel.cu', 'line': 1, 'col': 1},
+            'inner': [
+                {
+                    'kind': 'CompoundStmt',
+                    'inner': [
+                        {
+                            'kind': 'DeclStmt',
+                            'name': body_name,
+                            'inner': [],
+                        }
+                    ],
+                }
+            ],
+        }
+
+    unit = AstUnit.from_dict(
+        {
+            'source': 'kernel.cu',
+            'command': ['clang++'],
+            'root': {
+                'kind': 'TranslationUnitDecl',
+                'inner': [function('first'), function('second')],
+            },
+        },
+        project_root=tmp_path,
+    )
+
+    with pytest.raises(FunctionResolutionError, match='无法唯一解析'):
+        unit.resolve_function('Kernel', expected_type='void (int)')
+
+
 def test_ast_parse_error_keeps_command_and_diagnostics(tmp_path):
     source = tmp_path / 'invalid.cu'
     source.write_text('void Broken( {', encoding='utf-8')

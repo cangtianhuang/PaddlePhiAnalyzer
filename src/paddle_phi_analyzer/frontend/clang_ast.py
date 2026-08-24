@@ -115,6 +115,31 @@ class AstNode:
         return tuple(node for node in self.walk() if node.kind == kind)
 
 
+def _semantic_node_payload(value: object) -> object:
+    """Remove source locations while retaining AST meaning for identity."""
+    if isinstance(value, dict):
+        return {
+            key: _semantic_node_payload(item)
+            for key, item in value.items()
+            if key != 'location'
+        }
+    if isinstance(value, list):
+        return [_semantic_node_payload(item) for item in value]
+    return value
+
+
+def _deduplicate_nodes(nodes: tuple[AstNode, ...]) -> tuple[AstNode, ...]:
+    seen: set[bytes] = set()
+    unique: list[AstNode] = []
+    for node in nodes:
+        identity = canonical_json(_semantic_node_payload(node.to_dict()))
+        if identity in seen:
+            continue
+        seen.add(identity)
+        unique.append(node)
+    return tuple(unique)
+
+
 @dataclass(frozen=True)
 class AstUnit:
     root: AstNode
@@ -166,6 +191,7 @@ class AstUnit:
             candidates = tuple(
                 node for node in candidates if node.type_name == expected_type
             )
+        candidates = _deduplicate_nodes(candidates)
         if len(candidates) == 1:
             return candidates[0]
         raise FunctionResolutionError(
