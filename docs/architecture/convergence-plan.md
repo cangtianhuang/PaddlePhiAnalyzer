@@ -77,7 +77,7 @@ analysis.acceptance
 
 ### Phase 3: Single artifact materialization
 
-涉及 `frontend/ast_artifact.py`、`modeling/semantic_artifact.py`、`analysis/boundary_contracts.py`、`analysis/symbolic_paths.py`、`analysis/proof_bundle.py`、`reporting/generic_artifact_report.py`、`frontend/artifact_materialization.py` 和 `runtime/adapters.py`。
+涉及 `frontend/ast_artifact.py`、`modeling/semantic_analysis.py`、`analysis/boundary_contracts.py`、`analysis/symbolic_paths.py`、`analysis/proof.py`、`reporting/analysis_report.py`、`frontend/artifact_materialization.py` 和 `runtime/adapter_impl.py`。
 
 - 各领域保留纯 record builder；删除 `prepare_*`、`*Bundle`、旧目录 manifest、旧 loader 和 `.workspace/*-artifacts` 写入。
 - AST 保留 `.workspace/cache/clang-ast`，但 AST capability 只返回一个 Runtime draft。
