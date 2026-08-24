@@ -14,6 +14,22 @@
     "produces": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
     "effects": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
     "failure_modes": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+    "parameters": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "type", "required"],
+        "properties": {
+          "name": {"type": "string", "minLength": 1},
+          "type": {"enum": ["string", "string_or_null", "integer", "number", "boolean", "object", "object_or_null", "array"]},
+          "required": {"type": "boolean"},
+          "default": {},
+          "minimum": {"type": "number"},
+          "maximum": {"type": "number"}
+        }
+      }
+    },
     "persistence": {"enum": ["event", "receipt"]}
   }
 }

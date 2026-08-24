@@ -284,7 +284,7 @@ def test_inspection_blocks_artifacts_not_committed_to_session(tmp_path):
 
 def test_receipt_only_contract_rejects_persisted_outputs(tmp_path):
     store, session, artifact = _session(tmp_path)
-    registry = CapabilityRegistry(register_defaults=False)
+    registry = CapabilityRegistry(register_builtins=False)
     registry.register(
         CapabilityDescriptor(
             capability_id='probe.inspect',

@@ -356,8 +356,13 @@ class ExplorerRuntime:
             *,
             inputs: tuple[str, ...] = (),
             parameters: dict[str, object] | None = None,
+            effective_parameters: dict[str, object] | None = None,
             **_: object,
         ) -> ArtifactRef:
+            artifact_parameters = {
+                **(parameters or {}),
+                'effective_parameters': dict(effective_parameters or {}),
+            }
             return staged.put_json(
                 kind,
                 schema,
@@ -366,7 +371,7 @@ class ExplorerRuntime:
                 tool_version=descriptor.version if descriptor else 'unknown',
                 environment_fingerprint=session.identity.environment_id,
                 inputs=inputs,
-                parameters=parameters,
+                parameters=artifact_parameters,
             )
 
         result = self.registry.invoke(
@@ -475,6 +480,22 @@ class ExplorerRuntime:
     ) -> CapabilityResult:
         allowed_inputs = set(input_ids)
         refs: list[ArtifactRef] = []
+        effective_parameters, parameter_error = (
+            CapabilityRegistry._normalize_parameters(
+                self.registry.descriptor(request.capability_id)
+                or CapabilityDescriptor(
+                    capability_id=request.capability_id,
+                    version=capability_version,
+                    description='runtime draft materialization',
+                ),
+                request.parameters,
+            )
+        )
+        if parameter_error is not None:
+            raise DraftMaterializationError(
+                parameter_error.diagnostics[0]['message']
+            )
+        assert effective_parameters is not None
         for draft in result.drafts:
             if not isinstance(draft, ArtifactDraft):
                 raise DraftMaterializationError(
@@ -500,7 +521,10 @@ class ExplorerRuntime:
                         tool_version=capability_version,
                         environment_fingerprint=session.identity.environment_id,
                         inputs=draft.inputs,
-                        parameters=draft.parameters,
+                        parameters={
+                            **draft.parameters,
+                            'effective_parameters': effective_parameters,
+                        },
                     )
                 )
             except (ArtifactError, TypeError, ValueError) as error:

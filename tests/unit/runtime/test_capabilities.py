@@ -8,6 +8,7 @@ from paddle_phi_analyzer.runtime.capabilities import (
     CapabilityDescriptor,
     CapabilityInputSpec,
     CapabilityOutputSpec,
+    CapabilityParameterSpec,
     CapabilityRegistry,
 )
 from paddle_phi_analyzer.runtime.capability_api import CapabilityContext
@@ -162,6 +163,33 @@ def test_descriptor_exposes_versioned_contract_projection():
     assert projected['acceptance_obligations'] == ['objective-v1']
 
 
+def test_descriptor_declares_typed_parameter_defaults_and_bounds():
+    descriptor = CapabilityDescriptor(
+        capability_id='probe.parameters',
+        version='1',
+        description='parameter contract fixture',
+        parameter_specs=(
+            CapabilityParameterSpec('path', 'string'),
+            CapabilityParameterSpec(
+                'max_bytes', 'integer', required=False, default=1024, minimum=1
+            ),
+        ),
+    )
+
+    assert descriptor.to_dict()['parameters'][1] == {
+        'name': 'max_bytes',
+        'type': 'integer',
+        'required': False,
+        'default': 1024,
+        'minimum': 1,
+    }
+    normalized, result = CapabilityRegistry._normalize_parameters(
+        descriptor, {'path': 'fixture.cu', 'max_bytes': 0}
+    )
+    assert result.status == 'blocked'
+    assert result.diagnostics[0]['code'] == 'capability-parameter-range'
+
+
 def test_external_contract_is_explicit_and_preserves_unknown_effects(tmp_path):
     source_lock, target, profile = _session_root(tmp_path)
     store = SessionStore(tmp_path)
@@ -219,7 +247,7 @@ def test_registry_rejects_declared_output_schema_mismatch(tmp_path):
         tool_version='1',
         environment_fingerprint=session.identity.environment_id,
     )
-    registry = CapabilityRegistry(register_defaults=False)
+    registry = CapabilityRegistry(register_builtins=False)
     registry.register(
         CapabilityDescriptor(
             capability_id='probe.schema',
@@ -253,7 +281,7 @@ def test_registry_enforces_session_effect_policy_before_handler(tmp_path):
         profile,
         objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
     )
-    registry = CapabilityRegistry(register_defaults=False)
+    registry = CapabilityRegistry(register_builtins=False)
     called = []
 
     def forbidden_handler(_: CapabilityContext) -> CapabilityResult:
@@ -309,7 +337,7 @@ def test_registry_rejects_invocation_after_session_finalization(tmp_path):
         ),
     )
     finalized = store.finalize(session.session_id, acceptance.artifact_id)
-    registry = CapabilityRegistry(register_defaults=False)
+    registry = CapabilityRegistry(register_builtins=False)
     called = []
 
     def handler(_: CapabilityContext) -> CapabilityResult:
@@ -347,7 +375,7 @@ def test_registry_rejects_undeclared_output_artifact_kind(tmp_path):
         profile,
         objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
     )
-    registry = CapabilityRegistry(register_defaults=False)
+    registry = CapabilityRegistry(register_builtins=False)
 
     def handler(context: CapabilityContext) -> CapabilityResult:
         ref = context.artifacts.put_json(
@@ -404,7 +432,7 @@ def test_registry_rejects_undeclared_input_artifact_kind(tmp_path):
         tool_version='1',
         environment_fingerprint=session.identity.environment_id,
     )
-    registry = CapabilityRegistry(register_defaults=False)
+    registry = CapabilityRegistry(register_builtins=False)
     called = []
 
     def handler(_: CapabilityContext) -> CapabilityResult:
@@ -464,6 +492,27 @@ def test_inventory_capability_writes_artifact_and_session_graph(tmp_path):
     assert updated.artifact_heads == (result.artifacts[0].artifact_id,)
     assert updated.claim_ids
     assert store.audit(session.session_id)['status'] == 'ok'
+
+
+def test_inventory_requires_explicit_path_instead_of_using_scope_head(tmp_path):
+    source_lock, target, profile = _session_root(tmp_path)
+    store = SessionStore(tmp_path)
+    session = store.create(
+        source_lock,
+        target,
+        profile,
+        objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
+    )
+
+    receipt = ExplorerRuntime(tmp_path, store=store).execute(
+        ExecutionRequest(
+            session_id=session.session_id,
+            capability_id='frontend.inventory',
+        )
+    )
+
+    assert receipt.status == 'blocked'
+    assert receipt.diagnostics[0]['code'] == 'capability-parameter-required'
 
 
 def test_kernel_discovery_consumes_inventory_lineage(tmp_path):
@@ -1456,7 +1505,7 @@ def test_explorer_can_choose_capabilities_in_reverse_order_and_branch(tmp_path):
         profile,
         objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
     )
-    registry = CapabilityRegistry(register_defaults=False)
+    registry = CapabilityRegistry(register_builtins=False)
 
     def register_probe(capability_id: str) -> None:
         def handler(context: CapabilityContext) -> CapabilityResult:
@@ -1542,7 +1591,7 @@ def test_explorer_can_record_recoverable_failure_then_switch_capability(
         profile,
         objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
     )
-    registry = CapabilityRegistry(register_defaults=False)
+    registry = CapabilityRegistry(register_builtins=False)
 
     def failing_handler(_: CapabilityContext) -> CapabilityResult:
         raise RuntimeError('fixture backend unavailable')

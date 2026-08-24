@@ -119,8 +119,6 @@ def _inventory_frompayload(
 def _inventory(context: CapabilityContext) -> AdapterResult:
     capability_id = 'frontend.inventory'
     raw_path = context.parameters.get('path')
-    if raw_path is None:
-        raw_path = context.session.scope_paths[0]
     if not isinstance(raw_path, str) or not raw_path:
         raise ValueError('path must be a non-empty string')
     path = context.path(raw_path, allow_directory=True, require_scope=True)
@@ -226,8 +224,6 @@ def _kernel_discover(context: CapabilityContext) -> AdapterResult:
 def _ast_build(context: CapabilityContext) -> AdapterResult:
     capability_id = 'frontend.ast-build'
     raw_source = context.parameters.get('source')
-    if raw_source is None:
-        raw_source = context.session.scope_paths[0]
     if not isinstance(raw_source, str) or not raw_source:
         raise ValueError('source must be a non-empty string')
     source = context.path(raw_source, allow_directory=False, require_scope=True)
@@ -326,6 +322,7 @@ def register_frontend_capabilities(registry: Any) -> None:
         CapabilityDescriptor,
         CapabilityInputSpec,
         CapabilityOutputSpec,
+        CapabilityParameterSpec,
     )
 
     registry.register(
@@ -335,6 +332,29 @@ def register_frontend_capabilities(registry: Any) -> None:
             description='Inventory files in the current session scope',
             produces=('inventory',),
             outputs=(CapabilityOutputSpec('inventory', ('inventory-v1',)),),
+            parameter_specs=(
+                CapabilityParameterSpec('path', 'string'),
+                CapabilityParameterSpec(
+                    'target_id', 'string_or_null', required=False, default=None
+                ),
+                CapabilityParameterSpec(
+                    'language', 'string', required=False, default='auto'
+                ),
+                CapabilityParameterSpec(
+                    'max_files',
+                    'integer',
+                    required=False,
+                    default=10_000,
+                    minimum=1,
+                ),
+                CapabilityParameterSpec(
+                    'max_bytes',
+                    'integer',
+                    required=False,
+                    default=128 * 1024 * 1024,
+                    minimum=1,
+                ),
+            ),
             failure_modes=('blocked', 'incomplete', 'recoverable'),
         ),
         _inventory,
@@ -370,6 +390,24 @@ def register_frontend_capabilities(registry: Any) -> None:
             produces=('ast',),
             outputs=(
                 CapabilityOutputSpec('ast', ('generic-ast-manifest-v1',)),
+            ),
+            parameter_specs=(
+                CapabilityParameterSpec('source', 'string'),
+                CapabilityParameterSpec(
+                    'compile_database',
+                    'string_or_null',
+                    required=False,
+                    default=None,
+                ),
+                CapabilityParameterSpec(
+                    'normalized_command',
+                    'string_or_null',
+                    required=False,
+                    default=None,
+                ),
+                CapabilityParameterSpec(
+                    'entry', 'string_or_null', required=False, default=None
+                ),
             ),
             effects=('read-source', 'read-toolchain'),
             failure_modes=('blocked', 'incomplete', 'recoverable'),

@@ -159,7 +159,7 @@ def test_execution_materializes_staged_output_and_returns_receipt(tmp_path):
         profile,
         objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
     )
-    registry = CapabilityRegistry(register_defaults=False)
+    registry = CapabilityRegistry(register_builtins=False)
 
     def handler(context: CapabilityContext) -> AdapterResult:
         context.draft_json(
@@ -201,7 +201,11 @@ def test_execution_materializes_staged_output_and_returns_receipt(tmp_path):
     assert receipt.committed is True
     assert receipt.event_id == receipt.session.event_ids[-1]
     artifact_id = receipt.result.artifacts[0].artifact_id
-    assert store.artifacts.load(artifact_id)['payload'] == {'value': 'observed'}
+    artifact = store.artifacts.load(artifact_id)
+    assert artifact['payload'] == {'value': 'observed'}
+    assert artifact['manifest']['parameters']['effective_parameters'] == {
+        'value': 'observed'
+    }
     assert store.audit(session.session_id)['status'] == 'ok'
 
 
@@ -214,7 +218,7 @@ def test_execution_materializes_untrusted_draft_with_runtime_identity(tmp_path):
         profile,
         objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
     )
-    registry = CapabilityRegistry(register_defaults=False)
+    registry = CapabilityRegistry(register_builtins=False)
 
     def handler(_: CapabilityContext) -> AdapterResult:
         return AdapterResult(
@@ -269,7 +273,7 @@ def test_execution_rejects_draft_fabricated_input_and_path(tmp_path):
         profile,
         objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
     )
-    registry = CapabilityRegistry(register_defaults=False)
+    registry = CapabilityRegistry(register_builtins=False)
 
     def handler(context: CapabilityContext) -> AdapterResult:
         return AdapterResult(
@@ -319,7 +323,7 @@ def test_execution_rejects_draft_path_leak(tmp_path):
         profile,
         objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
     )
-    registry = CapabilityRegistry(register_defaults=False)
+    registry = CapabilityRegistry(register_builtins=False)
 
     def handler(_: CapabilityContext) -> AdapterResult:
         return AdapterResult(
@@ -375,7 +379,7 @@ def test_execution_uses_named_bindings_and_commits_blocked_attempts(tmp_path):
         tool_version='1',
         environment_fingerprint=session.identity.environment_id,
     )
-    registry = CapabilityRegistry(register_defaults=False)
+    registry = CapabilityRegistry(register_builtins=False)
     called: list[bool] = []
 
     def handler(context: CapabilityContext) -> AdapterResult:
@@ -449,7 +453,7 @@ def test_execution_preserves_explicit_branch_parent(tmp_path):
         profile,
         objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
     )
-    registry = CapabilityRegistry(register_defaults=False)
+    registry = CapabilityRegistry(register_builtins=False)
 
     def handler(context: CapabilityContext) -> AdapterResult:
         context.draft_json(
@@ -511,7 +515,7 @@ def test_execution_rejects_stale_revision_without_appending_event(tmp_path):
         profile,
         objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
     )
-    registry = CapabilityRegistry(register_defaults=False)
+    registry = CapabilityRegistry(register_builtins=False)
 
     def handler(context: CapabilityContext) -> CapabilityResult:
         return CapabilityResult(capability_id='probe.stale', status='ok')
@@ -549,7 +553,7 @@ def test_execution_graph_commit_failure_does_not_append_partial_event(
         profile,
         objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
     )
-    registry = CapabilityRegistry(register_defaults=False)
+    registry = CapabilityRegistry(register_builtins=False)
 
     def handler(context: CapabilityContext) -> AdapterResult:
         context.draft_json(

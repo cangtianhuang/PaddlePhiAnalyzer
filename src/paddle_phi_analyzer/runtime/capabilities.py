@@ -100,6 +100,56 @@ class CapabilityLimits:
 
 
 @dataclass(frozen=True)
+class CapabilityParameterSpec:
+    """A typed capability parameter with an explicit safe default or requirement."""
+
+    name: str
+    value_type: str
+    required: bool = True
+    default: object | None = None
+    minimum: int | float | None = None
+    maximum: int | float | None = None
+
+    def __post_init__(self) -> None:
+        validate_id(self.name, 'capability parameter name')
+        if self.value_type not in {
+            'string',
+            'string_or_null',
+            'integer',
+            'number',
+            'boolean',
+            'object',
+            'object_or_null',
+            'array',
+        }:
+            raise ValueError('capability parameter type is invalid')
+        if self.required and self.default is not None:
+            raise ValueError(
+                'required capability parameter cannot have a default'
+            )
+        if (
+            self.minimum is not None
+            and self.maximum is not None
+            and self.minimum > self.maximum
+        ):
+            raise ValueError('capability parameter bounds are invalid')
+
+    def to_dict(self) -> dict[str, object]:
+        payload: dict[str, object] = {
+            'name': self.name,
+            'type': self.value_type,
+            'required': self.required,
+        }
+        if not self.required:
+            payload['default'] = self.default
+        if self.minimum is not None:
+            payload['minimum'] = self.minimum
+        if self.maximum is not None:
+            payload['maximum'] = self.maximum
+        return payload
+
+
+@dataclass(frozen=True)
 class CapabilityDescriptor:
     capability_id: str
     version: str
@@ -112,6 +162,7 @@ class CapabilityDescriptor:
     contract_version: int = 1
     inputs: tuple[CapabilityInputSpec, ...] = ()
     outputs: tuple[CapabilityOutputSpec, ...] = ()
+    parameter_specs: tuple[CapabilityParameterSpec, ...] = ()
     limits: CapabilityLimits = field(default_factory=CapabilityLimits)
     mutation_kinds: tuple[str, ...] = ()
     acceptance_obligations: tuple[str, ...] = ()
@@ -135,6 +186,9 @@ class CapabilityDescriptor:
             raise ValueError('capability output kinds must be unique')
         if len(self.mutation_kinds) != len(set(self.mutation_kinds)):
             raise ValueError('capability mutation kinds must be unique')
+        parameter_names = tuple(item.name for item in self.parameter_specs)
+        if len(parameter_names) != len(set(parameter_names)):
+            raise ValueError('capability parameter names must be unique')
         if self.persistence not in {'event', 'receipt'}:
             raise ValueError('capability persistence must be event or receipt')
 
@@ -149,6 +203,7 @@ class CapabilityDescriptor:
             'contract_version': self.contract_version,
             'inputs': [item.to_dict() for item in self.inputs],
             'outputs': [item.to_dict() for item in self.outputs],
+            'parameters': [item.to_dict() for item in self.parameter_specs],
             'limits': self.limits.to_dict(),
             'mutation_kinds': list(self.mutation_kinds),
             'acceptance_obligations': list(self.acceptance_obligations),
@@ -176,12 +231,12 @@ class CapabilityRegistry:
         }
     )
 
-    def __init__(self, *, register_defaults: bool = True) -> None:
+    def __init__(self, *, register_builtins: bool = True) -> None:
         self._capabilities: dict[str, _RegisteredCapability] = {}
-        if register_defaults:
-            self._register_defaults()
+        if register_builtins:
+            self.register_builtins()
 
-    def _register_defaults(self) -> None:
+    def register_builtins(self) -> None:
         from .acceptance_adapters import register_acceptance_capabilities
         from .analysis_adapters import register_analysis_capabilities
         from .evidence_adapters import register_evidence_capabilities
@@ -193,6 +248,68 @@ class CapabilityRegistry:
         register_evidence_capabilities(self)
         register_acceptance_capabilities(self)
         register_native_capabilities(self)
+
+    @staticmethod
+    def _normalize_parameters(
+        descriptor: CapabilityDescriptor,
+        parameters: dict[str, object],
+    ) -> tuple[dict[str, object] | None, CapabilityResult | None]:
+        if not descriptor.parameter_specs:
+            return dict(parameters), None
+        specs = {item.name: item for item in descriptor.parameter_specs}
+        unknown = sorted(set(parameters) - set(specs))
+        if unknown:
+            return None, CapabilityRegistry._blocked(
+                descriptor.capability_id,
+                'capability-parameter-unknown',
+                'unknown parameters: ' + ', '.join(unknown),
+            )
+        normalized: dict[str, object] = {}
+        for name, spec in specs.items():
+            if name in parameters:
+                value = parameters[name]
+            elif spec.required:
+                return None, CapabilityRegistry._blocked(
+                    descriptor.capability_id,
+                    'capability-parameter-required',
+                    f'missing required parameter: {name}',
+                )
+            else:
+                value = spec.default
+            valid = {
+                'string': isinstance(value, str) and bool(value),
+                'string_or_null': value is None
+                or (isinstance(value, str) and bool(value)),
+                'integer': isinstance(value, int)
+                and not isinstance(value, bool),
+                'number': isinstance(value, (int, float))
+                and not isinstance(value, bool),
+                'boolean': isinstance(value, bool),
+                'object': isinstance(value, dict),
+                'object_or_null': value is None or isinstance(value, dict),
+                'array': isinstance(value, list),
+            }[spec.value_type]
+            if not valid:
+                return None, CapabilityRegistry._blocked(
+                    descriptor.capability_id,
+                    'capability-parameter-type',
+                    f'parameter {name} must be a {spec.value_type}',
+                )
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                if spec.minimum is not None and value < spec.minimum:
+                    return None, CapabilityRegistry._blocked(
+                        descriptor.capability_id,
+                        'capability-parameter-range',
+                        f'parameter {name} is below its minimum',
+                    )
+                if spec.maximum is not None and value > spec.maximum:
+                    return None, CapabilityRegistry._blocked(
+                        descriptor.capability_id,
+                        'capability-parameter-range',
+                        f'parameter {name} exceeds its maximum',
+                    )
+            normalized[name] = value
+        return normalized, None
 
     def register(
         self,
@@ -497,6 +614,13 @@ class CapabilityRegistry:
                 ),
             )
         registered = self._capabilities[capability_id]
+        normalized, parameter_error = self._normalize_parameters(
+            registered.descriptor, payload
+        )
+        if parameter_error is not None:
+            return parameter_error
+        assert normalized is not None
+        payload = normalized
         input_bindings = context.artifact_bindings
         if (
             input_payload is not None

@@ -4,7 +4,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from .capabilities import CapabilityDescriptor, CapabilityInputSpec
+from .capabilities import (
+    CapabilityDescriptor,
+    CapabilityInputSpec,
+    CapabilityParameterSpec,
+)
 from .capability_api import CapabilityContext, CapabilityInputError
 from .capability_contracts import AdapterResult, ScopeExpansion
 from .evidence import inspect_evidence
@@ -85,6 +89,19 @@ def register_native_capabilities(registry: Any) -> None:
             ),
             effects=('scope-expand',),
             mutation_kinds=('scope.expand',),
+            parameter_specs=(
+                CapabilityParameterSpec('path', 'string'),
+                CapabilityParameterSpec('reason', 'string'),
+                CapabilityParameterSpec(
+                    'source_event',
+                    'string_or_null',
+                    required=False,
+                    default=None,
+                ),
+                CapabilityParameterSpec(
+                    'budget', 'integer', required=False, default=1, minimum=1
+                ),
+            ),
             failure_modes=('blocked', 'recoverable'),
         ),
         _scope_expand,
@@ -102,6 +119,52 @@ def register_native_capabilities(registry: Any) -> None:
                 ),
             ),
             effects=('read-session-evidence',),
+            parameter_specs=(
+                CapabilityParameterSpec(
+                    'artifact_id',
+                    'string_or_null',
+                    required=False,
+                    default=None,
+                ),
+                CapabilityParameterSpec(
+                    'artifact_kind',
+                    'string_or_null',
+                    required=False,
+                    default=None,
+                ),
+                CapabilityParameterSpec(
+                    'event_id', 'string_or_null', required=False, default=None
+                ),
+                CapabilityParameterSpec(
+                    'gap_code', 'string_or_null', required=False, default=None
+                ),
+                CapabilityParameterSpec(
+                    'lineage_input',
+                    'string_or_null',
+                    required=False,
+                    default=None,
+                ),
+                CapabilityParameterSpec(
+                    'input_ref', 'string_or_null', required=False, default=None
+                ),
+                CapabilityParameterSpec(
+                    'limit',
+                    'integer',
+                    required=False,
+                    default=256,
+                    minimum=1,
+                    maximum=512,
+                ),
+                CapabilityParameterSpec(
+                    'location', 'object_or_null', required=False, default=None
+                ),
+                CapabilityParameterSpec(
+                    'source_location',
+                    'object_or_null',
+                    required=False,
+                    default=None,
+                ),
+            ),
             failure_modes=('blocked', 'integrity_error', 'recoverable'),
             persistence='receipt',
         ),

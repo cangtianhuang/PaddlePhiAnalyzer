@@ -203,13 +203,17 @@ class CapabilityContext:
         parameters: dict[str, object] | None = None,
     ) -> ArtifactRef:
         """Create a draft through Runtime's collector, never the formal store."""
+        draft_parameters = {
+            'effective_parameters': dict(self.parameters),
+            **(parameters or {}),
+        }
         draft = ArtifactDraft(
             output_key=f'{kind}-{len(self._drafts or ())}',
             kind=kind,
             schema=schema,
             payload=payload,
             inputs=inputs,
-            parameters=parameters or {},
+            parameters=draft_parameters,
         )
         if self._drafts is not None:
             self._drafts.append(draft)
@@ -225,7 +229,7 @@ class CapabilityContext:
                 tool_version=tool_version,
                 environment_fingerprint=environment_fingerprint,
                 inputs=inputs,
-                parameters=parameters,
+                parameters=draft_parameters,
             )
         return writer(
             kind,
@@ -236,4 +240,5 @@ class CapabilityContext:
             environment_fingerprint=environment_fingerprint,
             inputs=inputs,
             parameters=parameters,
+            effective_parameters=self.parameters,
         )
