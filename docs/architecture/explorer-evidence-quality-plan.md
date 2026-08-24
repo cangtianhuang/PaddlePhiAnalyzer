@@ -62,15 +62,17 @@ capability 的输入/输出 evidence shapes；它们只是候选接口声明，�
 把 public contract、header/API 摘要和人工提供的受限事实作为独立 evidence capability，
 明确标记 `external` provenance、适用参数/返回类型和缺失效果。它只能追加不可变证据，不能
 覆盖 source model；dependency closure 只有在 internal model 与 external contract 都完整
-时才可 observed。
+时才可 observed。通用 function model、contract authority promotion 和 lineage 约束由
+[ADR 0002](../adr/0002-generic-function-evidence.md) 统一定义。
 
 当前实现为 `evidence.external-contract`。Explorer 必须显式提供 contract kind、subject、
 version、source reference、applicability、facts、effects 和 `missing_effects`（包括空数组）；
 runtime 将其写成独立 `external-contract-v1` artifact，并把带缺失 effects 的结果降为
 `incomplete`/`external-contract-effects-missing`。该 capability 不接收 internal artifact
-作为隐式输入，`agent_assertion` claim 只证明“外部资料已提交”，不证明 source model 或
-dependency closure 已闭合。后续 Explorer 如需将它用于 dependency 分析，必须显式绑定该
-artifact 并由另一项 capability 校验 applicability、版本和完整 effects。
+作为隐式输入，当前 `agent_assertion` claim 只证明“外部资料已提交”，不证明 source model 或
+dependency closure 已闭合。后续 deterministic header/source extraction 或独立审查产生的
+`observed`/`derived` evidence 才能提升 authority；Explorer 如需将它用于 dependency 分析，
+必须显式绑定该 artifact 并由另一项 capability 校验 applicability、版本和完整 effects。
 
 #### 8.4 Conflict and reconciliation expansion
 

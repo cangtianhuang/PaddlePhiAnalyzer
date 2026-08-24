@@ -16,6 +16,22 @@ _Avoid_: run, job, pipeline
 由调用方选定的 Paddle commit、Kernel 名称、backend、layout、dtype、source 和 entry 确定的分析对象。
 _Avoid_: generic target, file target, directory target
 
+**FunctionTarget**:
+在 KernelTarget 已授权的 scope 内，由 qualified name、完整签名、模板实参、dtype、backend 和 source location 确定的单个函数或模板实例。它是建模 capability 的内部分析对象，不是新的 session 入口。
+_Avoid_: generic session target, kernel-specific target
+
+**FunctionModel**:
+针对一个精确 FunctionTarget 的不可变事实记录，包含来源、直接调用、effects、完整性和结构化 gaps。它描述证据，不替代 acceptance。
+_Avoid_: inferred call graph, assertion
+
+**Trusted Contract**:
+具有完整来源、适用范围和 effects 的 `observed` 或 `derived` 外部边界证据。手工或 agent 提交的 assertion 默认不具备该 authority。
+_Avoid_: manual fact, inferred contract
+
+**Dependency Closure**:
+由多个 FunctionModel 和适用的 Trusted Contract 聚合出的可追溯依赖摘要。任一未解析调用、冲突、缺失模型或预算截断都会使 closure 不完整。
+_Avoid_: guessed dependency graph
+
 **Scope**:
 Session 当前明确授权读取的源码集合。新增源码必须有来源、理由和预算。
 _Avoid_: project root, workspace scan

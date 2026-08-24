@@ -2,6 +2,8 @@
 
 本计划落实 [ADR 0001](../adr/0001-explorer-only-kernel-runtime.md)。调用方显式选择的 Paddle
 PHI Kernel 的分析只经过一个 Explorer execution seam，正式证据只经过 Runtime ArtifactStore。
+依赖建模的后续通用边界由 [ADR 0002](../adr/0002-generic-function-evidence.md) 规定；该能力
+在注册前不属于当前 catalog。
 
 ## Target Shape
 
@@ -41,6 +43,14 @@ analysis.proof
 report.analysis
 analysis.acceptance
 ```
+
+## Planned generic modeling capability
+
+`modeling.function-model` 将面向 scope 内任意 `FunctionTarget`，输出 `function-model-v1`
+和引用型 dependency closure summary。它不会恢复旧 dependency graph/function-model 接口，
+也不会把某个 kernel 名称写入生产分支。contract artifact 通过显式多值 binding 进入
+`semantic-lower`，只有可信 authority 才能闭合依赖；实现完成前，当前 semantic lowering 的
+kernel model/closure 仅视为迁移中的内部事实。
 
 语义 facts 由 modeling 层直接生成，proof/report 使用 `analysis.proof` 和
 `report.analysis` 的最终命名。

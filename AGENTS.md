@@ -9,9 +9,8 @@ capability，工具负责安全策略、输入 lineage、artifact hash 和 accep
 仓库已完成旧线性工作流的 hard cutover。旧的运行目录、日志、角色编排、阶段状态和
 阶段 bundle 不再是输入，也没有兼容入口。当前已提供 immutable artifact store、session
 graph append、scope 扩展、完整性审计，以及 inventory、kernel discovery、AST、semantic
-frontend、`modeling.semantic-lower`、`modeling.dependency-graph`、
-`analysis.boundary-contracts`、`analysis.symbolic-paths`、`analysis.generic-proof`、
-`report.generic-analysis`、`analysis.acceptance`、`evidence.conflict`、
+frontend、`modeling.semantic-lower`、`analysis.boundary-contracts`、
+`analysis.symbolic-paths`、`analysis.proof`、`report.analysis`、`analysis.acceptance`、`evidence.conflict`、
 `evidence.reconcile` 和可选 `evidence.review` capabilities；其余
 modeling/analysis/reporting capability 会沿同一接口继续迁移。
 
@@ -41,11 +40,11 @@ plugins/paddle-phi-analyzer/scripts/phi-tool session-create \
 heads、claims、gaps、scope 和事件。使用 `session-audit` 检查图完整性，使用
 `scope-expand` 记录带来源、理由和预算的源码扩展。`capabilities` 查询已注册能力；当前
 可用的能力包括 `frontend.inventory`、`frontend.kernel-discover`、`frontend.ast-build`、
-`frontend.semantic`、`modeling.semantic-lower`、`modeling.dependency-graph`、
-`analysis.boundary-contracts`、`analysis.symbolic-paths`、`analysis.generic-proof`、
-`report.generic-analysis` 和 `analysis.acceptance`。依赖图能力
-消费显式的候选、函数模型和选择 artifact，输出带完整输入 lineage 的 immutable
-`dependency-graph` artifact；图中未解析的模型、递归环或待选择候选继续作为 gap。未注册
+`modeling.semantic-lower`、`analysis.boundary-contracts`、`analysis.symbolic-paths`、
+`analysis.proof`、`report.analysis` 和 `analysis.acceptance`。`modeling.function-model`
+及其 `function-model-v1` artifact 是 ADR 0002 规定的后续通用能力，完成注册前不属于当前
+catalog。现有 semantic lowering 中的依赖摘要仍是迁移中的实现，不构成新的公共 dependency
+graph/function-model 接口。未注册
 能力返回结构化 `blocked` 并追加事件，不能通过命令别名绕过 registry。
 
 `analysis.boundary-contracts` 消费 `semantic-model` artifact，输出带语义输入引用的
@@ -56,11 +55,11 @@ heads、claims、gaps、scope 和事件。使用 `session-audit` 检查图完整
 结果；`sat` 只表示路径约束可满足，路径安全仍保持 `unknown`，预算、翻译和循环缺口继续
 传播。
 
-`analysis.generic-proof` 绑定 semantic、boundary 和 symbolic-path artifact，只有语义完整、
+`analysis.proof` 绑定 semantic、boundary 和 symbolic-path artifact，只有语义完整、
 契约全部 observed、路径 coverage 完整且无 blocker 时才产生 `supported_static`；否则输出
 `unknown` 并保留每项未闭合义务。
 
-`report.generic-analysis` 可在不修改任何输入 artifact 的情况下生成 JSON/Markdown report
+`report.analysis` 可在不修改任何输入 artifact 的情况下生成 JSON/Markdown report
 artifact。报告结果和所有 proof blocker 均可追溯到输入 lineage；`unknown` 报告仍可正式呈现，
 不能被报告层提升为通过。
 

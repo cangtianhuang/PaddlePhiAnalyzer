@@ -28,3 +28,4 @@ Runtime ArtifactStore 和最终 capability catalog 是唯一正式接口；历�
 - [术语表](glossary.md)
 - [Runtime convergence plan](convergence-plan.md)
 - [ADR 0001: Explorer-only fixed-kernel runtime](../adr/0001-explorer-only-kernel-runtime.md)
+- [ADR 0002: Generic function evidence for dependency analysis](../adr/0002-generic-function-evidence.md)
