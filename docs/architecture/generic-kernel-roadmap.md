@@ -34,6 +34,11 @@
    `function-model-v1`、`dependency-closure-v1`、deterministic external contract extraction、
    derived review、semantic contract binding 和 report/acceptance lineage。通用 fixture
    矩阵仍持续扩展；`LogcumsumexpKernel` 只作为一个回归样例，不得引入 kernel-specific 分支。
+8. **Trusted convergence recovery (in progress)**：按 [ADR 0003](../adr/0003-trusted-unknown-convergence.md)
+   采用 UNKNOWN-first、dependency-first 顺序。先验证锁定工具链，再按 recovery obligation
+   扩展源码 scope、补齐通用 function model 或 deterministic contract，最后只重跑受影响的
+   semantic/boundary/path/proof/report/acceptance 节点。工具链缺失、上游 gap、冲突或 lineage
+   不一致时保持可审计的 `UNKNOWN`；不得用 assertion 或 kernel-specific 规则升级结论。
 
 详细的 execution seam、draft 协议、acceptance 结果模型和阶段门禁见
 [Runtime convergence plan](convergence-plan.md)。

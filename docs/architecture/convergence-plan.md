@@ -58,6 +58,12 @@ model/closure 仍视为内部迁移事实。
 contract review、semantic-lower contract binding，以及 report/acceptance 的可选 dependency
 evidence lineage 校验。未知 contract、未解析调用、冲突和预算 gap 继续阻断 acceptance。
 
+本轮收敛遵循 [ADR 0003](../adr/0003-trusted-unknown-convergence.md)：UNKNOWN 是可信的
+中间终态，恢复顺序固定为工具链 -> scope/function model -> trusted contract ->
+semantic/boundary/path/proof/report/acceptance。每次只重跑受影响的下游节点；上游 gap
+未闭合时，path analysis 不得绕过它。结论升级必须由 source/AST/contract 证据和完整
+lineage 支持，不能由手工 assertion 触发。
+
 语义 facts 由 modeling 层直接生成，proof/report 使用 `analysis.proof` 和
 `report.analysis` 的最终命名。
 
