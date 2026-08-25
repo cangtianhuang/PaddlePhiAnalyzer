@@ -86,3 +86,23 @@ def test_dependency_closure_keeps_conflicting_models_as_gap():
     assert any(
         item['code'] == 'dependency-model-conflict' for item in closure['gaps']
     )
+
+
+def test_dependency_closure_propagates_nested_model_gaps_and_signature():
+    root = _model('root', calls=(('child', True),))
+    child = _model('child', status='incomplete')
+    child['target']['signature'] = 'void (int)'
+    root['direct_calls'][0]['signature'] = 'void (int)'
+
+    closure = build_dependency_closure(
+        ('artifact-root', root),
+        (('artifact-root', root), ('artifact-child', child)),
+    )
+
+    assert closure['status'] == 'unknown'
+    assert any(
+        item['code'] == 'dependency-model-incomplete'
+        and item['target'] == 'child'
+        for item in closure['gaps']
+    )
+    assert closure['edges'][0]['signature'] == 'void (int)'

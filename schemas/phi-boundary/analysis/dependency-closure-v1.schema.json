@@ -43,7 +43,8 @@
       "properties": {
         "caller": {"type": "string", "minLength": 1},
         "callee": {"type": "string", "minLength": 1},
-        "resolved": {"type": "boolean"}
+        "resolved": {"type": "boolean"},
+        "signature": {"type": ["string", "null"], "minLength": 1}
       }
     },
     "provenance": {

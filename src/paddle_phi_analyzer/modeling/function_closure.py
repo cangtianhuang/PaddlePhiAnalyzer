@@ -114,6 +114,12 @@ def build_dependency_closure(
             'function_model': artifact_id,
             'status': status,
         }
+        if model.get('gaps'):
+            add_gap(
+                'dependency-model-incomplete',
+                target,
+                '依赖函数模型包含未闭合缺口。',
+            )
         calls = model.get('direct_calls')
         if not isinstance(calls, list):
             add_gap(
@@ -134,15 +140,17 @@ def build_dependency_closure(
                 continue
             callee = call['target']
             resolved = call.get('resolved') is True
-            edges.append(
-                {'caller': target, 'callee': callee, 'resolved': resolved}
-            )
+            edge = {'caller': target, 'callee': callee, 'resolved': resolved}
+            signature = call.get('signature')
+            if isinstance(signature, str) and signature:
+                edge['signature'] = signature
+            edges.append(edge)
             if not resolved:
                 add_gap('dependency-unresolved', callee, '直接调用目标未解析。')
                 continue
-            signature = call.get('signature')
-            signature = signature if isinstance(signature, str) else None
-            selected = choose(callee, signature)
+            selected = choose(
+                callee, signature if isinstance(signature, str) else None
+            )
             if selected is None:
                 if not any(item['target'] == callee for item in gaps):
                     add_gap(
