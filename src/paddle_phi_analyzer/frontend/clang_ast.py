@@ -485,9 +485,10 @@ def _ast_node(
         referenced_kind=referenced.get('kind'),
         is_implicit=payload.get('isImplicit') is True
         or payload.get('is_implicit') is True,
-        is_explicitly_defaulted=bool(
-            payload.get('explicitlyDefaulted')
-            or payload.get('is_explicitly_defaulted')
+        is_explicitly_defaulted=(
+            payload.get('explicitlyDefaulted') == 'default'
+            or payload.get('explicitlyDefaulted') is True
+            or payload.get('is_explicitly_defaulted') is True
         ),
         has_else=(
             payload.get('hasElse') is True or payload.get('has_else') is True

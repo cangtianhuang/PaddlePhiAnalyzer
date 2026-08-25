@@ -473,6 +473,41 @@ def test_ast_unit_recognizes_trivial_defaulted_constructor_without_body(
     assert unit.is_trivial_defaulted_constructor(constructor) is True
 
 
+def test_ast_unit_rejects_deleted_defaulted_constructor(tmp_path):
+    source = tmp_path / 'fixture.cc'
+    unit = AstUnit.from_dict(
+        {
+            'source': str(source),
+            'command': ['clang++'],
+            'root': {
+                'kind': 'TranslationUnitDecl',
+                'inner': [
+                    {
+                        'kind': 'CXXRecordDecl',
+                        'name': 'Empty',
+                        'inner': [
+                            {
+                                'kind': 'CXXConstructorDecl',
+                                'name': 'Empty',
+                                'type': {'qualType': 'void () noexcept'},
+                                'isImplicit': True,
+                                'explicitlyDefaulted': 'deleted',
+                            }
+                        ],
+                    }
+                ],
+            },
+        },
+        project_root=tmp_path,
+    )
+
+    constructor = unit.resolve_function(
+        'Empty', expected_type='void () noexcept'
+    )
+    assert constructor.is_explicitly_defaulted is False
+    assert unit.is_trivial_defaulted_constructor(constructor) is False
+
+
 def test_ast_parse_error_keeps_command_and_diagnostics(tmp_path):
     source = tmp_path / 'invalid.cu'
     source.write_text('void Broken( {', encoding='utf-8')
