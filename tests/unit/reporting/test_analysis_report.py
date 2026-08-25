@@ -180,6 +180,7 @@ def test_analysis_report_is_deterministic_and_schema_valid():
     markdown = render_markdown(first)
     assert 'supported_static' in markdown
     assert 'fixture::dependency' in markdown
+    assert 'Function model `fixture::entry`' in markdown
     assert 'Contract evidence: 1' in markdown
     schema = json.loads(
         (

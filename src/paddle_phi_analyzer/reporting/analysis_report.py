@@ -40,6 +40,19 @@ def _model_target_name(model: dict[str, object]) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
+def _target_display_name(target: object) -> str:
+    if isinstance(target, dict):
+        qualified_name = target.get('qualified_name')
+        signature = target.get('signature')
+        if isinstance(qualified_name, str) and qualified_name:
+            if isinstance(signature, str) and signature:
+                return f'{qualified_name} [{signature}]'
+            return qualified_name
+    if isinstance(target, str) and target:
+        return target
+    return '<unknown target>'
+
+
 def build_report_record(
     *,
     contract_record: dict[str, object],
@@ -284,7 +297,8 @@ def render_markdown(report: dict[str, object]) -> str:
     lines.extend(['', '## Dependency Evidence', ''])
     for item in report['dependency_models']:
         lines.append(
-            f'- Function model `{item["target"]}`: `{item["status"]}` '
+            f'- Function model `{_target_display_name(item["target"])}`: '
+            f'`{item["status"]}` '
             f'(gaps: {item["gap_count"]}, closure gaps: '
             f'{item["closure_gap_count"]})'
         )
