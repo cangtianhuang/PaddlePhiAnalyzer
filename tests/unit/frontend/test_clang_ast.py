@@ -176,6 +176,49 @@ def test_ast_unit_roundtrip_preserves_reference_identity(tmp_path):
     assert restored.qualified_member_name(member) == 'Owner::size'
 
 
+def test_ast_unit_resolves_explicit_constructor_namespace_from_filtered_ast(
+    tmp_path,
+):
+    source = tmp_path / 'fixture.cc'
+    unit = AstUnit.from_dict(
+        {
+            'source': str(source),
+            'command': ['clang++'],
+            'root': {
+                'kind': 'TranslationUnitDecl',
+                'inner': [
+                    {
+                        'kind': 'CXXRecordDecl',
+                        'name': 'Functor',
+                        'inner': [
+                            {
+                                'kind': 'CXXRecordDecl',
+                                'name': 'Functor',
+                                'inner': [
+                                    {
+                                        'kind': 'CXXConstructorDecl',
+                                        'name': 'Functor',
+                                        'type': {
+                                            'qualType': 'void () noexcept'
+                                        },
+                                        'isImplicit': True,
+                                        'explicitlyDefaulted': 'default',
+                                    }
+                                ],
+                            }
+                        ],
+                    }
+                ],
+            },
+        },
+        project_root=tmp_path,
+    )
+    constructor = unit.resolve_function(
+        'sample::Functor', expected_type='void () noexcept'
+    )
+    assert constructor.kind == 'CXXConstructorDecl'
+
+
 def test_ast_unit_rebases_relative_source_locations(tmp_path):
     unit = AstUnit.from_dict(
         {

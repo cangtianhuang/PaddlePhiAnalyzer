@@ -198,13 +198,25 @@ class AstUnit:
             )
             if len(unowned) == 1:
                 return unowned
+            constructor_fallback = tuple(
+                node
+                for node in self.root.walk()
+                if node.kind == 'CXXConstructorDecl'
+                and node.name == short_name
+                and node.owner_name is not None
+                and node.owner_name.rsplit('::', 1)[-1] == short_name
+            )
+            if constructor_fallback:
+                return constructor_fallback
         return ()
 
     @staticmethod
     def qualified_function_name(node: AstNode) -> str | None:
         if not node.name:
             return None
-        return f'{node.owner_name}::{node.name}' if node.owner_name else node.name
+        return (
+            f'{node.owner_name}::{node.name}' if node.owner_name else node.name
+        )
 
     def referenced_member(self, node: AstNode) -> AstNode | None:
         """Find the declaration identified by a normalized member reference."""
@@ -535,11 +547,16 @@ def _ast_node(
         raw_children = payload.get('children', ())
     record_name = payload.get('name')
     owner_name = parent_owner
-    if payload.get('kind') in {
-        'CXXRecordDecl',
-        'RecordDecl',
-        'NamespaceDecl',
-    } and isinstance(record_name, str) and record_name:
+    if (
+        payload.get('kind')
+        in {
+            'CXXRecordDecl',
+            'RecordDecl',
+            'NamespaceDecl',
+        }
+        and isinstance(record_name, str)
+        and record_name
+    ):
         owner_name = (
             f'{parent_owner}::{record_name}' if parent_owner else record_name
         )

@@ -140,6 +140,52 @@ def test_function_model_qualifies_namespace_entry(tmp_path):
     assert model['signature']['name'] == 'sample::target'
 
 
+def test_function_model_preserves_explicit_qualified_target_when_owner_is_filtered(
+    tmp_path,
+):
+    source = tmp_path / 'fixture.cc'
+    unit = AstUnit.from_dict(
+        {
+            'source': str(source),
+            'command': ['clang++'],
+            'root': {
+                'kind': 'TranslationUnitDecl',
+                'inner': [
+                    {
+                        'kind': 'CXXRecordDecl',
+                        'name': 'Functor',
+                        'inner': [
+                            {
+                                'kind': 'CXXRecordDecl',
+                                'name': 'Functor',
+                                'inner': [
+                                    {
+                                        'kind': 'CXXConstructorDecl',
+                                        'name': 'Functor',
+                                        'type': {
+                                            'qualType': 'void () noexcept'
+                                        },
+                                        'isImplicit': True,
+                                        'explicitlyDefaulted': 'default',
+                                    }
+                                ],
+                            }
+                        ],
+                    }
+                ],
+            },
+        },
+        project_root=tmp_path,
+    )
+    model = build_function_model(
+        unit,
+        target='sample::Functor',
+        expected_type='void () noexcept',
+        project_root=tmp_path,
+    )
+    assert model['target']['qualified_name'] == 'sample::Functor'
+
+
 def test_ast_resolution_uses_exact_signature_before_body_preference(tmp_path):
     source = tmp_path / 'fixture.cc'
     source.write_text(

@@ -182,6 +182,15 @@ def _gap(
     return result
 
 
+def _function_identity(function: AstNode, target: str) -> str:
+    """Keep an explicitly qualified target when filtered AST loses its owner."""
+    if '::' in target:
+        return target
+    if function.owner_name and function.name:
+        return f'{function.owner_name}::{function.name}'
+    return function.name or target
+
+
 def build_function_model(
     unit: AstUnit,
     *,
@@ -265,12 +274,9 @@ def build_function_model(
     except ValueError:
         source_value = source.as_posix()
     command = list(unit.command)
+    function_identity = _function_identity(function, target)
     target_record = {
-        'qualified_name': (
-            f'{function.owner_name}::{function.name}'
-            if function.owner_name and function.name
-            else function.name or target
-        ),
+        'qualified_name': function_identity,
         'signature': signature_type,
         'dtype': target_dtype,
         'backend': backend,
@@ -281,11 +287,7 @@ def build_function_model(
         'kind': 'function-model',
         'target': target_record,
         'signature': {
-            'name': (
-                f'{function.owner_name}::{function.name}'
-                if function.owner_name and function.name
-                else function.name or target
-            ),
+            'name': function_identity,
             'type': signature_type,
             'return_type': _return_type(signature_type),
             'parameters': parameters,
