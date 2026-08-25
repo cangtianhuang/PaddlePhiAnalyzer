@@ -86,7 +86,9 @@ def _template_args(
     ]
 
 
-def _callee_target(node: AstNode) -> tuple[str, bool, str | None]:
+def _callee_target(
+    unit: AstUnit, node: AstNode
+) -> tuple[str, bool, str | None]:
     if node.kind in {
         'CXXConstructExpr',
         'CXXTemporaryObjectExpr',
@@ -107,14 +109,16 @@ def _callee_target(node: AstNode) -> tuple[str, bool, str | None]:
             continue
         name = child.referenced_name or child.name
         if isinstance(name, str) and name:
-            return name, True, child.type_name or child.canonical_type_name
+            target = unit.qualified_member_name(child) or name
+            return target, True, child.type_name or child.canonical_type_name
     for child in node.walk():
         if child.kind not in _CALLEE_KINDS:
             continue
         name = child.referenced_name or child.name
         if isinstance(name, str) and name:
+            target = unit.qualified_member_name(child) or name
             return (
-                name,
+                target,
                 child.kind
                 not in {
                     'UnresolvedLookupExpr',
@@ -129,13 +133,13 @@ def _callee_target(node: AstNode) -> tuple[str, bool, str | None]:
 
 
 def _call_records(
-    function: AstNode, *, project_root: Path
+    unit: AstUnit, function: AstNode, *, project_root: Path
 ) -> list[dict[str, object]]:
     records: list[dict[str, object]] = []
     for node in function.walk():
         if node.kind not in _CALL_KINDS:
             continue
-        target, resolved, signature = _callee_target(node)
+        target, resolved, signature = _callee_target(unit, node)
         records.append(
             {
                 'target': target,
@@ -222,7 +226,7 @@ def build_function_model(
             candidates=candidates,
         )
 
-    calls = _call_records(function, project_root=project_root)
+    calls = _call_records(unit, function, project_root=project_root)
     body = any(child.kind == 'CompoundStmt' for child in function.children)
     trivial_defaulted_constructor = unit.is_trivial_defaulted_constructor(
         function

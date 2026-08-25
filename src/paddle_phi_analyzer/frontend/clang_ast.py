@@ -15,6 +15,7 @@
 import hashlib
 import json
 import os
+import re
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -82,6 +83,10 @@ class AstNode:
     value_category: str | None
     referenced_name: str | None
     referenced_kind: str | None
+    referenced_decl_id: str | None
+    referenced_member_decl_id: str | None
+    owner_name: str | None
+    mangled_name: str | None
     is_implicit: bool
     is_explicitly_defaulted: bool
     has_else: bool
@@ -101,6 +106,10 @@ class AstNode:
             'value_category': self.value_category,
             'referenced_name': self.referenced_name,
             'referenced_kind': self.referenced_kind,
+            'referenced_decl_id': self.referenced_decl_id,
+            'referenced_member_decl_id': self.referenced_member_decl_id,
+            'owner_name': self.owner_name,
+            'mangled_name': self.mangled_name,
             'is_implicit': self.is_implicit,
             'is_explicitly_defaulted': self.is_explicitly_defaulted,
             'has_else': self.has_else,
@@ -180,6 +189,38 @@ class AstUnit:
                 if node.kind in function_kinds and node.name == short_name
             )
         return ()
+
+    def referenced_member(self, node: AstNode) -> AstNode | None:
+        """Find the declaration identified by a normalized member reference."""
+        reference_id = node.referenced_member_decl_id
+        if reference_id is None:
+            return None
+        return next(
+            (
+                candidate
+                for candidate in self.root.walk()
+                if candidate.node_id == reference_id
+            ),
+            None,
+        )
+
+    def qualified_member_name(self, node: AstNode) -> str | None:
+        """Return a stable owner-qualified name for an exact member reference."""
+        declaration = self.referenced_member(node)
+        if (
+            declaration is not None
+            and declaration.name
+            and declaration.owner_name
+        ):
+            return f'{declaration.owner_name}::{declaration.name}'
+        if not node.name:
+            return None
+        receiver = next(iter(node.children), None)
+        if receiver is None:
+            return None
+        receiver_type = receiver.canonical_type_name or receiver.type_name
+        owner = _member_receiver_owner(receiver_type)
+        return f'{owner}::{node.name}' if owner else None
 
     def resolve_function(
         self,
@@ -377,6 +418,15 @@ class FunctionResolutionError(ValueError):
         )
 
 
+def _member_receiver_owner(type_name: str | None) -> str | None:
+    """Normalize a member receiver's static record type for call identity."""
+    if not isinstance(type_name, str) or not type_name:
+        return None
+    owner = re.sub(r'\b(?:const|volatile|class|struct|union)\s+', '', type_name)
+    owner = owner.replace('&&', '').replace('&', '').replace('*', '').strip()
+    return owner or None
+
+
 def _source_location(
     payload: dict[str, Any], *, project_root: Path | None = None
 ) -> SourceLocation | None:
@@ -427,6 +477,7 @@ def _merge_location(
 def _ast_node(
     payload: dict[str, Any],
     parent_location: SourceLocation | None = None,
+    parent_owner: str | None = None,
     *,
     project_root: Path | None = None,
 ) -> AstNode:
@@ -463,8 +514,21 @@ def _ast_node(
     raw_children = payload.get('inner')
     if not isinstance(raw_children, list):
         raw_children = payload.get('children', ())
+    record_name = payload.get('name')
+    owner_name = parent_owner
+    if payload.get('kind') in {'CXXRecordDecl', 'RecordDecl'} and isinstance(
+        record_name, str
+    ):
+        owner_name = (
+            f'{parent_owner}::{record_name}' if parent_owner else record_name
+        )
     children = tuple(
-        _ast_node(child, location, project_root=project_root)
+        _ast_node(
+            child,
+            location,
+            owner_name,
+            project_root=project_root,
+        )
         for child in raw_children
         if isinstance(child, dict)
     )
@@ -488,6 +552,22 @@ def _ast_node(
         or payload.get('value_category'),
         referenced_name=referenced.get('name'),
         referenced_kind=referenced.get('kind'),
+        referenced_decl_id=(
+            referenced.get('id')
+            if isinstance(referenced.get('id'), str)
+            else payload.get('referenced_decl_id')
+        ),
+        referenced_member_decl_id=(
+            payload.get('referencedMemberDecl')
+            if isinstance(payload.get('referencedMemberDecl'), str)
+            else payload.get('referenced_member_decl_id')
+        ),
+        owner_name=parent_owner,
+        mangled_name=(
+            payload.get('mangledName')
+            if isinstance(payload.get('mangledName'), str)
+            else payload.get('mangled_name')
+        ),
         is_implicit=payload.get('isImplicit') is True
         or payload.get('is_implicit') is True,
         is_explicitly_defaulted=(

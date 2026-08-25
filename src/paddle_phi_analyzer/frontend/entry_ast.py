@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -117,7 +118,15 @@ def called_target(node: dict[str, Any]) -> tuple[str | None, bool]:
                 continue
             name = candidate.get('name')
             if isinstance(name, str) and name:
-                return name, True
+                receiver = next(iter(_children(candidate)), None)
+                receiver_type = (
+                    receiver.get('canonical_type_name')
+                    or receiver.get('type_name')
+                    if isinstance(receiver, dict)
+                    else None
+                )
+                owner = _receiver_owner(receiver_type)
+                return (f'{owner}::{name}' if owner else name), True
         return None, False
     for candidate in walk_nodes(first):
         if candidate.get('kind') not in {'DeclRefExpr', 'UnresolvedLookupExpr'}:
@@ -126,6 +135,14 @@ def called_target(node: dict[str, Any]) -> tuple[str | None, bool]:
         if isinstance(name, str) and name:
             return name, candidate.get('kind') == 'DeclRefExpr'
     return None, False
+
+
+def _receiver_owner(type_name: object) -> str | None:
+    if not isinstance(type_name, str) or not type_name:
+        return None
+    owner = re.sub(r'\b(?:const|volatile|class|struct|union)\s+', '', type_name)
+    owner = owner.replace('&&', '').replace('&', '').replace('*', '').strip()
+    return owner or None
 
 
 def expression_text(node: dict[str, Any]) -> str | None:

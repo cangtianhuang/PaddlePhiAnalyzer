@@ -95,6 +95,32 @@ def test_function_model_preserves_unresolved_call_as_gap(tmp_path):
     )
 
 
+def test_function_model_distinguishes_same_named_member_calls(tmp_path):
+    source = tmp_path / 'fixture.cc'
+    source.write_text(
+        'struct First { int size() const { return 1; } };\n'
+        'struct Second { int size() const { return 2; } };\n'
+        'int target(First first, Second second) {\n'
+        '  return first.size() + second.size();\n'
+        '}\n',
+        encoding='utf-8',
+    )
+    frontend = ClangAstFrontend(clang=CLANG, cache_dir=tmp_path / 'cache')
+    unit = frontend.parse(_command(source), filter_name='target')
+
+    model = build_function_model(
+        unit,
+        target='target',
+        project_root=tmp_path,
+    )
+
+    assert model['status'] == 'observed'
+    assert {call['target'] for call in model['direct_calls']} == {
+        'First::size',
+        'Second::size',
+    }
+
+
 def test_ast_resolution_uses_exact_signature_before_body_preference(tmp_path):
     source = tmp_path / 'fixture.cc'
     source.write_text(
