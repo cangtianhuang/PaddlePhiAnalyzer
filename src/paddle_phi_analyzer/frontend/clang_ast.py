@@ -199,7 +199,12 @@ class AstUnit:
             typed = tuple(
                 node for node in matches if node.type_name == expected_type
             )
-            candidates = typed or definitions or matches
+            typed_definitions = tuple(
+                node
+                for node in typed
+                if any(child.kind == 'CompoundStmt' for child in node.children)
+            )
+            candidates = typed_definitions or typed or definitions or matches
         else:
             candidates = definitions or matches
         if expected_template_type is not None:

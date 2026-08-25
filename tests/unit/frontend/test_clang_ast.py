@@ -372,6 +372,38 @@ def test_ast_unit_keeps_semantically_distinct_same_signature_definitions(
         unit.resolve_function('Kernel', expected_type='void (int)')
 
 
+def test_ast_unit_prefers_definition_over_same_signature_declaration(tmp_path):
+    source = tmp_path / 'kernel.cc'
+
+    unit = AstUnit.from_dict(
+        {
+            'source': str(source),
+            'command': ['clang++'],
+            'root': {
+                'kind': 'TranslationUnitDecl',
+                'inner': [
+                    {
+                        'kind': 'FunctionDecl',
+                        'name': 'Kernel',
+                        'type': {'qualType': 'void (int)'},
+                        'inner': [],
+                    },
+                    {
+                        'kind': 'FunctionDecl',
+                        'name': 'Kernel',
+                        'type': {'qualType': 'void (int)'},
+                        'inner': [{'kind': 'CompoundStmt', 'inner': []}],
+                    },
+                ],
+            },
+        },
+        project_root=tmp_path,
+    )
+
+    selected = unit.resolve_function('Kernel', expected_type='void (int)')
+    assert any(child.kind == 'CompoundStmt' for child in selected.children)
+
+
 def test_ast_unit_resolves_template_specialization_by_dtype(tmp_path):
     def specialization(dtype: str, line: int) -> dict[str, object]:
         return {
