@@ -353,6 +353,35 @@ def test_ast_unit_accepts_qualified_entry_after_filtered_dump(tmp_path):
     assert unit.require_function('phi::SafeKernel').name == 'SafeKernel'
 
 
+def test_ast_unit_resolves_record_owner_after_namespace_is_filtered(tmp_path):
+    unit = AstUnit.from_dict(
+        {
+            'source': 'tensor.cc',
+            'command': ['clang++'],
+            'root': {
+                'kind': 'TranslationUnitDecl',
+                'inner': [
+                    {
+                        'kind': 'CXXMethodDecl',
+                        'name': 'dims',
+                        'owner_name': 'DenseTensor',
+                        'type': {'qualType': 'const DDim &() const noexcept'},
+                        'inner': [{'kind': 'CompoundStmt', 'inner': []}],
+                    }
+                ],
+            },
+        },
+        project_root=tmp_path,
+    )
+
+    selected = unit.resolve_function(
+        'phi::DenseTensor::dims',
+        expected_type='const DDim& () const noexcept',
+    )
+
+    assert selected.name == 'dims'
+
+
 def test_ast_frontend_keeps_multiple_filtered_overloads(tmp_path):
     source = tmp_path / 'overloads.cu'
     source.write_text(

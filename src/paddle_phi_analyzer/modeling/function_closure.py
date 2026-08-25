@@ -10,9 +10,14 @@ from ..canonical_io import canonical_json
 def _name_keys(value: object) -> tuple[str, ...]:
     if not isinstance(value, str) or not value:
         return ()
-    names = {value, value.rsplit('::', 1)[-1]}
+    base = value.removeprefix('construct:')
+    names = {value, base, value.rsplit('::', 1)[-1]}
+    parts = base.split('::')
+    if len(parts) >= 2 and parts[-1] == parts[-2]:
+        # Constructor models use T::T while call sites use construct:T.
+        names.add('::'.join(parts[:-1]))
     if value.startswith('construct:'):
-        names.add(value.removeprefix('construct:'))
+        names.add(base)
     return tuple(sorted(names))
 
 

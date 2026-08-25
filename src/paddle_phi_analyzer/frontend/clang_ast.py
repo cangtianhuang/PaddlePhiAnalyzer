@@ -158,6 +158,42 @@ def _deduplicate_nodes(nodes: tuple[AstNode, ...]) -> tuple[AstNode, ...]:
     return tuple(unique)
 
 
+def _normalized_callable_type(value: str | None) -> str | None:
+    """Normalize harmless Clang spacing differences in callable types."""
+    if not isinstance(value, str):
+        return None
+    value = re.sub(r'\s+', ' ', value.strip())
+    return re.sub(r'\s*([*&(),<>])\s*', r'\1', value)
+
+
+def _filtered_qualified_matches(
+    root: AstNode, name: str
+) -> tuple[AstNode, ...]:
+    """Recover namespace qualification omitted by ``-ast-dump-filter``."""
+    if '::' not in name:
+        return ()
+    parts = name.split('::')
+    short_name = parts[-1]
+    owner_suffix = parts[-2]
+    function_kinds = {
+        'FunctionDecl',
+        'CXXMethodDecl',
+        'CXXConstructorDecl',
+        'CXXConversionDecl',
+    }
+    return tuple(
+        node
+        for node in root.walk()
+        if node.kind in function_kinds
+        and node.name == short_name
+        and (
+            node.owner_name is None
+            or node.owner_name == owner_suffix
+            or node.owner_name.endswith(f'::{owner_suffix}')
+        )
+    )
+
+
 @dataclass(frozen=True)
 class AstUnit:
     root: AstNode
@@ -188,16 +224,10 @@ class AstUnit:
         if matches:
             return matches
         if '::' in name:
+            filtered = _filtered_qualified_matches(self.root, name)
+            if filtered:
+                return filtered
             short_name = name.rsplit('::', 1)[-1]
-            unowned = tuple(
-                node
-                for node in self.root.walk()
-                if node.kind in function_kinds
-                and node.name == short_name
-                and node.owner_name is None
-            )
-            if len(unowned) == 1:
-                return unowned
             constructor_fallback = tuple(
                 node
                 for node in self.root.walk()
@@ -263,20 +293,7 @@ class AstUnit:
         # unowned candidates here so signature/template filtering can still
         # select the exact qualified function without guessing.
         if not matches and '::' in name:
-            short_name = name.rsplit('::', 1)[-1]
-            matches = tuple(
-                node
-                for node in self.root.walk()
-                if node.kind
-                in {
-                    'FunctionDecl',
-                    'CXXMethodDecl',
-                    'CXXConstructorDecl',
-                    'CXXConversionDecl',
-                }
-                and node.name == short_name
-                and node.owner_name is None
-            )
+            matches = _filtered_qualified_matches(self.root, name)
         definitions = tuple(
             node
             for node in matches
@@ -284,7 +301,10 @@ class AstUnit:
         )
         if expected_type is not None:
             typed = tuple(
-                node for node in matches if node.type_name == expected_type
+                node
+                for node in matches
+                if _normalized_callable_type(node.type_name)
+                == _normalized_callable_type(expected_type)
             )
             typed_definitions = tuple(
                 node
@@ -327,20 +347,7 @@ class AstUnit:
     def require_function(self, name: str) -> AstNode:
         matches = self.find_functions(name)
         if not matches and '::' in name:
-            short_name = name.rsplit('::', 1)[-1]
-            matches = tuple(
-                node
-                for node in self.root.walk()
-                if node.kind
-                in {
-                    'FunctionDecl',
-                    'CXXMethodDecl',
-                    'CXXConstructorDecl',
-                    'CXXConversionDecl',
-                }
-                and node.name == short_name
-                and node.owner_name is None
-            )
+            matches = _filtered_qualified_matches(self.root, name)
         if matches:
             with_body = tuple(
                 node

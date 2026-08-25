@@ -139,6 +139,24 @@ def test_dependency_closure_accepts_trusted_external_contract_without_manual_upg
     assert node['contract_evidence'] == 'artifact-contract'
 
 
+def test_dependency_closure_matches_constructor_model_to_construct_target():
+    root = _model('root', calls=(('construct:phi::DenseTensor', True),))
+    constructor = _model('phi::DenseTensor::DenseTensor')
+
+    closure = build_dependency_closure(
+        ('artifact-root', root),
+        (
+            ('artifact-root', root),
+            ('artifact-constructor', constructor),
+        ),
+    )
+
+    assert closure['status'] == 'observed'
+    assert {
+        item['target'] for item in closure['nodes']
+    } == {'root', 'phi::DenseTensor::DenseTensor'}
+
+
 def test_dependency_closure_rejects_manual_external_contract():
     root = _model('root', calls=(('library::lookup', True),))
     contract = {
