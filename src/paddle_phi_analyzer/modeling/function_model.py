@@ -224,8 +224,11 @@ def build_function_model(
 
     calls = _call_records(function, project_root=project_root)
     body = any(child.kind == 'CompoundStmt' for child in function.children)
+    trivial_defaulted_constructor = unit.is_trivial_defaulted_constructor(
+        function
+    )
     gaps: list[dict[str, object]] = []
-    if not body:
+    if not body and not trivial_defaulted_constructor:
         gaps.append(
             _gap(
                 'function-body-missing',
@@ -285,7 +288,7 @@ def build_function_model(
                 1 for item in calls if not item['resolved']
             ),
             'call_targets': sorted({str(item['target']) for item in calls}),
-            'has_body': body,
+            'has_body': body or trivial_defaulted_constructor,
         },
         'gaps': gaps,
         'status': status,

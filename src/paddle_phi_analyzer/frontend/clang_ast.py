@@ -82,6 +82,8 @@ class AstNode:
     value_category: str | None
     referenced_name: str | None
     referenced_kind: str | None
+    is_implicit: bool
+    is_explicitly_defaulted: bool
     has_else: bool
     location: SourceLocation | None
     children: tuple['AstNode', ...]
@@ -99,6 +101,8 @@ class AstNode:
             'value_category': self.value_category,
             'referenced_name': self.referenced_name,
             'referenced_kind': self.referenced_kind,
+            'is_implicit': self.is_implicit,
+            'is_explicitly_defaulted': self.is_explicitly_defaulted,
             'has_else': self.has_else,
             'location': (
                 self.location.to_dict() if self.location is not None else None
@@ -238,6 +242,32 @@ class AstUnit:
             )
             return with_body[0] if with_body else matches[0]
         raise KeyError(f'AST 中不存在函数：{name}')
+
+    def is_trivial_defaulted_constructor(self, function: AstNode) -> bool:
+        """Prove a defaulted constructor has no member/base initialization."""
+        if (
+            function.kind != 'CXXConstructorDecl'
+            or not function.is_implicit
+            or not function.is_explicitly_defaulted
+        ):
+            return False
+
+        def find_record(node: AstNode) -> AstNode | None:
+            for child in node.children:
+                if child is function:
+                    return node if node.kind == 'CXXRecordDecl' else None
+                result = find_record(child)
+                if result is not None:
+                    return result
+            return None
+
+        record = find_record(self.root)
+        if record is None:
+            return False
+        return not any(
+            child.kind in {'FieldDecl', 'IndirectFieldDecl', 'CXXBaseSpecifier'}
+            for child in record.children
+        )
 
     def to_dict(self) -> dict[str, object]:
         payload: dict[str, object] = {
@@ -453,6 +483,12 @@ def _ast_node(
         or payload.get('value_category'),
         referenced_name=referenced.get('name'),
         referenced_kind=referenced.get('kind'),
+        is_implicit=payload.get('isImplicit') is True
+        or payload.get('is_implicit') is True,
+        is_explicitly_defaulted=bool(
+            payload.get('explicitlyDefaulted')
+            or payload.get('is_explicitly_defaulted')
+        ),
         has_else=(
             payload.get('hasElse') is True or payload.get('has_else') is True
         ),

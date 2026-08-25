@@ -420,6 +420,59 @@ def test_ast_unit_resolves_template_specialization_by_dtype(tmp_path):
         )
 
 
+def test_ast_unit_recognizes_trivial_defaulted_constructor(tmp_path):
+    source = tmp_path / 'fixture.cc'
+    source.write_text(
+        'struct Empty { template <typename T> T operator()(T value) { return value; } };\n'
+        'void use() { Empty value; }\n',
+        encoding='utf-8',
+    )
+    frontend = ClangAstFrontend(clang=CLANG, cache_dir=tmp_path / 'cache')
+    unit = frontend.parse(syntax_command(source), filter_name='Empty')
+    constructor = unit.resolve_function(
+        'Empty', expected_type='void () noexcept'
+    )
+    assert constructor.is_implicit is True
+    assert constructor.is_explicitly_defaulted is True
+    assert unit.is_trivial_defaulted_constructor(constructor) is True
+
+
+def test_ast_unit_recognizes_trivial_defaulted_constructor_without_body(
+    tmp_path,
+):
+    source = tmp_path / 'fixture.cc'
+    unit = AstUnit.from_dict(
+        {
+            'source': str(source),
+            'command': ['clang++'],
+            'root': {
+                'kind': 'TranslationUnitDecl',
+                'inner': [
+                    {
+                        'kind': 'CXXRecordDecl',
+                        'name': 'Empty',
+                        'inner': [
+                            {
+                                'kind': 'CXXConstructorDecl',
+                                'name': 'Empty',
+                                'type': {'qualType': 'void () noexcept'},
+                                'isImplicit': True,
+                                'explicitlyDefaulted': 'default',
+                            }
+                        ],
+                    }
+                ],
+            },
+        },
+        project_root=tmp_path,
+    )
+
+    constructor = unit.resolve_function(
+        'Empty', expected_type='void () noexcept'
+    )
+    assert unit.is_trivial_defaulted_constructor(constructor) is True
+
+
 def test_ast_parse_error_keeps_command_and_diagnostics(tmp_path):
     source = tmp_path / 'invalid.cu'
     source.write_text('void Broken( {', encoding='utf-8')

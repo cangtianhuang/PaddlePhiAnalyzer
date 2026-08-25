@@ -5,7 +5,7 @@ from pathlib import Path
 
 from jsonschema import Draft202012Validator
 
-from paddle_phi_analyzer.frontend.clang_ast import ClangAstFrontend
+from paddle_phi_analyzer.frontend.clang_ast import AstUnit, ClangAstFrontend
 from paddle_phi_analyzer.frontend.compile_db import NormalizedCommand
 from paddle_phi_analyzer.modeling.function_model import build_function_model
 
@@ -111,3 +111,42 @@ def test_ast_resolution_uses_exact_signature_before_body_preference(tmp_path):
 
     assert constructor.kind == 'CXXConstructorDecl'
     assert constructor.type_name == 'void () noexcept'
+
+
+def test_function_model_accepts_trivial_defaulted_constructor(tmp_path):
+    source = tmp_path / 'fixture.cc'
+    unit = AstUnit.from_dict(
+        {
+            'source': str(source),
+            'command': ['clang++'],
+            'root': {
+                'kind': 'TranslationUnitDecl',
+                'inner': [
+                    {
+                        'kind': 'CXXRecordDecl',
+                        'name': 'Empty',
+                        'inner': [
+                            {
+                                'kind': 'CXXConstructorDecl',
+                                'name': 'Empty',
+                                'type': {'qualType': 'void () noexcept'},
+                                'isImplicit': True,
+                                'explicitlyDefaulted': 'default',
+                            }
+                        ],
+                    }
+                ],
+            },
+        },
+        project_root=tmp_path,
+    )
+    model = build_function_model(
+        unit,
+        target='Empty',
+        project_root=tmp_path,
+        expected_type='void () noexcept',
+        target_dtype='float',
+        backend='GPU',
+    )
+    assert model['status'] == 'observed'
+    assert model['gaps'] == []
