@@ -20,6 +20,7 @@ from ..reporting.analysis_report import (
 )
 from .adapter_support import (
     claim,
+    dependency_recovery,
     gap,
     load_payload,
     proof_recovery,
@@ -123,6 +124,11 @@ def _function_model(context: CapabilityContext) -> AdapterResult:
             identity=item,
             evidence=(model_ref.artifact_id, closure_ref.artifact_id, ast_id),
             required_for=context.session.policy.objective_ids,
+            recovery_obligations=(
+                dependency_recovery(
+                    str(item.get('target') or context.text('entry'))
+                ),
+            ),
         )
         for item in gap_records
     )

@@ -158,6 +158,44 @@ def conflict_recovery() -> RecoveryObligation:
     )
 
 
+def dependency_recovery(target: str) -> RecoveryObligation:
+    """Describe the generic evidence needed to close one dependency gap."""
+    return RecoveryObligation(
+        obligation_id=content_id('recovery', {'dependency_target': target}),
+        reason=(
+            f'Resolve dependency target {target!r} with scoped source evidence '
+            'or a deterministic external contract.'
+        ),
+        required_evidence=('function-model-or-external-contract',),
+        capability_contracts=(
+            RecoveryCapability(
+                capability_id='scope.expand',
+                input_evidence=('dependency-gap',),
+                output_evidence=('source-scope',),
+            ),
+            RecoveryCapability(
+                capability_id='frontend.ast-build',
+                input_evidence=('source-scope',),
+                output_evidence=('ast-artifact',),
+            ),
+            RecoveryCapability(
+                capability_id='modeling.function-model',
+                input_evidence=('ast-artifact',),
+                output_evidence=('function-model',),
+            ),
+            RecoveryCapability(
+                capability_id='evidence.external-contract',
+                input_evidence=('ast-artifact',),
+                output_evidence=('external-contract',),
+            ),
+        ),
+        prohibited_assumptions=(
+            'Do not infer a dependency contract from its call name or blocker text alone.',
+            'Do not use agent_assertion as closure evidence.',
+        ),
+    )
+
+
 def proof_recovery(code: str) -> RecoveryObligation:
     """Return a candidate evidence contract for one proof blocker."""
     capability = {
@@ -216,6 +254,7 @@ __all__ = [
     'bound_ids',
     'claim',
     'conflict_recovery',
+    'dependency_recovery',
     'gap',
     'load_payload',
     'proof_recovery',
