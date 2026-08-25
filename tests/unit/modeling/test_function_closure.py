@@ -157,6 +157,22 @@ def test_dependency_closure_matches_constructor_model_to_construct_target():
     } == {'root', 'phi::DenseTensor::DenseTensor'}
 
 
+def test_dependency_closure_matches_namespace_suffix_for_filtered_call():
+    root = _model('root', calls=(('DenseTensor::Resize', True),))
+    resize = _model('phi::DenseTensor::Resize')
+
+    closure = build_dependency_closure(
+        ('artifact-root', root),
+        (('artifact-root', root), ('artifact-resize', resize)),
+    )
+
+    assert closure['status'] == 'observed'
+    assert any(
+        item['target'] == 'phi::DenseTensor::Resize'
+        for item in closure['nodes']
+    )
+
+
 def test_dependency_closure_rejects_manual_external_contract():
     root = _model('root', calls=(('library::lookup', True),))
     contract = {

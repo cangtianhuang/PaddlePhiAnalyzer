@@ -145,13 +145,10 @@ def build_dependency_closure(
         target: str, signature: str | None
     ) -> tuple[str, dict[str, object]] | None:
         candidates = []
-        keys = (
-            (target, target.removeprefix('construct:'))
-            if '::' in target and target.startswith('construct:')
-            else (target,)
-            if '::' in target
-            else _name_keys(target)
-        )
+        # Filtered AST references may omit one or more namespace owners. Keep
+        # suffix candidates, then require signature agreement or a unique
+        # semantic model before selecting one.
+        keys = _name_keys(target)
         for key in keys:
             candidates.extend(by_name.get(key, ()))
         unique = {artifact_id: model for artifact_id, model in candidates}
