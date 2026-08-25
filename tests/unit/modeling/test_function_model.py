@@ -93,3 +93,21 @@ def test_function_model_preserves_unresolved_call_as_gap(tmp_path):
     assert any(
         item['code'] == 'function-call-unresolved' for item in model['gaps']
     )
+
+
+def test_ast_resolution_uses_exact_signature_before_body_preference(tmp_path):
+    source = tmp_path / 'fixture.cc'
+    source.write_text(
+        'struct Functor { Functor() = default; Functor(const Functor&) = default; };\n'
+        'void target() { Functor value; }\n',
+        encoding='utf-8',
+    )
+    frontend = ClangAstFrontend(clang=CLANG, cache_dir=tmp_path / 'cache')
+    unit = frontend.parse(_command(source), filter_name='Functor')
+
+    constructor = unit.resolve_function(
+        'Functor', expected_type='void () noexcept'
+    )
+
+    assert constructor.kind == 'CXXConstructorDecl'
+    assert constructor.type_name == 'void () noexcept'
