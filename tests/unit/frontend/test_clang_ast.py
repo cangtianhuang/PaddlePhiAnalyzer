@@ -550,6 +550,39 @@ def test_ast_unit_resolves_template_specialization_by_dtype(tmp_path):
         )
 
 
+def test_ast_unit_resolves_qualified_filtered_template_by_dtype(tmp_path):
+    def specialization(dtype: str) -> dict[str, object]:
+        return {
+            'kind': 'FunctionDecl',
+            'name': 'Kernel',
+            'type': {'qualType': 'void (int)'},
+            'inner': [
+                {'kind': 'TemplateArgument', 'type': {'qualType': dtype}},
+                {'kind': 'CompoundStmt', 'inner': []},
+            ],
+        }
+
+    unit = AstUnit.from_dict(
+        {
+            'source': 'kernel.cu',
+            'command': ['clang++'],
+            'root': {
+                'kind': 'TranslationUnitDecl',
+                'inner': [specialization('float'), specialization('double')],
+            },
+        },
+        project_root=tmp_path,
+    )
+
+    selected = unit.resolve_function(
+        'phi::Kernel',
+        expected_type='void (int)',
+        expected_template_type='float',
+    )
+
+    assert selected.children[0].type_name == 'float'
+
+
 def test_ast_unit_recognizes_trivial_defaulted_constructor(tmp_path):
     source = tmp_path / 'fixture.cc'
     source.write_text(

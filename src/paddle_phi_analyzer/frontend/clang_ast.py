@@ -259,6 +259,24 @@ class AstUnit:
     ) -> AstNode:
         """Resolve one function definition without silently choosing overloads."""
         matches = self.find_functions(name)
+        # Filtered Clang dumps can omit namespace owners. Keep all matching
+        # unowned candidates here so signature/template filtering can still
+        # select the exact qualified function without guessing.
+        if not matches and '::' in name:
+            short_name = name.rsplit('::', 1)[-1]
+            matches = tuple(
+                node
+                for node in self.root.walk()
+                if node.kind
+                in {
+                    'FunctionDecl',
+                    'CXXMethodDecl',
+                    'CXXConstructorDecl',
+                    'CXXConversionDecl',
+                }
+                and node.name == short_name
+                and node.owner_name is None
+            )
         definitions = tuple(
             node
             for node in matches
