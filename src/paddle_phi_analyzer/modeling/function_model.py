@@ -27,6 +27,15 @@ _CALLEE_KINDS = frozenset(
         'CXXDependentScopeMemberExpr',
     }
 )
+_CALLABLE_REFERENCES = frozenset(
+    {
+        'FunctionDecl',
+        'FunctionTemplateDecl',
+        'CXXMethodDecl',
+        'CXXConstructorDecl',
+        'CXXConversionDecl',
+    }
+)
 
 
 def _location(node: AstNode, *, project_root: Path) -> dict[str, object] | None:
@@ -77,27 +86,46 @@ def _template_args(
     ]
 
 
-def _callee_target(node: AstNode) -> tuple[str, bool]:
-    for child in node.walk():
-        if child.kind not in _CALLEE_KINDS:
-            continue
-        name = child.referenced_name or child.name
-        if isinstance(name, str) and name:
-            return name, child.kind not in {
-                'UnresolvedLookupExpr',
-                'DependentScopeDeclRefExpr',
-                'CXXDependentScopeMemberExpr',
-            }
+def _callee_target(node: AstNode) -> tuple[str, bool, str | None]:
     if node.kind in {
         'CXXConstructExpr',
         'CXXTemporaryObjectExpr',
         'CXXUnresolvedConstructExpr',
     }:
-        name = node.type_name or '<unknown-constructor>'
-        return f'construct:{name}', node.kind != 'CXXUnresolvedConstructExpr'
+        type_name = node.canonical_type_name or node.type_name
+        if isinstance(type_name, str) and type_name:
+            return (
+                f'construct:{type_name}',
+                node.kind != 'CXXUnresolvedConstructExpr',
+                node.callable_type_name,
+            )
+        return '<unknown-constructor>', False, node.callable_type_name
+    for child in node.walk():
+        if child.kind not in _CALLEE_KINDS:
+            continue
+        if child.referenced_kind not in _CALLABLE_REFERENCES:
+            continue
+        name = child.referenced_name or child.name
+        if isinstance(name, str) and name:
+            return name, True, child.type_name or child.canonical_type_name
+    for child in node.walk():
+        if child.kind not in _CALLEE_KINDS:
+            continue
+        name = child.referenced_name or child.name
+        if isinstance(name, str) and name:
+            return (
+                name,
+                child.kind
+                not in {
+                    'UnresolvedLookupExpr',
+                    'DependentScopeDeclRefExpr',
+                    'CXXDependentScopeMemberExpr',
+                },
+                child.type_name or child.canonical_type_name,
+            )
     if isinstance(node.name, str) and node.name:
-        return node.name, True
-    return '<unknown>', False
+        return node.name, True, node.type_name or node.canonical_type_name
+    return '<unknown>', False, None
 
 
 def _call_records(
@@ -107,11 +135,12 @@ def _call_records(
     for node in function.walk():
         if node.kind not in _CALL_KINDS:
             continue
-        target, resolved = _callee_target(node)
+        target, resolved, signature = _callee_target(node)
         records.append(
             {
                 'target': target,
                 'resolved': resolved and target != '<unknown>',
+                'signature': signature,
                 'kind': node.kind,
                 'location': _location(node, project_root=project_root),
             }

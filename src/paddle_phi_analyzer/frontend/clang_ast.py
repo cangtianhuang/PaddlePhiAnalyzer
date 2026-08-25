@@ -74,6 +74,8 @@ class AstNode:
     node_id: str | None
     name: str | None
     type_name: str | None
+    canonical_type_name: str | None
+    callable_type_name: str | None
     value: str | None
     opcode: str | None
     cast_kind: str | None
@@ -89,6 +91,8 @@ class AstNode:
             'kind': self.kind,
             'name': self.name,
             'type_name': self.type_name,
+            'canonical_type_name': self.canonical_type_name,
+            'callable_type_name': self.callable_type_name,
             'value': self.value,
             'opcode': self.opcode,
             'cast_kind': self.cast_kind,
@@ -393,11 +397,29 @@ def _ast_node(
     type_name = (
         type_payload.get('qualType') if isinstance(type_payload, dict) else None
     )
+    canonical_type_name = (
+        type_payload.get('desugaredQualType')
+        if isinstance(type_payload, dict)
+        else None
+    )
     if not isinstance(type_name, str):
         normalized_type = payload.get('type_name')
         type_name = (
             normalized_type if isinstance(normalized_type, str) else None
         )
+    if not isinstance(canonical_type_name, str):
+        normalized_type = payload.get('canonical_type_name')
+        canonical_type_name = (
+            normalized_type if isinstance(normalized_type, str) else type_name
+        )
+    callable_payload = payload.get('ctorType')
+    callable_type_name = (
+        callable_payload.get('qualType')
+        if isinstance(callable_payload, dict)
+        else payload.get('callable_type_name')
+    )
+    if not isinstance(callable_type_name, str):
+        callable_type_name = None
     location = _merge_location(
         _source_location(payload, project_root=project_root), parent_location
     )
@@ -420,6 +442,8 @@ def _ast_node(
         node_id=payload.get('id'),
         name=payload.get('name'),
         type_name=type_name,
+        canonical_type_name=canonical_type_name,
+        callable_type_name=callable_type_name,
         value=payload.get('value'),
         opcode=payload.get('opcode'),
         cast_kind=payload.get('castKind') or payload.get('cast_kind'),

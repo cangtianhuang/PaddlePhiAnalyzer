@@ -28,6 +28,16 @@ def _target(model: dict[str, object]) -> str | None:
     return None
 
 
+def _signature(model: dict[str, object]) -> str | None:
+    signature = model.get('signature')
+    if isinstance(signature, dict) and isinstance(signature.get('type'), str):
+        return signature['type']
+    target = model.get('target')
+    if isinstance(target, dict) and isinstance(target.get('signature'), str):
+        return target['signature']
+    return None
+
+
 def build_dependency_closure(
     root_model: tuple[str, dict[str, object]],
     model_artifacts: Iterable[tuple[str, dict[str, object]]],
@@ -53,7 +63,9 @@ def build_dependency_closure(
         if record not in gaps:
             gaps.append(record)
 
-    def choose(target: str) -> tuple[str, dict[str, object]] | None:
+    def choose(
+        target: str, signature: str | None
+    ) -> tuple[str, dict[str, object]] | None:
         candidates = []
         for key in _name_keys(target):
             candidates.extend(by_name.get(key, ()))
@@ -61,6 +73,12 @@ def build_dependency_closure(
         if not unique:
             return None
         values = list(unique.items())
+        if signature is not None:
+            matching = [
+                item for item in values if _signature(item[1]) == signature
+            ]
+            if matching:
+                values = matching
         if len({canonical_json(model) for _, model in values}) > 1:
             add_gap(
                 'dependency-model-conflict',
@@ -122,7 +140,9 @@ def build_dependency_closure(
             if not resolved:
                 add_gap('dependency-unresolved', callee, '直接调用目标未解析。')
                 continue
-            selected = choose(callee)
+            signature = call.get('signature')
+            signature = signature if isinstance(signature, str) else None
+            selected = choose(callee, signature)
             if selected is None:
                 if not any(item['target'] == callee for item in gaps):
                     add_gap(

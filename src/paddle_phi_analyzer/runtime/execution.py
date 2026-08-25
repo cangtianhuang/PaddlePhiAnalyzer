@@ -454,7 +454,7 @@ class ExplorerRuntime:
         if isinstance(value, str):
             normalized = value.replace('\\', '/')
             if (
-                Path(value).is_absolute()
+                (Path(value).is_absolute() and normalized != '/')
                 or re.match(r'^[A-Za-z]:/', normalized)
                 or normalized.startswith('//')
                 or normalized.startswith('/tmp/')

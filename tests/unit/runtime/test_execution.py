@@ -383,6 +383,54 @@ def test_execution_rejects_draft_path_leak(tmp_path):
     assert receipt.diagnostics[0]['code'] == 'artifact-draft-invalid'
 
 
+def test_execution_accepts_operator_slash_in_ast_payload(tmp_path):
+    source_lock, target, profile = _session_root(tmp_path)
+    store = SessionStore(tmp_path)
+    session = store.create(
+        source_lock,
+        target,
+        profile,
+        objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
+    )
+    registry = CapabilityRegistry(register_builtins=False)
+
+    def handler(_: CapabilityContext) -> AdapterResult:
+        return AdapterResult(
+            capability_id='probe.operator',
+            status='ok',
+            drafts=(
+                ArtifactDraft(
+                    output_key='ast',
+                    kind='ast',
+                    schema='generic-ast-manifest-v1',
+                    payload={'ast': {'kind': 'BinaryOperator', 'opcode': '/'}},
+                ),
+            ),
+        )
+
+    registry.register(
+        CapabilityDescriptor(
+            capability_id='probe.operator',
+            version='1',
+            description='operator payload fixture',
+            produces=('ast',),
+            outputs=(
+                CapabilityOutputSpec('ast', ('generic-ast-manifest-v1',)),
+            ),
+        ),
+        handler,
+    )
+    receipt = ExplorerRuntime(tmp_path, store=store, registry=registry).execute(
+        ExecutionRequest(
+            session_id=session.session_id,
+            capability_id='probe.operator',
+        )
+    )
+
+    assert receipt.status == 'ok'
+    assert receipt.result.artifacts
+
+
 def test_execution_uses_named_bindings_and_commits_blocked_attempts(tmp_path):
     source_lock, target, profile = _session_root(tmp_path)
     store = SessionStore(tmp_path)

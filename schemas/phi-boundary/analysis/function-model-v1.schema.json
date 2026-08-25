@@ -91,6 +91,7 @@
       "properties": {
         "target": {"type": "string", "minLength": 1},
         "resolved": {"type": "boolean"},
+        "signature": {"type": ["string", "null"], "minLength": 1},
         "kind": {"type": "string", "minLength": 1},
         "location": {"anyOf": [{"$ref": "#/$defs/location"}, {"type": "null"}]}
       }
