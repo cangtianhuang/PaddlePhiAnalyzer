@@ -487,7 +487,17 @@ class SessionStore:
             .relative_to(self.project_root.resolve())
             .as_posix()
         )
-        scope_root = Path(source_relative).parent.as_posix()
+        source_path = Path(source_relative)
+        scope_root = source_path.parent.as_posix()
+        # PHI kernels routinely delegate to shared core/common/backend code.
+        # Keep the policy bounded to the PHI tree while allowing explicit
+        # scope expansion to those definitions instead of trapping a session
+        # inside the target kernel's directory.
+        parts = source_path.parts
+        for index in range(len(parts) - 1):
+            if parts[index : index + 2] == ('paddle', 'phi'):
+                scope_root = Path(*parts[: index + 2]).as_posix()
+                break
         identity = SessionIdentity(
             target_id=target.target_id,
             target_path=target_path.relative_to(self.project_root).as_posix(),

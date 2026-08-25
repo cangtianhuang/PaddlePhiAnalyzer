@@ -30,9 +30,11 @@ from paddle_phi_analyzer.runtime.session_contracts import SessionPolicy
 from paddle_phi_analyzer.runtime.session_store import SessionStore
 
 
-def _config(root: Path) -> tuple[Path, Path, Path]:
+def _config(
+    root: Path, *, source_relative: Path = Path('paddle/kernel.cu')
+) -> tuple[Path, Path, Path]:
     paddle = root / '.workspace' / 'paddle'
-    source = paddle / 'paddle' / 'kernel.cu'
+    source = paddle / source_relative
     source.parent.mkdir(parents=True)
     source.write_text(
         'PD_REGISTER_KERNEL(fixture, GPU, ALL_LAYOUT, Kernel, float) {}\n',
@@ -86,7 +88,7 @@ def _config(root: Path) -> tuple[Path, Path, Path]:
                 'backend': 'GPU',
                 'layout': 'ALL_LAYOUT',
                 'dtype': 'float',
-                'source': 'paddle/kernel.cu',
+                'source': source_relative.as_posix(),
                 'entry': 'Kernel',
             }
         ),
@@ -178,6 +180,51 @@ def test_session_create_persists_identity_policy_and_event(tmp_path):
     assert loaded == record
     snapshot = SessionStore(tmp_path).snapshot(record.session_id)
     assert snapshot['events'] == list(record.event_ids)
+
+
+def test_phi_session_scope_covers_shared_phi_implementation_tree(tmp_path):
+    source_lock, target, profile = _config(
+        tmp_path, source_relative=Path('paddle/phi/kernels/gpu/kernel.cu')
+    )
+    store = SessionStore(tmp_path)
+    record = store.create(
+        source_lock,
+        target,
+        profile,
+        objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
+    )
+
+    assert record.policy.scope_roots == ('.workspace/paddle/paddle/phi',)
+
+    shared = (
+        tmp_path
+        / '.workspace'
+        / 'paddle'
+        / 'paddle'
+        / 'phi'
+        / 'core'
+        / 'shared.h'
+    )
+    shared.parent.mkdir(parents=True)
+    shared.write_text('shared\n', encoding='utf-8')
+    expanded = (
+        ExplorerRuntime(tmp_path, store=store)
+        .execute(
+            ExecutionRequest(
+                session_id=record.session_id,
+                capability_id='scope.expand',
+                parameters={
+                    'path': '.workspace/paddle/paddle/phi/core/shared.h',
+                    'reason': 'follow shared PHI implementation',
+                    'source_event': record.event_ids[0],
+                },
+            )
+        )
+        .session
+    )
+
+    assert expanded is not None
+    assert '.workspace/paddle/paddle/phi/core/shared.h' in expanded.scope_paths
 
 
 def test_session_create_rejects_commit_mismatch(tmp_path):
