@@ -439,7 +439,7 @@ class _Lowerer:
         }:
             self.mark(node)
             return Call(
-                function=f'construct:{node.type_name or "<unknown>"}',
+                function=f'construct:{node.canonical_type_name or node.type_name or "<unknown>"}',
                 arguments=tuple(
                     self.expression(child) for child in node.children
                 ),

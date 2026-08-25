@@ -37,7 +37,7 @@ def _call_target(node: AstNode) -> str | None:
         'CXXTemporaryObjectExpr',
         'CXXUnresolvedConstructExpr',
     }:
-        return f'construct:{node.type_name or "<unknown>"}'
+        return f'construct:{node.canonical_type_name or node.type_name or "<unknown>"}'
     return node.name if isinstance(node.name, str) and node.name else None
 
 

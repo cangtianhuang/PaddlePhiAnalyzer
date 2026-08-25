@@ -85,8 +85,13 @@ def _relative_location(
 
 def _short_name(node: AstNode) -> str | None:
     value = (
-        node.type_name
-        if node.kind == 'CXXConstructExpr'
+        node.canonical_type_name or node.type_name
+        if node.kind
+        in {
+            'CXXConstructExpr',
+            'CXXTemporaryObjectExpr',
+            'CXXUnresolvedConstructExpr',
+        }
         else (node.referenced_name or node.name)
     )
     return value if isinstance(value, str) and value else None
@@ -95,13 +100,19 @@ def _short_name(node: AstNode) -> str | None:
 def _call_fact(node: AstNode, *, project_root: Path) -> dict[str, object]:
     target: str | None = None
     resolved = False
-    if node.kind != 'CXXConstructExpr':
+    if node.kind not in {
+        'CXXConstructExpr',
+        'CXXTemporaryObjectExpr',
+        'CXXUnresolvedConstructExpr',
+    }:
         try:
             target, resolved = called_target(node.to_dict())
         except (TypeError, ValueError):
             target = _short_name(node)
     else:
-        target = node.type_name
+        target = node.canonical_type_name or node.type_name
+        if target is not None:
+            target = f'construct:{target}'
         resolved = target is not None
     return {
         'kind': node.kind,
