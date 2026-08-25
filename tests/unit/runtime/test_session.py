@@ -194,7 +194,7 @@ def test_phi_session_scope_covers_shared_phi_implementation_tree(tmp_path):
         objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
     )
 
-    assert record.policy.scope_roots == ('.workspace/paddle/paddle/phi',)
+    assert record.policy.scope_roots == ('.workspace/paddle/paddle',)
 
     shared = (
         tmp_path
