@@ -44,6 +44,9 @@ def _external_contract_review(context: CapabilityContext) -> AdapterResult:
     version = payload.get('version')
     applicability = payload.get('applicability')
     complete = (
+        payload.get('status') == 'observed'
+        and payload.get('extraction_mode') == 'deterministic'
+        and
         isinstance(subject, str)
         and bool(subject)
         and isinstance(version, str)
@@ -201,7 +204,9 @@ def _external_contract(context: CapabilityContext) -> AdapterResult:
         'schema_version': 1,
         'kind': 'external-contract',
         'provenance': 'external',
-        'status': 'unknown',
+        'status': 'observed'
+        if extraction_mode == 'deterministic' and not extraction_gaps and not missing_effects
+        else 'unknown',
         'contract_kind': contract_kind,
         'subject': subject,
         'version': version,
@@ -223,6 +228,7 @@ def _external_contract(context: CapabilityContext) -> AdapterResult:
         'facts': facts,
         'effects': effects,
         'missing_effects': list(missing_effects),
+        'extraction_mode': extraction_mode,
     }
     ref = context.draft_json(
         'external-contract',

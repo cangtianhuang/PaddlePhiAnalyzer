@@ -457,11 +457,12 @@ def test_external_contract_review_promotes_complete_evidence(tmp_path):
         )
     )
 
-    assert receipt.status == 'ok'
+    assert receipt.status == 'incomplete'
     review_ref = receipt.result.artifacts[0]
     review = store.artifacts.load(review_ref.artifact_id)['payload']
-    assert review['status'] == 'derived'
+    assert review['status'] == 'unknown'
     assert receipt.result.claims[0].authority == 'derived'
+    assert any(item.code == 'external-contract-review-incomplete' for item in receipt.result.gaps)
 
 
 def test_external_contract_deterministic_mode_extracts_ast_facts(tmp_path):

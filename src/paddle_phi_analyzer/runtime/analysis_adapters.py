@@ -89,11 +89,20 @@ def _function_model(context: CapabilityContext) -> AdapterResult:
                 'function_model_artifacts must contain function-model payloads'
             )
         model_records.append((artifact_id, payload))
+    contract_ids = context.artifact_ids('contract_artifacts', required=False)
+    contract_records: list[tuple[str, dict[str, object]]] = []
+    for artifact_id in contract_ids:
+        payload = load_payload(context, artifact_id)
+        if payload.get('kind') not in {'external-contract', 'external-contract-review'}:
+            raise CapabilityInputError(
+                'contract_artifacts must contain external-contract payloads'
+            )
+        contract_records.append((artifact_id, payload))
     closure = build_dependency_closure(
-        (model_ref.artifact_id, model), model_records
+        (model_ref.artifact_id, model), model_records, contract_records
     )
     closure_inputs = tuple(
-        dict.fromkeys((model_ref.artifact_id, *existing_ids))
+        dict.fromkeys((model_ref.artifact_id, *existing_ids, *contract_ids))
     )
     closure_ref = context.draft_json(
         'dependency-closure',
@@ -461,6 +470,13 @@ def register_analysis_capabilities(registry: Any) -> None:
                     'function_model_artifacts',
                     ('function-model',),
                     ('function-model-v1',),
+                    cardinality='many',
+                    required=False,
+                ),
+                CapabilityInputSpec(
+                    'contract_artifacts',
+                    ('external-contract', 'external-contract-review'),
+                    ('external-contract-v1', 'external-contract-review-v1'),
                     cardinality='many',
                     required=False,
                 ),

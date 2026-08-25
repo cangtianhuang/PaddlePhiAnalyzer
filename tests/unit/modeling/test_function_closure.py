@@ -106,3 +106,54 @@ def test_dependency_closure_propagates_nested_model_gaps_and_signature():
         for item in closure['gaps']
     )
     assert closure['edges'][0]['signature'] == 'void (int)'
+
+
+def test_dependency_closure_accepts_trusted_external_contract_without_manual_upgrade():
+    root = _model('root', calls=(('library::lookup', True),))
+    contract = {
+        'kind': 'external-contract-review',
+        'authority': 'derived',
+        'status': 'derived',
+        'subject': 'library::lookup',
+        'facts': {'return_type': 'void'},
+        'effects': {'direct_calls': []},
+        'missing_effects': [],
+        'contract_artifact': 'artifact-source-contract',
+    }
+    source_contract = {
+        'kind': 'external-contract',
+        'extraction_mode': 'deterministic',
+        'status': 'observed',
+        'facts': {'return_type': 'void'},
+        'effects': {'direct_calls': []},
+        'missing_effects': [],
+        'subject': 'library::lookup',
+    }
+    closure = build_dependency_closure(
+        ('artifact-root', root),
+        (('artifact-root', root),),
+        (('artifact-source-contract', source_contract), ('artifact-contract', contract)),
+    )
+    assert closure['status'] == 'observed'
+    node = next(item for item in closure['nodes'] if item['target'] == 'library::lookup')
+    assert node['contract_evidence'] == 'artifact-contract'
+
+
+def test_dependency_closure_rejects_manual_external_contract():
+    root = _model('root', calls=(('library::lookup', True),))
+    contract = {
+        'kind': 'external-contract',
+        'status': 'unknown',
+        'contract_kind': 'manual-fact',
+        'subject': 'library::lookup',
+        'facts': {'return_type': 'void'},
+        'effects': {'direct_calls': []},
+        'missing_effects': [],
+    }
+    closure = build_dependency_closure(
+        ('artifact-root', root),
+        (('artifact-root', root),),
+        (('artifact-contract', contract),),
+    )
+    assert closure['status'] == 'unknown'
+    assert any(item['code'] == 'dependency-contract-untrusted' for item in closure['gaps'])

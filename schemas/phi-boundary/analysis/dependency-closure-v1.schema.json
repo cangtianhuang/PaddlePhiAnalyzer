@@ -29,12 +29,17 @@
     "node": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["target", "function_model", "status"],
+      "required": ["target", "status"],
       "properties": {
         "target": {"type": "string", "minLength": 1},
         "function_model": {"type": "string", "minLength": 1},
+        "contract_evidence": {"type": "string", "minLength": 1},
         "status": {"enum": ["observed", "incomplete", "unknown", "conflict"]}
-      }
+      },
+      "oneOf": [
+        {"required": ["function_model"], "not": {"required": ["contract_evidence"]}},
+        {"required": ["contract_evidence"], "not": {"required": ["function_model"]}}
+      ]
     },
     "edge": {
       "type": "object",
@@ -52,7 +57,8 @@
       "additionalProperties": false,
       "required": ["function_model_artifacts"],
       "properties": {
-        "function_model_artifacts": {"type": "array", "items": {"type": "string"}, "uniqueItems": true}
+        "function_model_artifacts": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+        "contract_artifacts": {"type": "array", "items": {"type": "string"}, "uniqueItems": true}
       }
     }
   }

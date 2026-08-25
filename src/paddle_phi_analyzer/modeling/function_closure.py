@@ -45,10 +45,17 @@ def _evidence_target(record: dict[str, object]) -> str | None:
     for value in (record.get('subject'), record.get('function')):
         if isinstance(value, str) and value:
             return value
+    applicability = record.get('applicability')
+    if isinstance(applicability, dict):
+        value = applicability.get('target')
+        if isinstance(value, str) and value:
+            return value
     return None
 
 
-def _trusted_external(record: dict[str, object]) -> bool:
+def _trusted_external(
+    record: dict[str, object], trusted_contract_ids: set[str]
+) -> bool:
     if record.get('kind') == 'external-contract-review':
         return (
             record.get('authority') == 'derived'
@@ -56,6 +63,7 @@ def _trusted_external(record: dict[str, object]) -> bool:
             and isinstance(record.get('facts'), dict)
             and isinstance(record.get('effects'), dict)
             and not record.get('missing_effects')
+            and record.get('contract_artifact') in trusted_contract_ids
         )
     return (
         record.get('kind') == 'external-contract'
@@ -75,6 +83,8 @@ def _calls(record: dict[str, object]) -> list[dict[str, object]] | None:
     if isinstance(effects, dict) and isinstance(effects.get('direct_calls'), list):
         return [item if isinstance(item, dict) else {'target': item, 'resolved': True}
                 for item in effects['direct_calls']]
+    if record.get('kind') in {'external-contract', 'external-contract-review'}:
+        return []
     return None
 
 
@@ -86,9 +96,19 @@ def build_dependency_closure(
     """Aggregate reachable function models without guessing missing nodes."""
     artifact_records = list(model_artifacts)
     evidence_records = list(evidence_artifacts)
+    trusted_contract_ids = {
+        artifact_id
+        for artifact_id, record in evidence_records
+        if record.get('kind') == 'external-contract'
+        and record.get('extraction_mode') == 'deterministic'
+        and record.get('status') == 'observed'
+        and isinstance(record.get('facts'), dict)
+        and isinstance(record.get('effects'), dict)
+        and not record.get('missing_effects')
+    }
     by_name: dict[str, list[tuple[str, dict[str, object]]]] = {}
     for artifact_id, model in artifact_records:
-        target = _target(model)
+        target = _evidence_target(model)
         if target is None:
             continue
         for key in _name_keys(target):
@@ -122,6 +142,22 @@ def build_dependency_closure(
         for key in keys:
             candidates.extend(by_name.get(key, ()))
         unique = {artifact_id: model for artifact_id, model in candidates}
+        reviewed_ids = {
+            str(item.get('contract_artifact'))
+            for item in unique.values()
+            if item.get('kind') == 'external-contract-review'
+            and isinstance(item.get('contract_artifact'), str)
+        }
+        if reviewed_ids:
+            unique = {
+                artifact_id: model
+                for artifact_id, model in unique.items()
+                if artifact_id not in reviewed_ids
+            } | {
+                artifact_id: model
+                for artifact_id, model in unique.items()
+                if model.get('kind') == 'external-contract-review'
+            }
         if not unique:
             return None
         values = list(unique.items())
@@ -142,7 +178,7 @@ def build_dependency_closure(
 
     while queued:
         artifact_id, model = queued.pop(0)
-        target = _target(model)
+        target = _evidence_target(model)
         if target is None:
             add_gap(
                 'function-model-target-invalid',
@@ -164,13 +200,10 @@ def build_dependency_closure(
         if model.get('gaps'):
             status = 'incomplete' if status == 'observed' else status
         is_external = model.get('kind') in {'external-contract', 'external-contract-review'}
-        nodes[target] = {
-            'target': target,
-            'function_model': artifact_id if not is_external else None,
-            'contract_evidence': artifact_id if is_external else None,
-            'status': status,
-        }
-        if is_external and not _trusted_external(model):
+        node = {'target': target, 'status': status}
+        node['contract_evidence' if is_external else 'function_model'] = artifact_id
+        nodes[target] = node
+        if is_external and not _trusted_external(model, trusted_contract_ids):
             add_gap('dependency-contract-untrusted', target, '外部契约不是可审计的 deterministic/derived evidence。')
         if model.get('gaps'):
             add_gap(
