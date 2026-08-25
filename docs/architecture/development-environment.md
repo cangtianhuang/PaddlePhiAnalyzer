@@ -32,8 +32,14 @@ plugins/paddle-phi-analyzer/scripts/phi-tool --help
 修改代码后执行：
 
 ```bash
+source scripts/workspace-env.sh
 .workspace/venv/bin/python -m pytest -q tests
 .workspace/venv/bin/python -m ruff check src/paddle_phi_analyzer tests
 .workspace/venv/bin/python -m ruff format --check src/paddle_phi_analyzer tests
 .workspace/venv/bin/python -m compileall -q src/paddle_phi_analyzer tests
 ```
+
+`frontend`/`modeling` 的 AST 测试和 capability smoke 会读取 `PADDLE_PHI_CLANG`、
+`PADDLE_PHI_PROTOC` 与 `CUDA_HOME`。未加载 `scripts/workspace-env.sh` 时，工具查找会
+退回当前目录或宿主机的 `clang++`，可能把环境配置错误误报为分析失败；因此所有测试、
+CLI smoke 和报告重跑都必须在同一 shell 中先执行环境检查并 source 该脚本。
