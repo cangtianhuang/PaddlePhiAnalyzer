@@ -203,7 +203,12 @@ def build_function_model(
     except FunctionResolutionError as error:
         candidates = [
             {
-                'signature': item.type_name or '<unknown>',
+                'signature': (
+                    f'{item.owner_name}::{item.name}: '
+                    f'{item.type_name or "<unknown>"}'
+                    if item.owner_name and item.name
+                    else item.type_name or '<unknown>'
+                ),
                 'location': _location(item, project_root=project_root),
             }
             for item in error.candidates
@@ -261,7 +266,11 @@ def build_function_model(
         source_value = source.as_posix()
     command = list(unit.command)
     target_record = {
-        'qualified_name': function.name or target,
+        'qualified_name': (
+            f'{function.owner_name}::{function.name}'
+            if function.owner_name and function.name
+            else function.name or target
+        ),
         'signature': signature_type,
         'dtype': target_dtype,
         'backend': backend,
@@ -272,7 +281,11 @@ def build_function_model(
         'kind': 'function-model',
         'target': target_record,
         'signature': {
-            'name': function.name or target,
+            'name': (
+                f'{function.owner_name}::{function.name}'
+                if function.owner_name and function.name
+                else function.name or target
+            ),
             'type': signature_type,
             'return_type': _return_type(signature_type),
             'parameters': parameters,

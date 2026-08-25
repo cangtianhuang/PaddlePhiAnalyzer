@@ -38,12 +38,54 @@ def _signature(model: dict[str, object]) -> str | None:
     return None
 
 
+def _evidence_target(record: dict[str, object]) -> str | None:
+    target = _target(record)
+    if target:
+        return target
+    for value in (record.get('subject'), record.get('function')):
+        if isinstance(value, str) and value:
+            return value
+    return None
+
+
+def _trusted_external(record: dict[str, object]) -> bool:
+    if record.get('kind') == 'external-contract-review':
+        return (
+            record.get('authority') == 'derived'
+            and record.get('status') == 'derived'
+            and isinstance(record.get('facts'), dict)
+            and isinstance(record.get('effects'), dict)
+            and not record.get('missing_effects')
+        )
+    return (
+        record.get('kind') == 'external-contract'
+        and record.get('extraction_mode') == 'deterministic'
+        and record.get('status') == 'observed'
+        and isinstance(record.get('facts'), dict)
+        and isinstance(record.get('effects'), dict)
+        and not record.get('missing_effects')
+    )
+
+
+def _calls(record: dict[str, object]) -> list[dict[str, object]] | None:
+    calls = record.get('direct_calls')
+    if isinstance(calls, list):
+        return [item for item in calls if isinstance(item, dict)]
+    effects = record.get('effects')
+    if isinstance(effects, dict) and isinstance(effects.get('direct_calls'), list):
+        return [item if isinstance(item, dict) else {'target': item, 'resolved': True}
+                for item in effects['direct_calls']]
+    return None
+
+
 def build_dependency_closure(
     root_model: tuple[str, dict[str, object]],
     model_artifacts: Iterable[tuple[str, dict[str, object]]],
+    evidence_artifacts: Iterable[tuple[str, dict[str, object]]] = (),
 ) -> dict[str, object]:
     """Aggregate reachable function models without guessing missing nodes."""
     artifact_records = list(model_artifacts)
+    evidence_records = list(evidence_artifacts)
     by_name: dict[str, list[tuple[str, dict[str, object]]]] = {}
     for artifact_id, model in artifact_records:
         target = _target(model)
@@ -51,6 +93,11 @@ def build_dependency_closure(
             continue
         for key in _name_keys(target):
             by_name.setdefault(key, []).append((artifact_id, model))
+    for artifact_id, record in evidence_records:
+        target = _evidence_target(record)
+        if target:
+            for key in _name_keys(target):
+                by_name.setdefault(key, []).append((artifact_id, record))
 
     gaps: list[dict[str, object]] = []
     nodes: dict[str, dict[str, object]] = {}
@@ -67,7 +114,12 @@ def build_dependency_closure(
         target: str, signature: str | None
     ) -> tuple[str, dict[str, object]] | None:
         candidates = []
-        for key in _name_keys(target):
+        keys = (
+            (target,)
+            if '::' in target
+            else _name_keys(target)
+        )
+        for key in keys:
             candidates.extend(by_name.get(key, ()))
         unique = {artifact_id: model for artifact_id, model in candidates}
         if not unique:
@@ -102,6 +154,8 @@ def build_dependency_closure(
             continue
         visited.add(target)
         status = model.get('status')
+        if model.get('kind') == 'external-contract-review' and status == 'derived':
+            status = 'observed'
         status = (
             status
             if status in {'observed', 'incomplete', 'unknown', 'conflict'}
@@ -109,18 +163,22 @@ def build_dependency_closure(
         )
         if model.get('gaps'):
             status = 'incomplete' if status == 'observed' else status
+        is_external = model.get('kind') in {'external-contract', 'external-contract-review'}
         nodes[target] = {
             'target': target,
-            'function_model': artifact_id,
+            'function_model': artifact_id if not is_external else None,
+            'contract_evidence': artifact_id if is_external else None,
             'status': status,
         }
+        if is_external and not _trusted_external(model):
+            add_gap('dependency-contract-untrusted', target, '外部契约不是可审计的 deterministic/derived evidence。')
         if model.get('gaps'):
             add_gap(
                 'dependency-model-incomplete',
                 target,
                 '依赖函数模型包含未闭合缺口。',
             )
-        calls = model.get('direct_calls')
+        calls = _calls(model)
         if not isinstance(calls, list):
             add_gap(
                 'function-model-calls-missing',
@@ -204,6 +262,7 @@ def build_dependency_closure(
             'function_model_artifacts': sorted(
                 {artifact_id for artifact_id, _ in artifact_records}
                 | {root_model[0]}
-            )
+            ),
+            'contract_artifacts': sorted({artifact_id for artifact_id, _ in evidence_records}),
         },
     }

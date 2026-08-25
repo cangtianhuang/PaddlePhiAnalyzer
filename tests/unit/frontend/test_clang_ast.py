@@ -121,6 +121,61 @@ def test_ast_frontend_finds_function_cast_and_call(tmp_path):
     assert unit.from_cache is False
 
 
+def test_ast_unit_roundtrip_preserves_reference_identity(tmp_path):
+    unit = AstUnit.from_dict(
+        {
+            'source': 'kernel.cc',
+            'command': ['clang++'],
+            'root': {
+                'kind': 'TranslationUnitDecl',
+                'inner': [
+                    {
+                        'kind': 'CXXRecordDecl',
+                        'name': 'Owner',
+                        'inner': [
+                            {
+                                'kind': 'CXXMethodDecl',
+                                'name': 'size',
+                                'id': 'member',
+                                'mangledName': '_ZNK5Owner4sizeEv',
+                                'type': {'qualType': 'int () const'},
+                            }
+                        ],
+                    },
+                    {
+                        'kind': 'FunctionDecl',
+                        'name': 'target',
+                        'inner': [
+                            {
+                                'kind': 'CXXMemberCallExpr',
+                                'inner': [
+                                    {
+                                        'kind': 'MemberExpr',
+                                        'name': 'size',
+                                        'referencedMemberDecl': 'member',
+                                        'inner': [
+                                            {
+                                                'kind': 'DeclRefExpr',
+                                                'type': {'qualType': 'Owner'},
+                                            }
+                                        ],
+                                    }
+                                ],
+                            }
+                        ],
+                    },
+                ],
+            },
+        },
+        project_root=tmp_path,
+    )
+
+    restored = AstUnit.from_dict(unit.to_dict(), project_root=tmp_path)
+    member = restored.root.find_all('MemberExpr')[0]
+    assert member.referenced_member_decl_id == 'member'
+    assert restored.qualified_member_name(member) == 'Owner::size'
+
+
 def test_ast_unit_rebases_relative_source_locations(tmp_path):
     unit = AstUnit.from_dict(
         {

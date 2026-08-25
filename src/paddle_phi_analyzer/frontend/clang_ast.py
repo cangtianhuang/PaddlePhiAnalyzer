@@ -96,6 +96,7 @@ class AstNode:
     def to_dict(self) -> dict[str, object]:
         return {
             'kind': self.kind,
+            'node_id': self.node_id,
             'name': self.name,
             'type_name': self.type_name,
             'canonical_type_name': self.canonical_type_name,
@@ -177,18 +178,33 @@ class AstUnit:
         matches = tuple(
             node
             for node in self.root.walk()
-            if node.kind in function_kinds and node.name == name
+            if node.kind in function_kinds
+            and (
+                node.name == name
+                if '::' not in name
+                else self.qualified_function_name(node) == name
+            )
         )
         if matches:
             return matches
-        short_name = name.rsplit('::', 1)[-1]
-        if short_name != name:
-            return tuple(
+        if '::' in name:
+            short_name = name.rsplit('::', 1)[-1]
+            unowned = tuple(
                 node
                 for node in self.root.walk()
-                if node.kind in function_kinds and node.name == short_name
+                if node.kind in function_kinds
+                and node.name == short_name
+                and node.owner_name is None
             )
+            if len(unowned) == 1:
+                return unowned
         return ()
+
+    @staticmethod
+    def qualified_function_name(node: AstNode) -> str | None:
+        if not node.name:
+            return None
+        return f'{node.owner_name}::{node.name}' if node.owner_name else node.name
 
     def referenced_member(self, node: AstNode) -> AstNode | None:
         """Find the declaration identified by a normalized member reference."""
@@ -397,7 +413,10 @@ class FunctionResolutionError(ValueError):
         detail = ', '.join(
             sorted(
                 {
-                    candidate.type_name or '<unknown type>'
+                    f'{candidate.owner_name}::{candidate.name}: '
+                    f'{candidate.type_name or "<unknown type>"}'
+                    if candidate.owner_name and candidate.name
+                    else candidate.type_name or '<unknown type>'
                     for candidate in candidates
                 }
             )
@@ -516,9 +535,11 @@ def _ast_node(
         raw_children = payload.get('children', ())
     record_name = payload.get('name')
     owner_name = parent_owner
-    if payload.get('kind') in {'CXXRecordDecl', 'RecordDecl'} and isinstance(
-        record_name, str
-    ):
+    if payload.get('kind') in {
+        'CXXRecordDecl',
+        'RecordDecl',
+        'NamespaceDecl',
+    } and isinstance(record_name, str) and record_name:
         owner_name = (
             f'{parent_owner}::{record_name}' if parent_owner else record_name
         )
