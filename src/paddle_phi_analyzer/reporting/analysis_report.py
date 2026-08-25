@@ -30,6 +30,16 @@ class GenericReportError(ValueError):
     pass
 
 
+def _model_target_name(model: dict[str, object]) -> str | None:
+    target = model.get('target')
+    if isinstance(target, dict):
+        value = target.get('qualified_name')
+        if isinstance(value, str) and value:
+            return value
+    value = model.get('function')
+    return value if isinstance(value, str) and value else None
+
+
 def build_report_record(
     *,
     contract_record: dict[str, object],
@@ -106,16 +116,6 @@ def build_report_record(
             for item in contract_evidence_references
         ],
     ]
-    model_summaries = [
-        {
-            'target': item.get('target'),
-            'status': item.get('status'),
-            'gap_count': len(item.get('gaps', []))
-            if isinstance(item.get('gaps'), list)
-            else 0,
-        }
-        for item in function_models
-    ]
     closure_summaries = [
         {
             'root_target': item.get('root_target'),
@@ -132,6 +132,37 @@ def build_report_record(
         }
         for item in dependency_closures
     ]
+    closure_by_target = {
+        item.get('root_target'): item
+        for item in dependency_closures
+        if isinstance(item.get('root_target'), str)
+    }
+    model_summaries = []
+    for item in function_models:
+        target = _model_target_name(item)
+        closure = closure_by_target.get(target)
+        model_gap_count = (
+            len(item.get('gaps', []))
+            if isinstance(item.get('gaps'), list)
+            else 0
+        )
+        closure_gap_count = (
+            len(closure.get('gaps', []))
+            if isinstance(closure, dict)
+            and isinstance(closure.get('gaps'), list)
+            else 0
+        )
+        status = item.get('status')
+        if isinstance(closure, dict) and closure.get('status') != 'observed':
+            status = 'incomplete' if status == 'observed' else status
+        model_summaries.append(
+            {
+                'target': item.get('target'),
+                'status': status,
+                'gap_count': model_gap_count,
+                'closure_gap_count': closure_gap_count,
+            }
+        )
     contract_summaries = [
         {
             'kind': item.get('kind'),
@@ -254,7 +285,8 @@ def render_markdown(report: dict[str, object]) -> str:
     for item in report['dependency_models']:
         lines.append(
             f'- Function model `{item["target"]}`: `{item["status"]}` '
-            f'(gaps: {item["gap_count"]})'
+            f'(gaps: {item["gap_count"]}, closure gaps: '
+            f'{item["closure_gap_count"]})'
         )
     for item in report['dependency_closures']:
         lines.append(
