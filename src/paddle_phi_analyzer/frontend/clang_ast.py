@@ -326,6 +326,21 @@ class AstUnit:
 
     def require_function(self, name: str) -> AstNode:
         matches = self.find_functions(name)
+        if not matches and '::' in name:
+            short_name = name.rsplit('::', 1)[-1]
+            matches = tuple(
+                node
+                for node in self.root.walk()
+                if node.kind
+                in {
+                    'FunctionDecl',
+                    'CXXMethodDecl',
+                    'CXXConstructorDecl',
+                    'CXXConversionDecl',
+                }
+                and node.name == short_name
+                and node.owner_name is None
+            )
         if matches:
             with_body = tuple(
                 node
