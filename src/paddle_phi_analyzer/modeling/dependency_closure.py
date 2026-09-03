@@ -4,12 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-
-def _name_keys(value: object) -> tuple[str, ...]:
-    if not isinstance(value, str) or not value:
-        return ()
-    short = value.rsplit('::', 1)[-1]
-    return tuple(dict.fromkeys((value, short)))
+from .dependency_names import dependency_name_keys as _name_keys
 
 
 def _source_map(

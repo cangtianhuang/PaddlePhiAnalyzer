@@ -3,11 +3,27 @@ from pathlib import Path
 
 from jsonschema import Draft202012Validator
 
+from paddle_phi_analyzer.modeling.dependency_names import dependency_name_keys
 from paddle_phi_analyzer.modeling.function_closure import (
     build_dependency_closure,
 )
 
 PROJECT_ROOT = Path(__file__).parents[3]
+
+
+def test_dependency_name_keys_alias_constructors_members_and_suffixes():
+    constructor = set(dependency_name_keys('construct:phi::DenseTensor'))
+    model = set(dependency_name_keys('phi::DenseTensor::DenseTensor'))
+    member = set(dependency_name_keys('member:phi::DenseTensor::Resize'))
+    suffix = set(dependency_name_keys('DenseTensor::Resize'))
+    qualified = set(dependency_name_keys('phi::DenseTensor::Resize'))
+
+    assert constructor & model
+    assert 'phi::DenseTensor' in constructor
+    assert 'phi::DenseTensor' in model
+    assert member & qualified
+    assert suffix & qualified
+    assert 'Resize' in suffix
 
 
 def _model(name, *, calls=(), status='observed'):
@@ -132,10 +148,15 @@ def test_dependency_closure_accepts_trusted_external_contract_without_manual_upg
     closure = build_dependency_closure(
         ('artifact-root', root),
         (('artifact-root', root),),
-        (('artifact-source-contract', source_contract), ('artifact-contract', contract)),
+        (
+            ('artifact-source-contract', source_contract),
+            ('artifact-contract', contract),
+        ),
     )
     assert closure['status'] == 'observed'
-    node = next(item for item in closure['nodes'] if item['target'] == 'library::lookup')
+    node = next(
+        item for item in closure['nodes'] if item['target'] == 'library::lookup'
+    )
     assert node['contract_evidence'] == 'artifact-contract'
 
 
@@ -152,9 +173,10 @@ def test_dependency_closure_matches_constructor_model_to_construct_target():
     )
 
     assert closure['status'] == 'observed'
-    assert {
-        item['target'] for item in closure['nodes']
-    } == {'root', 'phi::DenseTensor::DenseTensor'}
+    assert {item['target'] for item in closure['nodes']} == {
+        'root',
+        'phi::DenseTensor::DenseTensor',
+    }
 
 
 def test_dependency_closure_matches_namespace_suffix_for_filtered_call():
@@ -190,4 +212,7 @@ def test_dependency_closure_rejects_manual_external_contract():
         (('artifact-contract', contract),),
     )
     assert closure['status'] == 'unknown'
-    assert any(item['code'] == 'dependency-contract-untrusted' for item in closure['gaps'])
+    assert any(
+        item['code'] == 'dependency-contract-untrusted'
+        for item in closure['gaps']
+    )

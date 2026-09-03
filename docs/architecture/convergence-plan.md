@@ -48,9 +48,10 @@ modeling.function-model
 
 `modeling.function-model` 将面向 scope 内任意 `FunctionTarget`，输出 `function-model-v1`
 和引用型 dependency closure summary。它不会恢复旧 dependency graph/function-model 接口，
-也不会把某个 kernel 名称写入生产分支。contract artifact 通过显式多值 binding 进入
-`semantic-lower`，只有可信 authority 才能闭合依赖；当前 semantic lowering 的 kernel
-model/closure 仍视为内部迁移事实。
+也不会把某个 kernel 名称写入生产分支。FunctionModel、Trusted Contract 和内部 kernel
+closure 共用同一套 dependency name keys；内部 kernel closure 仍是迁移摘要，不是公共
+dependency-closure artifact。contract artifact 通过显式多值 binding 进入
+`semantic-lower`，只有可信 authority 才能闭合依赖。
 
 已完成的 vertical slice 还包括 deterministic external contract extraction、derived
 contract review、semantic-lower contract binding，以及 report/acceptance 的可选 dependency

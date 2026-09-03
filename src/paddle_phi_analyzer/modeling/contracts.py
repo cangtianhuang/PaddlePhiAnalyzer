@@ -20,6 +20,7 @@ from ..canonical_io import (
     sha256_bytes,
     sha256_file,
 )
+from .dependency_names import dependency_name_keys as _name_keys
 
 
 class ContractEvidenceError(ValueError):
@@ -34,23 +35,6 @@ def _read(path: Path) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise ContractEvidenceError(f'契约资料根节点必须是对象：{path}')
     return value
-
-
-def _name_keys(value: object) -> tuple[str, ...]:
-    if not isinstance(value, str) or not value:
-        return ()
-    names = {value}
-    if value.startswith('construct:'):
-        names.add(value.removeprefix('construct:'))
-    if value.endswith('::<constructor>'):
-        names.add(value.removesuffix('::<constructor>'))
-        names.add('construct:' + value.removesuffix('::<constructor>'))
-    if value.startswith('member:'):
-        names.add(value.removeprefix('member:'))
-    short = value.rsplit('::', 1)[-1]
-    if short and short != value and not short.startswith('<'):
-        names.add(short)
-    return tuple(sorted(names))
 
 
 def _record_names(record: dict[str, Any]) -> tuple[str, ...]:

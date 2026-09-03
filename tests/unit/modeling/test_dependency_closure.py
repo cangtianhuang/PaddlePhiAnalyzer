@@ -63,3 +63,19 @@ def test_missing_transitive_model_and_cycle_remain_gaps():
         ],
     )
     assert any(gap['code'] == 'dependency-cycle' for gap in cycle['gaps'])
+
+
+def test_internal_closure_matches_constructor_aliases():
+    result = summarize_dependency_closure(
+        [_dependency('construct:phi::DenseTensor', 'constructor-evidence')],
+        [
+            _source(
+                'phi::DenseTensor::DenseTensor',
+                'constructor-evidence',
+            )
+        ],
+    )
+
+    assert result['status'] == 'observed'
+    assert result['nodes'][0]['target'] == 'construct:phi::DenseTensor'
+    assert not result['gaps']
