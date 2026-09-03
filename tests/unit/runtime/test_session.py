@@ -9,7 +9,6 @@ from paddle_phi_analyzer.runtime.artifacts import (
     ArtifactIntegrityError,
     ArtifactStore,
 )
-from paddle_phi_analyzer.runtime.capabilities import CapabilityRegistry
 from paddle_phi_analyzer.runtime.capability_contracts import CapabilityResult
 from paddle_phi_analyzer.runtime.contract_primitives import (
     ContractError,
@@ -340,13 +339,6 @@ def test_content_addressed_contracts_and_policy_are_structured():
     )
     policy = SessionPolicy((binding,), ('target.cu',))
     assert policy.read_only is True
-
-
-def test_empty_registry_reports_recoverable_block_without_throwing():
-    result = CapabilityRegistry().invoke('semantic.lower')
-    assert result.status == 'blocked'
-    assert result.retryable is False
-    assert result.diagnostics[0]['code'] == 'capability-not-registered'
 
 
 def test_artifact_store_is_content_addressed_and_immutable(tmp_path):

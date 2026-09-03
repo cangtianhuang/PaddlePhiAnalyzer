@@ -219,7 +219,7 @@ class _RegisteredCapability:
 
 
 class CapabilityRegistry:
-    """Registry implementation with explicit handlers and no fixed recipe."""
+    """Catalog and contract checks for ExplorerRuntime; it does not invoke."""
 
     _RESULT_STATUSES = frozenset(
         {
@@ -545,13 +545,12 @@ class CapabilityRegistry:
                     )
         return None
 
-    def invoke(
+    def _invoke(
         self,
         capability_id: str,
-        input_payload: dict[str, object] | None = None,
         *,
-        context: CapabilityContext | None = None,
-    ) -> CapabilityResult:
+        context: CapabilityContext,
+    ) -> CapabilityResult | AdapterResult:
         if capability_id not in self._capabilities:
             return CapabilityResult(
                 capability_id=capability_id,
@@ -562,17 +561,6 @@ class CapabilityRegistry:
                         'message': (
                             f'capability is not registered yet: {capability_id}'
                         ),
-                    },
-                ),
-            )
-        if context is None:
-            return CapabilityResult(
-                capability_id=capability_id,
-                status='blocked',
-                diagnostics=(
-                    {
-                        'code': 'session-context-required',
-                        'message': 'capability invocation requires a session context',
                     },
                 ),
             )
@@ -591,30 +579,6 @@ class CapabilityRegistry:
                 ),
             )
         payload = dict(context.parameters)
-        if input_payload is not None:
-            if not isinstance(input_payload, dict):
-                return CapabilityResult(
-                    capability_id=capability_id,
-                    status='blocked',
-                    diagnostics=(
-                        {
-                            'code': 'input-invalid',
-                            'message': 'capability input must be a JSON object',
-                        },
-                    ),
-                )
-            payload.update(input_payload)
-        if not isinstance(payload, dict):
-            return CapabilityResult(
-                capability_id=capability_id,
-                status='blocked',
-                diagnostics=(
-                    {
-                        'code': 'input-invalid',
-                        'message': 'capability input must be a JSON object',
-                    },
-                ),
-            )
         registered = self._capabilities[capability_id]
         normalized, parameter_error = self._normalize_parameters(
             registered.descriptor, payload
@@ -623,35 +587,12 @@ class CapabilityRegistry:
             return parameter_error
         assert normalized is not None
         payload = normalized
-        input_bindings = context.artifact_bindings
-        if (
-            input_payload is not None
-            and not input_bindings
-            and context._draft_writer is None
-            and registered.descriptor.inputs
-        ):
-            # Standalone registry callers from the pre-Runtime API may still
-            # pass artifact IDs in the payload. ExplorerRuntime never enters
-            # this branch: it always supplies explicit bindings.
-            derived_bindings: list[tuple[str, tuple[str, ...]]] = []
-            for spec in registered.descriptor.inputs:
-                value = payload.get(spec.name)
-                if isinstance(value, str) and value:
-                    artifact_ids = (value,)
-                elif isinstance(value, list) and all(
-                    isinstance(item, str) and item for item in value
-                ):
-                    artifact_ids = tuple(value)
-                else:
-                    continue
-                derived_bindings.append((spec.name, artifact_ids))
-            input_bindings = tuple(derived_bindings)
         invocation = CapabilityContext(
             project_root=context.project_root.resolve(),
             session=context.session,
             artifacts=context.artifacts,
             parameters=dict(payload),
-            artifact_bindings=input_bindings,
+            artifact_bindings=context.artifact_bindings,
             evidence=context.evidence,
             draft_writer=context._draft_writer,
         )
@@ -924,6 +865,11 @@ class CapabilityRegistry:
                 artifact.kind
                 for artifact in result.artifacts
                 if artifact.kind not in declared_kinds
+            }
+            | {
+                draft.kind
+                for draft in drafts
+                if draft.kind not in declared_kinds
             }
         )
         if unexpected_kinds:

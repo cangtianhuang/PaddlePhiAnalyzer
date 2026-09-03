@@ -12,7 +12,6 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Protocol
 
 from ..canonical_io import canonical_json
 from .artifact_contracts import ArtifactDraft, ArtifactRef
@@ -121,17 +120,6 @@ class ExecutionReceipt:
     diagnostics: tuple[dict[str, object], ...]
     backend: str
     attempt_id: str
-
-
-# Public callers may use the result-oriented name; receipts remain the
-# concrete transport object returned by ExplorerRuntime.
-ExecutionResult = ExecutionReceipt
-
-
-class CapabilityExecution(Protocol):
-    def catalog(self) -> tuple[CapabilityDescriptor, ...]: ...
-
-    def execute(self, request: ExecutionRequest) -> ExecutionReceipt: ...
 
 
 @dataclass(frozen=True)
@@ -375,7 +363,7 @@ class ExplorerRuntime:
                 parameters=artifact_parameters,
             )
 
-        result = self.registry.invoke(
+        result = self.registry._invoke(
             request.capability_id,
             context=CapabilityContext(
                 project_root=self.project_root,

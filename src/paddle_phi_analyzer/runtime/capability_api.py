@@ -55,25 +55,11 @@ class CapabilityContext:
         artifact_bindings: tuple[tuple[str, tuple[str, ...]], ...] = (),
         evidence: EvidenceSnapshot | None = None,
         draft_writer: Callable[..., ArtifactRef] | None = None,
-        **legacy: object,
     ) -> None:
-        # Accept the old constructor spelling while callers migrate to the
-        # explicit request boundary. These values are normalized into the new
-        # fields and are not persisted as duplicate state.
-        if parameters is None:
-            value = legacy.pop('input_payload', {})
-            parameters = value if isinstance(value, dict) else {}
-        old_bindings = legacy.pop('input_bindings', None)
-        if not artifact_bindings and old_bindings is not None:
-            if not isinstance(old_bindings, tuple):
-                raise TypeError('input_bindings must be a tuple')
-            artifact_bindings = old_bindings
-        legacy.pop('input_artifacts', None)
-        if legacy:
-            unknown = ', '.join(sorted(legacy))
-            raise TypeError(f'unexpected capability context fields: {unknown}')
-        if not isinstance(parameters, dict):
+        if not isinstance(parameters, dict) and parameters is not None:
             raise TypeError('parameters must be a dictionary')
+        if parameters is None:
+            parameters = {}
         bindings = tuple(artifact_bindings)
         names = tuple(name for name, _ in bindings)
         if len(names) != len(set(names)):
@@ -86,16 +72,6 @@ class CapabilityContext:
         object.__setattr__(self, 'evidence', evidence)
         object.__setattr__(self, '_draft_writer', draft_writer)
         object.__setattr__(self, '_drafts', [])
-
-    @property
-    def input_payload(self) -> dict[str, object]:
-        """Migration alias; new adapters use ``parameters``."""
-        return self.parameters
-
-    @property
-    def input_bindings(self) -> tuple[tuple[str, tuple[str, ...]], ...]:
-        """Migration alias; bindings are now named artifact inputs."""
-        return self.artifact_bindings
 
     @property
     def input_artifacts(self) -> tuple[str, ...]:
@@ -219,17 +195,8 @@ class CapabilityContext:
             self._drafts.append(draft)
         writer = self._draft_writer
         if writer is None:
-            # Direct registry callers have no transaction boundary. Preserve
-            # the old standalone behavior until they migrate to ExplorerRuntime.
-            return self.artifacts.put_json(
-                kind,
-                schema,
-                payload,
-                tool_id=tool_id,
-                tool_version=tool_version,
-                environment_fingerprint=environment_fingerprint,
-                inputs=inputs,
-                parameters=draft_parameters,
+            raise CapabilityInputError(
+                'capability drafts require ExplorerRuntime staging'
             )
         return writer(
             kind,

@@ -14,15 +14,13 @@ Package-level API 只保留：
 ```text
 ArtifactBinding
 CapabilityDescriptor
-CapabilityExecution
 ExecutionError
 ExecutionRequest
-ExecutionResult
 ExecutionReceipt
 ExplorerRuntime
 ```
 
-`CapabilityContext`、`CapabilityRegistry`、`ArtifactStore`、`ArtifactDraft`、`AdapterResult`、`SessionStore` 和 process adapter 是内部实现。Adapter 只读取输入并返回 `AdapterResult`；Runtime 负责 draft 校验、content hash、ArtifactStore materialization、claim/gap/evidence 绑定和 session graph transaction。
+`CapabilityContext`、`CapabilityRegistry`、`ArtifactStore`、`ArtifactDraft`、`AdapterResult`、`SessionStore` 和 process adapter 是内部实现。`CapabilityRegistry` 只做 catalog 与 handler lookup；调用一律经过 `ExplorerRuntime.execute`。Adapter 只读取输入并返回 `AdapterResult`；Runtime 负责 draft 校验、content hash、ArtifactStore materialization、claim/gap/evidence 绑定和 session graph transaction。
 
 ### Final capability catalog
 

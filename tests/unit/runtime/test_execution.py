@@ -454,7 +454,9 @@ def test_execution_uses_named_bindings_and_commits_blocked_attempts(tmp_path):
     def handler(context: CapabilityContext) -> AdapterResult:
         called.append(True)
         assert context.input_artifacts == (source.artifact_id,)
-        assert context.input_bindings == (('evidence', (source.artifact_id,)),)
+        assert context.artifact_bindings == (
+            ('evidence', (source.artifact_id,)),
+        )
         payload = context.artifacts.load(context.text('evidence'))['payload']
         context.draft_json(
             'probe',

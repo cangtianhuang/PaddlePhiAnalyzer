@@ -13,7 +13,10 @@ from paddle_phi_analyzer.runtime.capabilities import (
     CapabilityRegistry,
 )
 from paddle_phi_analyzer.runtime.capability_api import CapabilityContext
-from paddle_phi_analyzer.runtime.capability_contracts import CapabilityResult
+from paddle_phi_analyzer.runtime.capability_contracts import (
+    AdapterResult,
+    CapabilityResult,
+)
 from paddle_phi_analyzer.runtime.execution import (
     ArtifactBinding,
     ExecutionRequest,
@@ -189,9 +192,62 @@ def _session_root(root: Path) -> tuple[Path, Path, Path]:
     return source_lock, target, profile
 
 
-def test_registry_exposes_frontend_adapters_and_unknown_is_blocked():
-    registry = CapabilityRegistry()
-    ids = {item.capability_id for item in registry.descriptors()}
+def _bindings(payload):
+    inputs = []
+    parameters = dict(payload)
+    for name in list(parameters):
+        value = parameters[name]
+        if name.endswith('_artifact') or name.endswith('_artifacts'):
+            if isinstance(value, str) and value:
+                inputs.append(ArtifactBinding(name, (value,)))
+                parameters.pop(name)
+            elif (
+                isinstance(value, list)
+                and value
+                and all(isinstance(item, str) and item for item in value)
+            ):
+                inputs.append(ArtifactBinding(name, tuple(value)))
+                parameters.pop(name)
+    return tuple(inputs), parameters
+
+
+def _execute(
+    store,
+    session_id,
+    capability_id,
+    payload=None,
+    *,
+    registry=None,
+    **kwargs,
+):
+    payload = {} if payload is None else dict(payload)
+    inputs, parameters = _bindings(payload)
+    return ExplorerRuntime(
+        store.project_root,
+        store=store,
+        registry=registry,
+    ).execute(
+        ExecutionRequest(
+            session_id=session_id,
+            capability_id=capability_id,
+            inputs=inputs,
+            parameters=parameters,
+            **kwargs,
+        )
+    )
+
+
+def test_runtime_catalog_blocks_unregistered_capability(tmp_path):
+    source_lock, target, profile = _session_root(tmp_path)
+    store = SessionStore(tmp_path)
+    session = store.create(
+        source_lock,
+        target,
+        profile,
+        objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
+    )
+    runtime = ExplorerRuntime(tmp_path, store=store)
+    ids = {item.capability_id for item in runtime.catalog()}
     assert {
         'frontend.inventory',
         'frontend.kernel-discover',
@@ -207,9 +263,15 @@ def test_registry_exposes_frontend_adapters_and_unknown_is_blocked():
         'evidence.external-contract',
         'evidence.external-contract-review',
     } <= ids
-    result = registry.invoke('frontend.inventory', {})
-    assert result.status == 'blocked'
-    assert result.diagnostics[0]['code'] == 'session-context-required'
+    receipt = runtime.execute(
+        ExecutionRequest(
+            session_id=session.session_id,
+            capability_id='semantic.lower',
+        )
+    )
+    assert receipt.status == 'blocked'
+    assert receipt.retryable is False
+    assert receipt.diagnostics[0]['code'] == 'capability-not-registered'
 
 
 def test_function_model_runtime_builds_generic_model_and_closure(tmp_path):
@@ -462,7 +524,10 @@ def test_external_contract_review_promotes_complete_evidence(tmp_path):
     review = store.artifacts.load(review_ref.artifact_id)['payload']
     assert review['status'] == 'unknown'
     assert receipt.result.claims[0].authority == 'derived'
-    assert any(item.code == 'external-contract-review-incomplete' for item in receipt.result.gaps)
+    assert any(
+        item.code == 'external-contract-review-incomplete'
+        for item in receipt.result.gaps
+    )
 
 
 def test_external_contract_deterministic_mode_extracts_ast_facts(tmp_path):
@@ -564,14 +629,11 @@ def test_registry_rejects_declared_output_schema_mismatch(tmp_path):
             capability_id='probe.schema', status='ok', artifacts=(wrong,)
         ),
     )
-    result = registry.invoke(
+    result = _execute(
+        store,
+        session.session_id,
         'probe.schema',
-        context=CapabilityContext(
-            project_root=tmp_path,
-            session=session,
-            artifacts=store.artifacts,
-            input_payload={},
-        ),
+        registry=registry,
     )
     assert result.status == 'blocked'
     assert result.diagnostics[0]['code'] == 'capability-output-schema'
@@ -602,14 +664,11 @@ def test_registry_enforces_session_effect_policy_before_handler(tmp_path):
         ),
         forbidden_handler,
     )
-    result = registry.invoke(
+    result = _execute(
+        store,
+        session.session_id,
         'probe.compile',
-        context=CapabilityContext(
-            project_root=tmp_path,
-            session=session,
-            artifacts=store.artifacts,
-            input_payload={},
-        ),
+        registry=registry,
     )
     assert result.status == 'blocked'
     assert result.diagnostics[0]['code'] == 'policy-effect-forbidden'
@@ -657,14 +716,11 @@ def test_registry_rejects_invocation_after_session_finalization(tmp_path):
         ),
         handler,
     )
-    result = registry.invoke(
+    result = _execute(
+        store,
+        finalized.session_id,
         'probe.closed',
-        context=CapabilityContext(
-            project_root=tmp_path,
-            session=finalized,
-            artifacts=store.artifacts,
-            input_payload={},
-        ),
+        registry=registry,
     )
     assert result.status == 'blocked'
     assert result.diagnostics[0]['code'] == 'session-not-open'
@@ -682,8 +738,8 @@ def test_registry_rejects_undeclared_output_artifact_kind(tmp_path):
     )
     registry = CapabilityRegistry(register_builtins=False)
 
-    def handler(context: CapabilityContext) -> CapabilityResult:
-        ref = context.artifacts.put_json(
+    def handler(context: CapabilityContext) -> AdapterResult:
+        context.draft_json(
             'unexpected',
             'unexpected-v1',
             {'value': True},
@@ -691,11 +747,7 @@ def test_registry_rejects_undeclared_output_artifact_kind(tmp_path):
             tool_version='1',
             environment_fingerprint=context.session.identity.environment_id,
         )
-        return CapabilityResult(
-            capability_id='probe.output',
-            status='ok',
-            artifacts=(ref,),
-        )
+        return AdapterResult(capability_id='probe.output', status='ok')
 
     registry.register(
         CapabilityDescriptor(
@@ -706,14 +758,11 @@ def test_registry_rejects_undeclared_output_artifact_kind(tmp_path):
         ),
         handler,
     )
-    result = registry.invoke(
+    result = _execute(
+        store,
+        session.session_id,
         'probe.output',
-        context=CapabilityContext(
-            project_root=tmp_path,
-            session=session,
-            artifacts=store.artifacts,
-            input_payload={},
-        ),
+        registry=registry,
     )
     assert result.status == 'recoverable'
     assert result.retryable is False
@@ -753,17 +802,12 @@ def test_registry_rejects_undeclared_input_artifact_kind(tmp_path):
         ),
         handler,
     )
-    result = registry.invoke(
+    result = _execute(
+        store,
+        session.session_id,
         'probe.input-check',
         {'input_artifact': input_ref.artifact_id},
-        context=CapabilityContext(
-            project_root=tmp_path,
-            session=session,
-            artifacts=store.artifacts,
-            input_payload={},
-            input_artifacts=(input_ref.artifact_id,),
-            input_bindings=(('input_artifact', (input_ref.artifact_id,)),),
-        ),
+        registry=registry,
     )
     assert result.status == 'blocked'
     assert result.diagnostics[0]['code'] == 'input-artifact-kind-invalid'
@@ -779,22 +823,18 @@ def test_inventory_capability_writes_artifact_and_session_graph(tmp_path):
         profile,
         objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
     )
-    context = CapabilityContext(
-        project_root=tmp_path,
-        session=session,
-        artifacts=store.artifacts,
-        input_payload={},
-    )
-    result = CapabilityRegistry().invoke(
+    result = _execute(
+        store,
+        session.session_id,
         'frontend.inventory',
         {'path': '.workspace/paddle/paddle/kernel.cu'},
-        context=context,
     )
     assert result.status == 'ok'
-    assert len(result.artifacts) == 1
-    assert result.artifacts[0].kind == 'inventory'
-    updated = store.append_result(session.session_id, result)
-    assert updated.artifact_heads == (result.artifacts[0].artifact_id,)
+    assert result.committed is True
+    assert len(result.result.artifacts) == 1
+    assert result.result.artifacts[0].kind == 'inventory'
+    updated = store.load(session.session_id)
+    assert updated.artifact_heads == (result.result.artifacts[0].artifact_id,)
     assert updated.claim_ids
     assert store.audit(session.session_id)['status'] == 'ok'
 
@@ -829,43 +869,26 @@ def test_kernel_discovery_consumes_inventory_lineage(tmp_path):
         profile,
         objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
     )
-    context = CapabilityContext(
-        project_root=tmp_path,
-        session=session,
-        artifacts=store.artifacts,
-        input_payload={},
-    )
-    inventory = CapabilityRegistry().invoke(
+    inventory = _execute(
+        store,
+        session.session_id,
         'frontend.inventory',
         {'path': '.workspace/paddle/paddle/kernel.cu'},
-        context=context,
     )
-    store.append_result(session.session_id, inventory)
-    session = store.load(session.session_id)
-    discovery = CapabilityRegistry().invoke(
+    discovery = _execute(
+        store,
+        session.session_id,
         'frontend.kernel-discover',
-        {'inventory_artifact': inventory.artifacts[0].artifact_id},
-        context=CapabilityContext(
-            project_root=tmp_path,
-            session=session,
-            artifacts=store.artifacts,
-            input_payload={},
-            input_artifacts=(inventory.artifacts[0].artifact_id,),
-            input_bindings=(
-                ('inventory_artifact', (inventory.artifacts[0].artifact_id,)),
-            ),
-        ),
+        {'inventory_artifact': inventory.result.artifacts[0].artifact_id},
     )
     assert discovery.status == 'ok'
-    assert discovery.artifacts[0].inputs == (
-        inventory.artifacts[0].artifact_id,
+    assert discovery.result.artifacts[0].inputs == (
+        inventory.result.artifacts[0].artifact_id,
     )
-    updated = store.append_result(
-        session.session_id,
-        discovery,
-        input_artifacts=discovery.artifacts[0].inputs,
+    updated = store.load(session.session_id)
+    assert updated.artifact_heads == (
+        discovery.result.artifacts[0].artifact_id,
     )
-    assert updated.artifact_heads == (discovery.artifacts[0].artifact_id,)
     assert store.audit(session.session_id)['status'] == 'ok'
 
 
@@ -878,40 +901,23 @@ def test_changed_inventory_source_becomes_integrity_error_and_freezes(tmp_path):
         profile,
         objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
     )
-    inventory = CapabilityRegistry().invoke(
+    inventory = _execute(
+        store,
+        session.session_id,
         'frontend.inventory',
         {'path': '.workspace/paddle/paddle/kernel.cu'},
-        context=CapabilityContext(
-            project_root=tmp_path,
-            session=session,
-            artifacts=store.artifacts,
-            input_payload={},
-        ),
     )
-    store.append_result(session.session_id, inventory)
     (tmp_path / '.workspace' / 'paddle' / 'paddle' / 'kernel.cu').write_text(
         'void Kernel() { changed(); }\n', encoding='utf-8'
     )
-    result = CapabilityRegistry().invoke(
+    result = _execute(
+        store,
+        session.session_id,
         'frontend.kernel-discover',
-        {'inventory_artifact': inventory.artifacts[0].artifact_id},
-        context=CapabilityContext(
-            project_root=tmp_path,
-            session=store.load(session.session_id),
-            artifacts=store.artifacts,
-            input_payload={},
-            input_artifacts=(inventory.artifacts[0].artifact_id,),
-            input_bindings=(
-                ('inventory_artifact', (inventory.artifacts[0].artifact_id,)),
-            ),
-        ),
+        {'inventory_artifact': inventory.result.artifacts[0].artifact_id},
     )
     assert result.status == 'integrity_error'
-    updated = store.append_result(
-        session.session_id,
-        result,
-        input_artifacts=(inventory.artifacts[0].artifact_id,),
-    )
+    updated = store.load(session.session_id)
     assert updated.status == 'FROZEN'
 
 
@@ -951,27 +957,16 @@ def test_semantic_lower_consumes_ast_artifact_and_keeps_gaps(tmp_path):
         tool_version='1',
         environment_fingerprint=session.identity.environment_id,
     )
-    result = CapabilityRegistry().invoke(
+    result = _execute(
+        store,
+        session.session_id,
         'modeling.semantic-lower',
         {'ast_artifact': ast_ref.artifact_id, 'entry': 'Kernel'},
-        context=CapabilityContext(
-            project_root=tmp_path,
-            session=session,
-            artifacts=store.artifacts,
-            input_payload={},
-            input_artifacts=(ast_ref.artifact_id,),
-            input_bindings=(('ast_artifact', (ast_ref.artifact_id,)),),
-        ),
     )
     assert result.capability_id == 'modeling.semantic-lower'
-    assert result.artifacts[0].kind == 'semantic-model'
-    assert result.artifacts[0].inputs == (ast_ref.artifact_id,)
+    assert result.result.artifacts[0].kind == 'semantic-model'
+    assert result.result.artifacts[0].inputs == (ast_ref.artifact_id,)
     assert result.status in {'ok', 'incomplete'}
-    store.append_result(
-        session.session_id,
-        result,
-        input_artifacts=(ast_ref.artifact_id,),
-    )
     assert store.audit(session.session_id)['status'] == 'ok'
 
 
@@ -1046,24 +1041,21 @@ def test_semantic_lower_binds_contract_artifacts_without_promoting_manual_facts(
         tool_version='1',
         environment_fingerprint=session.identity.environment_id,
     )
-    result = CapabilityRegistry().invoke(
+    result = _execute(
+        store,
+        session.session_id,
         'modeling.semantic-lower',
-        {'entry': 'Kernel'},
-        context=CapabilityContext(
-            project_root=tmp_path,
-            session=session,
-            artifacts=store.artifacts,
-            input_payload={},
-            input_artifacts=(ast_ref.artifact_id, contract_ref.artifact_id),
-            input_bindings=(
-                ('ast_artifact', (ast_ref.artifact_id,)),
-                ('contract_artifacts', (contract_ref.artifact_id,)),
-            ),
-        ),
+        {
+            'entry': 'Kernel',
+            'ast_artifact': ast_ref.artifact_id,
+            'contract_artifacts': [contract_ref.artifact_id],
+        },
     )
 
     assert result.status == 'incomplete'
-    semantic = store.artifacts.load(result.artifacts[0].artifact_id)['payload']
+    semantic = store.artifacts.load(result.result.artifacts[0].artifact_id)[
+        'payload'
+    ]
     dependency = semantic['kernel_model']['dependencies'][0]
     assert dependency['target'] == 'library::lookup'
     assert dependency['contract_status'] == 'unknown'
@@ -1112,29 +1104,20 @@ def test_boundary_contracts_consumes_semantic_artifact_and_preserves_gaps(
         tool_version='1',
         environment_fingerprint=session.identity.environment_id,
     )
-    result = CapabilityRegistry().invoke(
+    result = _execute(
+        store,
+        session.session_id,
         'analysis.boundary-contracts',
         {'semantic_artifact': semantic.artifact_id},
-        context=CapabilityContext(
-            project_root=tmp_path,
-            session=session,
-            artifacts=store.artifacts,
-            input_payload={},
-            input_artifacts=(semantic.artifact_id,),
-            input_bindings=(('semantic_artifact', (semantic.artifact_id,)),),
-        ),
     )
     assert result.status == 'incomplete'
-    output = store.artifacts.load(result.artifacts[0].artifact_id)['payload']
+    output = store.artifacts.load(result.result.artifacts[0].artifact_id)[
+        'payload'
+    ]
     assert output['semantic']['artifact_id'] == semantic.artifact_id
     assert output['semantic']['sha256'] == semantic.content_sha256
     assert any(
         item['code'] == 'dtype-observation-unknown' for item in output['gaps']
-    )
-    store.append_result(
-        session.session_id,
-        result,
-        input_artifacts=result.artifacts[0].inputs,
     )
     assert store.audit(session.session_id)['status'] == 'ok'
 
@@ -1188,32 +1171,26 @@ def test_symbolic_paths_bind_semantic_and_contract_artifacts(tmp_path):
         tool_version='1',
         environment_fingerprint=session.identity.environment_id,
     )
-    contracts = CapabilityRegistry().invoke(
+    contracts = _execute(
+        store,
+        session.session_id,
         'analysis.boundary-contracts',
         {'semantic_artifact': semantic.artifact_id},
-        context=CapabilityContext(
-            project_root=tmp_path,
-            session=session,
-            artifacts=store.artifacts,
-            input_payload={},
-        ),
     )
     assert contracts.status == 'ok'
-    paths = CapabilityRegistry().invoke(
+    paths = _execute(
+        store,
+        session.session_id,
         'analysis.symbolic-paths',
         {
             'semantic_artifact': semantic.artifact_id,
-            'contracts_artifact': contracts.artifacts[0].artifact_id,
+            'contracts_artifact': contracts.result.artifacts[0].artifact_id,
         },
-        context=CapabilityContext(
-            project_root=tmp_path,
-            session=session,
-            artifacts=store.artifacts,
-            input_payload={},
-        ),
     )
     assert paths.status == 'ok'
-    payload = store.artifacts.load(paths.artifacts[0].artifact_id)['payload']
+    payload = store.artifacts.load(paths.result.artifacts[0].artifact_id)[
+        'payload'
+    ]
     assert {item['solver_result'] for item in payload['paths']} == {
         'sat',
         'unsat',
@@ -1225,17 +1202,7 @@ def test_symbolic_paths_bind_semantic_and_contract_artifacts(tmp_path):
     assert payload['semantic']['artifact_id'] == semantic.artifact_id
     assert (
         payload['contracts']['artifact_id']
-        == contracts.artifacts[0].artifact_id
-    )
-    store.append_result(
-        session.session_id,
-        contracts,
-        input_artifacts=contracts.artifacts[0].inputs,
-    )
-    store.append_result(
-        session.session_id,
-        paths,
-        input_artifacts=paths.artifacts[0].inputs,
+        == contracts.result.artifacts[0].artifact_id
     )
     assert store.audit(session.session_id)['status'] == 'ok'
 
@@ -1277,56 +1244,38 @@ def test_generic_proof_consumes_evidence_artifacts_and_preserves_unknown(
         tool_version='1',
         environment_fingerprint=session.identity.environment_id,
     )
-    contracts = CapabilityRegistry().invoke(
+    contracts = _execute(
+        store,
+        session.session_id,
         'analysis.boundary-contracts',
         {'semantic_artifact': semantic.artifact_id},
-        context=CapabilityContext(
-            project_root=tmp_path,
-            session=session,
-            artifacts=store.artifacts,
-            input_payload={},
-        ),
     )
-    paths = CapabilityRegistry().invoke(
+    paths = _execute(
+        store,
+        session.session_id,
         'analysis.symbolic-paths',
         {
             'semantic_artifact': semantic.artifact_id,
-            'contracts_artifact': contracts.artifacts[0].artifact_id,
+            'contracts_artifact': contracts.result.artifacts[0].artifact_id,
         },
-        context=CapabilityContext(
-            project_root=tmp_path,
-            session=session,
-            artifacts=store.artifacts,
-            input_payload={},
-        ),
     )
-    proof = CapabilityRegistry().invoke(
+    proof = _execute(
+        store,
+        session.session_id,
         'analysis.proof',
         {
             'semantic_artifact': semantic.artifact_id,
-            'contracts_artifact': contracts.artifacts[0].artifact_id,
-            'paths_artifact': paths.artifacts[0].artifact_id,
+            'contracts_artifact': contracts.result.artifacts[0].artifact_id,
+            'paths_artifact': paths.result.artifacts[0].artifact_id,
         },
-        context=CapabilityContext(
-            project_root=tmp_path,
-            session=session,
-            artifacts=store.artifacts,
-            input_payload={},
-        ),
     )
     assert proof.status == 'ok'
-    proof_payload = store.artifacts.load(proof.artifacts[0].artifact_id)[
+    proof_payload = store.artifacts.load(proof.result.artifacts[0].artifact_id)[
         'payload'
     ]
     assert proof_payload['result'] == 'supported_static'
     assert proof_payload['blockers'] == []
     assert '.proof-inputs.' not in str(proof_payload)
-    for result in (contracts, paths, proof):
-        store.append_result(
-            session.session_id,
-            result,
-            input_artifacts=result.artifacts[0].inputs,
-        )
     assert store.audit(session.session_id)['status'] == 'ok'
 
 
@@ -1366,42 +1315,33 @@ def test_generic_report_consumes_proof_lineage_without_temp_paths(tmp_path):
         environment_fingerprint=session.identity.environment_id,
     )
     registry = CapabilityRegistry()
-    contracts = registry.invoke(
+    contracts = _execute(
+        store,
+        session.session_id,
         'analysis.boundary-contracts',
         {'semantic_artifact': semantic.artifact_id},
-        context=CapabilityContext(
-            project_root=tmp_path,
-            session=session,
-            artifacts=store.artifacts,
-            input_payload={},
-        ),
+        registry=registry,
     )
-    paths = registry.invoke(
+    paths = _execute(
+        store,
+        session.session_id,
         'analysis.symbolic-paths',
         {
             'semantic_artifact': semantic.artifact_id,
-            'contracts_artifact': contracts.artifacts[0].artifact_id,
+            'contracts_artifact': contracts.result.artifacts[0].artifact_id,
         },
-        context=CapabilityContext(
-            project_root=tmp_path,
-            session=session,
-            artifacts=store.artifacts,
-            input_payload={},
-        ),
+        registry=registry,
     )
-    proof = registry.invoke(
+    proof = _execute(
+        store,
+        session.session_id,
         'analysis.proof',
         {
             'semantic_artifact': semantic.artifact_id,
-            'contracts_artifact': contracts.artifacts[0].artifact_id,
-            'paths_artifact': paths.artifacts[0].artifact_id,
+            'contracts_artifact': contracts.result.artifacts[0].artifact_id,
+            'paths_artifact': paths.result.artifacts[0].artifact_id,
         },
-        context=CapabilityContext(
-            project_root=tmp_path,
-            session=session,
-            artifacts=store.artifacts,
-            input_payload={},
-        ),
+        registry=registry,
     )
     function_model = store.artifacts.put_json(
         'function-model',
@@ -1450,25 +1390,24 @@ def test_generic_report_consumes_proof_lineage_without_temp_paths(tmp_path):
         tool_version='1',
         environment_fingerprint=session.identity.environment_id,
     )
-    report = registry.invoke(
+    report = _execute(
+        store,
+        session.session_id,
         'report.analysis',
         {
-            'contracts_artifact': contracts.artifacts[0].artifact_id,
-            'paths_artifact': paths.artifacts[0].artifact_id,
-            'proof_artifact': proof.artifacts[0].artifact_id,
+            'contracts_artifact': contracts.result.artifacts[0].artifact_id,
+            'paths_artifact': paths.result.artifacts[0].artifact_id,
+            'proof_artifact': proof.result.artifacts[0].artifact_id,
             'function_model_artifacts': [function_model.artifact_id],
             'dependency_closure_artifacts': [dependency_closure.artifact_id],
             'contract_artifacts': [contract_evidence.artifact_id],
         },
-        context=CapabilityContext(
-            project_root=tmp_path,
-            session=session,
-            artifacts=store.artifacts,
-            input_payload={},
-        ),
+        registry=registry,
     )
     assert report.status == 'ok'
-    payload = store.artifacts.load(report.artifacts[0].artifact_id)['payload']
+    payload = store.artifacts.load(report.result.artifacts[0].artifact_id)[
+        'payload'
+    ]
     assert payload['report']['result'] == 'supported_static'
     assert payload['report']['summary']['function_model_count'] == 1
     assert payload['report']['summary']['dependency_closure_count'] == 1
@@ -1483,12 +1422,12 @@ def test_generic_report_consumes_proof_lineage_without_temp_paths(tmp_path):
         'artifact_id',
         'sha256',
     }
-    report_ref = store.artifacts.ref(report.artifacts[0].artifact_id)
+    report_ref = store.artifacts.ref(report.result.artifacts[0].artifact_id)
     assert set(
         (
-            contracts.artifacts[0].artifact_id,
-            paths.artifacts[0].artifact_id,
-            proof.artifacts[0].artifact_id,
+            contracts.result.artifacts[0].artifact_id,
+            paths.result.artifacts[0].artifact_id,
+            proof.result.artifacts[0].artifact_id,
             function_model.artifact_id,
             dependency_closure.artifact_id,
             contract_evidence.artifact_id,
@@ -1496,22 +1435,19 @@ def test_generic_report_consumes_proof_lineage_without_temp_paths(tmp_path):
     ) <= set(report_ref.inputs)
     assert 'supported_static' in payload['markdown']
     assert '.report-inputs.' not in str(payload)
-    acceptance = registry.invoke(
+    acceptance = _execute(
+        store,
+        session.session_id,
         'analysis.acceptance',
         {
-            'proof_artifact': proof.artifacts[0].artifact_id,
-            'report_artifact': report.artifacts[0].artifact_id,
+            'proof_artifact': proof.result.artifacts[0].artifact_id,
+            'report_artifact': report.result.artifacts[0].artifact_id,
         },
-        context=CapabilityContext(
-            project_root=tmp_path,
-            session=session,
-            artifacts=store.artifacts,
-            input_payload={},
-        ),
+        registry=registry,
     )
     assert acceptance.status == 'ok'
     acceptance_payload = store.artifacts.load(
-        acceptance.artifacts[0].artifact_id
+        acceptance.result.artifacts[0].artifact_id
     )['payload']
     assert acceptance_payload['result'] == 'SUPPORTED_STATIC'
     assert acceptance_payload['obligation_coverage']['satisfied'] == 3
@@ -1522,11 +1458,11 @@ def test_generic_report_consumes_proof_lineage_without_temp_paths(tmp_path):
         item['artifact_id']
         for item in acceptance_payload['evidence_provenance']
     } >= {
-        proof.artifacts[0].artifact_id,
+        proof.result.artifacts[0].artifact_id,
         semantic.artifact_id,
-        contracts.artifacts[0].artifact_id,
-        paths.artifacts[0].artifact_id,
-        report.artifacts[0].artifact_id,
+        contracts.result.artifacts[0].artifact_id,
+        paths.result.artifacts[0].artifact_id,
+        report.result.artifacts[0].artifact_id,
     }
     assert acceptance_payload['recovery_recommendations'] == []
     acceptance_schema = json.loads(
@@ -1536,12 +1472,6 @@ def test_generic_report_consumes_proof_lineage_without_temp_paths(tmp_path):
         ).read_text(encoding='utf-8')
     )
     Draft202012Validator(acceptance_schema).validate(acceptance_payload)
-    for result in (contracts, paths, proof, report, acceptance):
-        store.append_result(
-            session.session_id,
-            result,
-            input_artifacts=result.artifacts[0].inputs,
-        )
     assert store.audit(session.session_id)['status'] == 'ok'
 
 
@@ -1617,18 +1547,16 @@ def test_acceptance_evaluates_proof_and_allows_unknown_result(tmp_path):
             paths_input.artifact_id,
         ),
     )
-    result = CapabilityRegistry().invoke(
+    result = _execute(
+        store,
+        session.session_id,
         'analysis.acceptance',
         {'proof_artifact': proof.artifact_id},
-        context=CapabilityContext(
-            project_root=tmp_path,
-            session=session,
-            artifacts=store.artifacts,
-            input_payload={},
-        ),
     )
     assert result.status == 'incomplete'
-    payload = store.artifacts.load(result.artifacts[0].artifact_id)['payload']
+    payload = store.artifacts.load(result.result.artifacts[0].artifact_id)[
+        'payload'
+    ]
     assert payload['result'] == 'UNKNOWN'
     assert payload['objective_ids'] == ['boundary-safety-v1']
     assert payload['blockers'][0]['code'] == 'proof-semantic-incomplete'
@@ -1637,11 +1565,6 @@ def test_acceptance_evaluates_proof_and_allows_unknown_result(tmp_path):
     assert payload['obligation_coverage']['blocked'] == 1
     assert payload['recovery_recommendations'][0]['blocker_code'] == (
         'proof-semantic-incomplete'
-    )
-    store.append_result(
-        session.session_id,
-        result,
-        input_artifacts=result.artifacts[0].inputs,
     )
     assert store.audit(session.session_id)['status'] == 'ok'
 
@@ -1662,15 +1585,11 @@ def test_acceptance_evaluates_proof_and_allows_unknown_result(tmp_path):
             paths_input.artifact_id,
         ),
     )
-    tampered_result = CapabilityRegistry().invoke(
+    tampered_result = _execute(
+        store,
+        store.load(session.session_id).session_id,
         'analysis.acceptance',
         {'proof_artifact': tampered_proof.artifact_id},
-        context=CapabilityContext(
-            project_root=tmp_path,
-            session=store.load(session.session_id),
-            artifacts=store.artifacts,
-            input_payload={},
-        ),
     )
     assert tampered_result.status == 'integrity_error'
     assert tampered_result.diagnostics[0]['code'] == 'artifact-integrity-error'
@@ -1805,22 +1724,18 @@ def test_evidence_conflict_reconciliation_and_acceptance(tmp_path):
     )
 
     proof = _minimal_proof(store, session, 'supported_static')
-    acceptance = CapabilityRegistry().invoke(
+    acceptance = _execute(
+        store,
+        session.session_id,
         'analysis.acceptance',
         {
             'proof_artifact': proof.artifact_id,
             'conflict_artifacts': [conflict.artifact_id],
             'reconciliation_artifacts': [reconciliation.artifact_id],
         },
-        context=CapabilityContext(
-            project_root=tmp_path,
-            session=session,
-            artifacts=store.artifacts,
-            input_payload={},
-        ),
     )
     assert acceptance.status == 'ok'
-    payload = store.artifacts.load(acceptance.artifacts[0].artifact_id)[
+    payload = store.artifacts.load(acceptance.result.artifacts[0].artifact_id)[
         'payload'
     ]
     assert payload['result'] == 'SUPPORTED_STATIC'
@@ -1852,37 +1767,29 @@ def test_unresolved_conflict_downgrades_acceptance_to_unknown(tmp_path):
         tool_version='1',
         environment_fingerprint=session.identity.environment_id,
     )
-    conflict = CapabilityRegistry().invoke(
+    conflict = _execute(
+        store,
+        session.session_id,
         'evidence.conflict',
         {
             'source_artifacts': [left.artifact_id, right.artifact_id],
             'conflict_type': 'value-mismatch',
             'statement': 'unresolved values differ',
         },
-        context=CapabilityContext(
-            project_root=tmp_path,
-            session=session,
-            artifacts=store.artifacts,
-            input_payload={},
-        ),
     )
     assert conflict.status == 'incomplete'
     proof = _minimal_proof(store, session, 'supported_static')
-    acceptance = CapabilityRegistry().invoke(
+    acceptance = _execute(
+        store,
+        session.session_id,
         'analysis.acceptance',
         {
             'proof_artifact': proof.artifact_id,
-            'conflict_artifacts': [conflict.artifacts[0].artifact_id],
+            'conflict_artifacts': [conflict.result.artifacts[0].artifact_id],
         },
-        context=CapabilityContext(
-            project_root=tmp_path,
-            session=session,
-            artifacts=store.artifacts,
-            input_payload={},
-        ),
     )
     assert acceptance.status == 'incomplete'
-    payload = store.artifacts.load(acceptance.artifacts[0].artifact_id)[
+    payload = store.artifacts.load(acceptance.result.artifacts[0].artifact_id)[
         'payload'
     ]
     assert payload['result'] == 'UNKNOWN'
@@ -1891,7 +1798,8 @@ def test_unresolved_conflict_downgrades_acceptance_to_unknown(tmp_path):
         'evidence-conflict-unresolved'
     )
     assert any(
-        gap.code == 'evidence-conflict-unresolved' for gap in acceptance.gaps
+        gap.code == 'evidence-conflict-unresolved'
+        for gap in acceptance.result.gaps
     )
 
 
@@ -1907,20 +1815,17 @@ def test_acceptance_preserves_bug_and_clean_reject_outcomes(tmp_path):
     registry = CapabilityRegistry()
     for result in ('bug', 'clean_reject'):
         proof = _minimal_proof(store, session, result)
-        acceptance = registry.invoke(
+        acceptance = _execute(
+            store,
+            session.session_id,
             'analysis.acceptance',
             {'proof_artifact': proof.artifact_id},
-            context=CapabilityContext(
-                project_root=tmp_path,
-                session=session,
-                artifacts=store.artifacts,
-                input_payload={},
-            ),
+            registry=registry,
         )
         assert acceptance.status == 'ok'
-        payload = store.artifacts.load(acceptance.artifacts[0].artifact_id)[
-            'payload'
-        ]
+        payload = store.artifacts.load(
+            acceptance.result.artifacts[0].artifact_id
+        )['payload']
         assert payload['result'] == result.upper()
         assert payload['unknown_classification']['status'] == 'not_applicable'
         assert payload['obligation_coverage']['total'] == 0
@@ -1944,7 +1849,9 @@ def test_optional_evidence_review_is_append_only(tmp_path):
         tool_version='1',
         environment_fingerprint=session.identity.environment_id,
     )
-    review = CapabilityRegistry().invoke(
+    review = _execute(
+        store,
+        session.session_id,
         'evidence.review',
         {
             'reviewed_artifacts': [evidence.artifact_id],
@@ -1952,15 +1859,11 @@ def test_optional_evidence_review_is_append_only(tmp_path):
             'statement': 'evidence is internally consistent',
             'disposition': 'affirmed',
         },
-        context=CapabilityContext(
-            project_root=tmp_path,
-            session=session,
-            artifacts=store.artifacts,
-            input_payload={},
-        ),
     )
     assert review.status == 'ok'
-    payload = store.artifacts.load(review.artifacts[0].artifact_id)['payload']
+    payload = store.artifacts.load(review.result.artifacts[0].artifact_id)[
+        'payload'
+    ]
     assert payload['reviewed'][0]['artifact_id'] == evidence.artifact_id
 
 
@@ -1976,9 +1879,9 @@ def test_explorer_can_choose_capabilities_in_reverse_order_and_branch(tmp_path):
     registry = CapabilityRegistry(register_builtins=False)
 
     def register_probe(capability_id: str) -> None:
-        def handler(context: CapabilityContext) -> CapabilityResult:
+        def handler(context: CapabilityContext) -> AdapterResult:
             name = context.text('name')
-            ref = context.artifacts.put_json(
+            context.draft_json(
                 'probe',
                 'probe-v1',
                 {'name': name},
@@ -1987,11 +1890,7 @@ def test_explorer_can_choose_capabilities_in_reverse_order_and_branch(tmp_path):
                 environment_fingerprint=context.session.identity.environment_id,
                 parameters={'name': name},
             )
-            return CapabilityResult(
-                capability_id=capability_id,
-                status='ok',
-                artifacts=(ref,),
-            )
+            return AdapterResult(capability_id=capability_id, status='ok')
 
         registry.register(
             CapabilityDescriptor(
@@ -2006,44 +1905,31 @@ def test_explorer_can_choose_capabilities_in_reverse_order_and_branch(tmp_path):
     register_probe('probe.left')
     register_probe('probe.right')
     root_event = session.event_ids[0]
-    right = registry.invoke(
+    right = _execute(
+        store,
+        session.session_id,
         'probe.right',
         {'name': 'right'},
-        context=CapabilityContext(
-            project_root=tmp_path,
-            session=session,
-            artifacts=store.artifacts,
-            input_payload={},
-        ),
-    )
-    assert right.status == 'ok'
-    updated = store.append_result(
-        session.session_id,
-        right,
+        registry=registry,
         parent_events=(root_event,),
         decision={'reason': 'explorer selected available right-hand probe'},
     )
-    left = registry.invoke(
+    assert right.status == 'ok'
+    left = _execute(
+        store,
+        session.session_id,
         'probe.left',
         {'name': 'left'},
-        context=CapabilityContext(
-            project_root=tmp_path,
-            session=updated,
-            artifacts=store.artifacts,
-            input_payload={},
-        ),
-    )
-    assert left.status == 'ok'
-    updated = store.append_result(
-        session.session_id,
-        left,
+        registry=registry,
         parent_events=(root_event,),
         decision={'reason': 'explorer selected an independent alternative'},
     )
+    assert left.status == 'ok'
+    updated = store.load(session.session_id)
     assert len(updated.event_ids) == 3
     assert set(updated.artifact_heads) == {
-        right.artifacts[0].artifact_id,
-        left.artifacts[0].artifact_id,
+        right.result.artifacts[0].artifact_id,
+        left.result.artifacts[0].artifact_id,
     }
     assert store.audit(session.session_id)['status'] == 'ok'
 
@@ -2074,8 +1960,8 @@ def test_explorer_can_record_recoverable_failure_then_switch_capability(
         failing_handler,
     )
 
-    def fallback_handler(context: CapabilityContext) -> CapabilityResult:
-        ref = context.artifacts.put_json(
+    def fallback_handler(context: CapabilityContext) -> AdapterResult:
+        context.draft_json(
             'probe',
             'probe-v1',
             {'name': 'fallback'},
@@ -2083,11 +1969,7 @@ def test_explorer_can_record_recoverable_failure_then_switch_capability(
             tool_version='1',
             environment_fingerprint=context.session.identity.environment_id,
         )
-        return CapabilityResult(
-            capability_id='probe.fallback',
-            status='ok',
-            artifacts=(ref,),
-        )
+        return AdapterResult(capability_id='probe.fallback', status='ok')
 
     registry.register(
         CapabilityDescriptor(
@@ -2098,40 +1980,27 @@ def test_explorer_can_record_recoverable_failure_then_switch_capability(
         ),
         fallback_handler,
     )
-    failed = registry.invoke(
+    failed = _execute(
+        store,
+        session.session_id,
         'probe.primary',
-        context=CapabilityContext(
-            project_root=tmp_path,
-            session=session,
-            artifacts=store.artifacts,
-            input_payload={},
-        ),
+        registry=registry,
+        decision={'reason': 'primary tool failed; select fallback'},
     )
     assert failed.status == 'recoverable'
     assert failed.retryable is True
-    failed_record = store.append_result(
+    fallback = _execute(
+        store,
         session.session_id,
-        failed,
-        decision={'reason': 'primary tool failed; select fallback'},
-    )
-    fallback = registry.invoke(
         'probe.fallback',
-        context=CapabilityContext(
-            project_root=tmp_path,
-            session=failed_record,
-            artifacts=store.artifacts,
-            input_payload={},
-        ),
-    )
-    assert fallback.status == 'ok'
-    final = store.append_result(
-        session.session_id,
-        fallback,
-        parent_events=(failed_record.event_ids[-1],),
+        registry=registry,
+        parent_events=(failed.event_id,),
         decision={'reason': 'fallback completed evidence production'},
     )
+    assert fallback.status == 'ok'
+    final = store.load(session.session_id)
     assert final.status == 'OPEN'
-    assert final.artifact_heads == (fallback.artifacts[0].artifact_id,)
+    assert final.artifact_heads == (fallback.result.artifacts[0].artifact_id,)
     assert store.audit(session.session_id)['status'] == 'ok'
 
 
@@ -2177,29 +2046,19 @@ def test_lineage_mismatch_blocks_without_freezing_session(tmp_path):
         environment_fingerprint=session.identity.environment_id,
         inputs=(semantic_b.artifact_id,),
     )
-    result = CapabilityRegistry().invoke(
+    result = _execute(
+        store,
+        session.session_id,
         'analysis.symbolic-paths',
         {
             'semantic_artifact': semantic_a.artifact_id,
             'contracts_artifact': contracts.artifact_id,
         },
-        context=CapabilityContext(
-            project_root=tmp_path,
-            session=session,
-            artifacts=store.artifacts,
-            input_payload={},
-        ),
     )
     assert result.status == 'blocked'
+    assert result.committed is True
     assert result.diagnostics[0]['code'] == 'input-invalid'
-    updated = store.append_result(
-        session.session_id,
-        result,
-        input_artifacts=(semantic_a.artifact_id, contracts.artifact_id),
-        decision={
-            'reason': 'discard mismatched lineage and choose another path'
-        },
-    )
+    updated = store.load(session.session_id)
     assert updated.status == 'OPEN'
     assert store.audit(session.session_id)['status'] == 'ok'
 
@@ -2213,16 +2072,11 @@ def test_inventory_capability_preserves_scope_block(tmp_path):
         profile,
         objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
     )
-    context = CapabilityContext(
-        project_root=tmp_path,
-        session=session,
-        artifacts=store.artifacts,
-        input_payload={},
-    )
-    result = CapabilityRegistry().invoke(
+    result = _execute(
+        store,
+        session.session_id,
         'frontend.inventory',
         {'path': 'other.cu'},
-        context=context,
     )
     assert result.status == 'blocked'
     assert result.diagnostics[0]['code'] == 'input-invalid'
