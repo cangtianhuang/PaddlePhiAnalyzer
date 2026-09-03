@@ -112,9 +112,9 @@ lineage 支持，不能由手工 assertion 触发。
 ### Phase 4: Remove duplicate and unreachable code (completed)
 
 已删除未达 reachable runtime 的旧分析、loader、selection、规则和 process adapter
-模块；AST semantic facts 已并入 `modeling.semantic_analysis`。`entry_ast.py` 只保留
-typed `AstNode` 仍需要的 helper，`frontend/file_inventory.py` 和
-`frontend/kernel_discovery.py` 只服务 session scope。
+模块；AST semantic facts 已并入 `modeling.semantic_analysis`。函数身份、call target
+和 source location 由 `AstUnit` 提供，modeling 不再维护第二套 AST walker。
+`frontend/file_inventory.py` 和 `frontend/kernel_discovery.py` 只服务 session scope。
 
 验收：生产 import graph 只包含当前 capability catalog，schema registry 和测试 fixture
 不再包含已删除的旧 artifact 类型。

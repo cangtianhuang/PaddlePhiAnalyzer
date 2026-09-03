@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import Any
 
 from ..frontend.clang_ast import AstNode, AstUnit, FunctionResolutionError
-from ..frontend.entry_ast import called_target
 from .contracts import ContractIndex
 from .kernel_semantics import build_kernel_semantic_model
 from .lowering import lower_ast_function
@@ -62,71 +61,23 @@ class SemanticAnalysisError(ValueError):
     pass
 
 
-def _relative_location(
-    location: object, *, project_root: Path
-) -> dict[str, object] | None:
-    if location is None:
-        return None
-    file_value = getattr(location, 'file', None)
-    line = getattr(location, 'line', None)
-    column = getattr(location, 'column', None)
-    if not isinstance(file_value, str) or not file_value:
-        return None
-    if not isinstance(line, int) or (
-        column is not None and not isinstance(column, int)
-    ):
-        return None
-    try:
-        path = Path(file_value).resolve().relative_to(project_root.resolve())
-    except ValueError:
-        return None
-    return {'path': path.as_posix(), 'line': line, 'column': column}
-
-
-def _short_name(node: AstNode) -> str | None:
-    value = (
-        node.canonical_type_name or node.type_name
-        if node.kind
-        in {
-            'CXXConstructExpr',
-            'CXXTemporaryObjectExpr',
-            'CXXUnresolvedConstructExpr',
-        }
-        else (node.referenced_name or node.name)
-    )
-    return value if isinstance(value, str) and value else None
-
-
-def _call_fact(node: AstNode, *, project_root: Path) -> dict[str, object]:
-    target: str | None = None
-    resolved = False
-    if node.kind not in {
-        'CXXConstructExpr',
-        'CXXTemporaryObjectExpr',
-        'CXXUnresolvedConstructExpr',
-    }:
-        try:
-            target, resolved = called_target(node.to_dict())
-        except (TypeError, ValueError):
-            target = _short_name(node)
-    else:
-        target = node.canonical_type_name or node.type_name
-        if target is not None:
-            target = f'construct:{target}'
-        resolved = target is not None
+def _call_fact(
+    unit: AstUnit, node: AstNode, *, project_root: Path
+) -> dict[str, object]:
+    target, resolved, _signature = unit.call_target(node)
     return {
         'kind': node.kind,
-        'target': target,
-        'resolved': resolved,
+        'target': None if target == '<unknown>' else target,
+        'resolved': resolved and target not in {None, '<unknown>'},
         'result_type': node.type_name,
-        'location': _relative_location(
-            node.location, project_root=project_root
-        ),
+        'location': unit.source_location(node, project_root=project_root),
         'argument_count': max(len(node.children) - 1, 0),
     }
 
 
-def _function_fact(node: AstNode, *, project_root: Path) -> dict[str, object]:
+def _function_fact(
+    unit: AstUnit, node: AstNode, *, project_root: Path
+) -> dict[str, object]:
     parameters = [
         child.type_name
         for child in node.children
@@ -140,22 +91,20 @@ def _function_fact(node: AstNode, *, project_root: Path) -> dict[str, object]:
         'has_body': any(
             child.kind == 'CompoundStmt' for child in node.children
         ),
-        'location': _relative_location(
-            node.location, project_root=project_root
-        ),
+        'location': unit.source_location(node, project_root=project_root),
     }
 
 
-def _cast_fact(node: AstNode, *, project_root: Path) -> dict[str, object]:
+def _cast_fact(
+    unit: AstUnit, node: AstNode, *, project_root: Path
+) -> dict[str, object]:
     return {
         'kind': node.kind,
         'cast_kind': node.cast_kind,
         'explicit': node.kind != 'ImplicitCastExpr',
         'source_type': node.children[0].type_name if node.children else None,
         'target_type': node.type_name,
-        'location': _relative_location(
-            node.location, project_root=project_root
-        ),
+        'location': unit.source_location(node, project_root=project_root),
     }
 
 
@@ -174,7 +123,7 @@ def analyze_ast_unit(
     nodes = unit.root.walk()
     kinds = Counter(node.kind for node in nodes)
     function_declarations = [
-        _function_fact(node, project_root=root)
+        _function_fact(unit, node, project_root=root)
         for node in nodes
         if node.kind in _FUNCTION_KINDS
     ]
@@ -182,7 +131,7 @@ def analyze_ast_unit(
         item for item in function_declarations if item['has_body'] is True
     ]
     calls = [
-        _call_fact(node, project_root=root)
+        _call_fact(unit, node, project_root=root)
         for node in nodes
         if node.kind in _CALL_KINDS
     ]
@@ -199,7 +148,7 @@ def analyze_ast_unit(
         and item['target'].rsplit('::', 1)[-1] in _MEMORY_NAMES
     ]
     casts = [
-        _cast_fact(node, project_root=root)
+        _cast_fact(unit, node, project_root=root)
         for node in nodes
         if node.kind in _CAST_KINDS
     ]

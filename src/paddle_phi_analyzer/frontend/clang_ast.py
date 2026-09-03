@@ -34,6 +34,49 @@ _ALLOWED_ENVIRONMENT = (
     'TMP',
     'TMPDIR',
 )
+_CALL_KINDS = frozenset(
+    {
+        'CallExpr',
+        'CXXMemberCallExpr',
+        'CXXOperatorCallExpr',
+        'CXXConstructExpr',
+        'CXXTemporaryObjectExpr',
+        'CXXUnresolvedConstructExpr',
+        'CXXNewExpr',
+    }
+)
+_CALLEE_KINDS = frozenset(
+    {
+        'DeclRefExpr',
+        'UnresolvedLookupExpr',
+        'DependentScopeDeclRefExpr',
+        'MemberExpr',
+        'CXXDependentScopeMemberExpr',
+    }
+)
+_CALLABLE_REFERENCES = frozenset(
+    {
+        'FunctionDecl',
+        'FunctionTemplateDecl',
+        'CXXMethodDecl',
+        'CXXConstructorDecl',
+        'CXXConversionDecl',
+    }
+)
+_CONSTRUCT_KINDS = frozenset(
+    {
+        'CXXConstructExpr',
+        'CXXTemporaryObjectExpr',
+        'CXXUnresolvedConstructExpr',
+    }
+)
+_UNRESOLVED_CALLEE_KINDS = frozenset(
+    {
+        'UnresolvedLookupExpr',
+        'DependentScopeDeclRefExpr',
+        'CXXDependentScopeMemberExpr',
+    }
+)
 
 
 def clang_subprocess_environment(
@@ -279,6 +322,68 @@ class AstUnit:
         receiver_type = receiver.canonical_type_name or receiver.type_name
         owner = _member_receiver_owner(receiver_type)
         return f'{owner}::{node.name}' if owner else None
+
+    def call_target(self, node: AstNode) -> tuple[str, bool, str | None]:
+        """Identify one call, constructor, or member target from an AST node."""
+        if node.kind in _CONSTRUCT_KINDS:
+            type_name = node.canonical_type_name or node.type_name
+            if isinstance(type_name, str) and type_name:
+                return (
+                    f'construct:{type_name}',
+                    node.kind != 'CXXUnresolvedConstructExpr',
+                    node.callable_type_name,
+                )
+            return '<unknown-constructor>', False, node.callable_type_name
+        for child in node.walk():
+            if child.kind not in _CALLEE_KINDS:
+                continue
+            if child.referenced_kind not in _CALLABLE_REFERENCES:
+                continue
+            name = child.referenced_name or child.name
+            if isinstance(name, str) and name:
+                target = self.qualified_member_name(child) or name
+                return (
+                    target,
+                    True,
+                    child.type_name or child.canonical_type_name,
+                )
+        for child in node.walk():
+            if child.kind not in _CALLEE_KINDS:
+                continue
+            name = child.referenced_name or child.name
+            if isinstance(name, str) and name:
+                target = self.qualified_member_name(child) or name
+                return (
+                    target,
+                    child.kind not in _UNRESOLVED_CALLEE_KINDS,
+                    child.type_name or child.canonical_type_name,
+                )
+        if isinstance(node.referenced_name, str) and node.referenced_name:
+            return node.referenced_name, True, node.callable_type_name
+        if isinstance(node.name, str) and node.name:
+            resolved = node.kind not in _UNRESOLVED_CALLEE_KINDS
+            return (
+                node.name,
+                resolved,
+                node.type_name or node.canonical_type_name,
+            )
+        return '<unknown>', False, None
+
+    def source_location(
+        self, node: AstNode, *, project_root: Path
+    ) -> dict[str, object] | None:
+        """Project a node location onto the analysis root when possible."""
+        value = node.location
+        if value is None or not isinstance(value.file, str):
+            return None
+        path = Path(value.file)
+        try:
+            path_value = (
+                path.resolve().relative_to(project_root.resolve()).as_posix()
+            )
+        except ValueError:
+            path_value = path.as_posix()
+        return {'path': path_value, 'line': value.line, 'column': value.column}
 
     def resolve_function(
         self,

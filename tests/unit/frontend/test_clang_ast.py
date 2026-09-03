@@ -219,6 +219,104 @@ def test_ast_unit_resolves_explicit_constructor_namespace_from_filtered_ast(
     assert constructor.kind == 'CXXConstructorDecl'
 
 
+def test_ast_unit_resolves_call_targets_and_relative_locations(tmp_path):
+    source = tmp_path / 'kernel.cu'
+    unit = AstUnit.from_dict(
+        {
+            'source': 'kernel.cu',
+            'command': ['clang++', 'kernel.cu'],
+            'root': {
+                'kind': 'TranslationUnitDecl',
+                'inner': [
+                    {
+                        'kind': 'FunctionDecl',
+                        'name': 'Kernel',
+                        'loc': {
+                            'file': str(source),
+                            'line': 1,
+                            'col': 1,
+                        },
+                        'inner': [
+                            {
+                                'kind': 'CompoundStmt',
+                                'inner': [
+                                    {
+                                        'kind': 'CXXConstructExpr',
+                                        'type': {'qualType': 'sample::Functor'},
+                                        'loc': {
+                                            'file': str(source),
+                                            'line': 2,
+                                            'col': 5,
+                                        },
+                                    },
+                                    {
+                                        'kind': 'CXXMemberCallExpr',
+                                        'inner': [
+                                            {
+                                                'kind': 'MemberExpr',
+                                                'name': 'size',
+                                                'referencedMemberDecl': (
+                                                    'member'
+                                                ),
+                                                'inner': [
+                                                    {
+                                                        'kind': 'DeclRefExpr',
+                                                        'type': {
+                                                            'qualType': (
+                                                                'const Owner &'
+                                                            )
+                                                        },
+                                                    }
+                                                ],
+                                            }
+                                        ],
+                                    },
+                                    {
+                                        'kind': 'CallExpr',
+                                        'inner': [
+                                            {
+                                                'kind': 'UnresolvedLookupExpr',
+                                                'name': 'missing',
+                                            }
+                                        ],
+                                    },
+                                ],
+                            }
+                        ],
+                    }
+                ],
+            },
+        },
+        project_root=tmp_path,
+    )
+    construct, member_call, unresolved = (
+        node
+        for node in unit.root.walk()
+        if node.kind
+        in {
+            'CXXConstructExpr',
+            'CXXMemberCallExpr',
+            'CallExpr',
+        }
+    )
+
+    construct_target, construct_resolved, _ = unit.call_target(construct)
+    member_target, member_resolved, _ = unit.call_target(member_call)
+    unresolved_target, unresolved_resolved, _ = unit.call_target(unresolved)
+
+    assert construct_target == 'construct:sample::Functor'
+    assert construct_resolved is True
+    assert member_target == 'Owner::size'
+    assert member_resolved is True
+    assert unresolved_target == 'missing'
+    assert unresolved_resolved is False
+    assert unit.source_location(construct, project_root=tmp_path) == {
+        'path': 'kernel.cu',
+        'line': 2,
+        'column': 5,
+    }
+
+
 def test_ast_unit_rebases_relative_source_locations(tmp_path):
     unit = AstUnit.from_dict(
         {

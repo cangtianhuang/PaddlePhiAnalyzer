@@ -18,38 +18,6 @@ _CALL_KINDS = frozenset(
         'CXXNewExpr',
     }
 )
-_CALLEE_KINDS = frozenset(
-    {
-        'DeclRefExpr',
-        'UnresolvedLookupExpr',
-        'DependentScopeDeclRefExpr',
-        'MemberExpr',
-        'CXXDependentScopeMemberExpr',
-    }
-)
-_CALLABLE_REFERENCES = frozenset(
-    {
-        'FunctionDecl',
-        'FunctionTemplateDecl',
-        'CXXMethodDecl',
-        'CXXConstructorDecl',
-        'CXXConversionDecl',
-    }
-)
-
-
-def _location(node: AstNode, *, project_root: Path) -> dict[str, object] | None:
-    value = node.location
-    if value is None or not isinstance(value.file, str):
-        return None
-    path = Path(value.file)
-    try:
-        path_value = (
-            path.resolve().relative_to(project_root.resolve()).as_posix()
-        )
-    except ValueError:
-        path_value = path.as_posix()
-    return {'path': path_value, 'line': value.line, 'column': value.column}
 
 
 def _return_type(type_name: str | None) -> str:
@@ -59,13 +27,13 @@ def _return_type(type_name: str | None) -> str:
 
 
 def _parameters(
-    function: AstNode, *, project_root: Path
+    unit: AstUnit, function: AstNode, *, project_root: Path
 ) -> list[dict[str, object]]:
     return [
         {
             'name': node.name or '<unnamed>',
             'type': node.type_name,
-            'location': _location(node, project_root=project_root),
+            'location': unit.source_location(node, project_root=project_root),
         }
         for node in function.children
         if node.kind == 'ParmVarDecl'
@@ -73,63 +41,17 @@ def _parameters(
 
 
 def _template_args(
-    function: AstNode, *, project_root: Path
+    unit: AstUnit, function: AstNode, *, project_root: Path
 ) -> list[dict[str, object]]:
     return [
         {
             'type': node.type_name,
             'value': node.value,
-            'location': _location(node, project_root=project_root),
+            'location': unit.source_location(node, project_root=project_root),
         }
         for node in function.children
         if node.kind == 'TemplateArgument'
     ]
-
-
-def _callee_target(
-    unit: AstUnit, node: AstNode
-) -> tuple[str, bool, str | None]:
-    if node.kind in {
-        'CXXConstructExpr',
-        'CXXTemporaryObjectExpr',
-        'CXXUnresolvedConstructExpr',
-    }:
-        type_name = node.canonical_type_name or node.type_name
-        if isinstance(type_name, str) and type_name:
-            return (
-                f'construct:{type_name}',
-                node.kind != 'CXXUnresolvedConstructExpr',
-                node.callable_type_name,
-            )
-        return '<unknown-constructor>', False, node.callable_type_name
-    for child in node.walk():
-        if child.kind not in _CALLEE_KINDS:
-            continue
-        if child.referenced_kind not in _CALLABLE_REFERENCES:
-            continue
-        name = child.referenced_name or child.name
-        if isinstance(name, str) and name:
-            target = unit.qualified_member_name(child) or name
-            return target, True, child.type_name or child.canonical_type_name
-    for child in node.walk():
-        if child.kind not in _CALLEE_KINDS:
-            continue
-        name = child.referenced_name or child.name
-        if isinstance(name, str) and name:
-            target = unit.qualified_member_name(child) or name
-            return (
-                target,
-                child.kind
-                not in {
-                    'UnresolvedLookupExpr',
-                    'DependentScopeDeclRefExpr',
-                    'CXXDependentScopeMemberExpr',
-                },
-                child.type_name or child.canonical_type_name,
-            )
-    if isinstance(node.name, str) and node.name:
-        return node.name, True, node.type_name or node.canonical_type_name
-    return '<unknown>', False, None
 
 
 def _call_records(
@@ -139,25 +61,27 @@ def _call_records(
     for node in function.walk():
         if node.kind not in _CALL_KINDS:
             continue
-        target, resolved, signature = _callee_target(unit, node)
+        target, resolved, signature = unit.call_target(node)
         records.append(
             {
                 'target': target,
                 'resolved': resolved and target != '<unknown>',
                 'signature': signature,
                 'kind': node.kind,
-                'location': _location(node, project_root=project_root),
+                'location': unit.source_location(
+                    node, project_root=project_root
+                ),
             }
         )
     return records
 
 
 def _source_refs(
-    function: AstNode, *, project_root: Path
+    unit: AstUnit, function: AstNode, *, project_root: Path
 ) -> list[dict[str, object]]:
     refs: dict[tuple[object, ...], dict[str, object]] = {}
     for node in function.walk():
-        location = _location(node, project_root=project_root)
+        location = unit.source_location(node, project_root=project_root)
         if location is None:
             continue
         key = (location['path'], location['line'], location['column'])
@@ -218,7 +142,9 @@ def build_function_model(
                     if item.owner_name and item.name
                     else item.type_name or '<unknown>'
                 ),
-                'location': _location(item, project_root=project_root),
+                'location': unit.source_location(
+                    item, project_root=project_root
+                ),
             }
             for item in error.candidates
         ]
@@ -252,7 +178,9 @@ def build_function_model(
                 'function-body-missing',
                 '函数定义没有可分析的函数体。',
                 target=target,
-                location=_location(function, project_root=project_root),
+                location=unit.source_location(
+                    function, project_root=project_root
+                ),
             )
         )
     gaps.extend(
@@ -266,7 +194,7 @@ def build_function_model(
         if call['resolved'] is not True
     )
     status = 'observed' if not gaps else 'incomplete'
-    parameters = _parameters(function, project_root=project_root)
+    parameters = _parameters(unit, function, project_root=project_root)
     signature_type = function.type_name or '<unknown>'
     source = unit.source.resolve()
     try:
@@ -280,7 +208,9 @@ def build_function_model(
         'signature': signature_type,
         'dtype': target_dtype,
         'backend': backend,
-        'source_location': _location(function, project_root=project_root),
+        'source_location': unit.source_location(
+            function, project_root=project_root
+        ),
     }
     return {
         'schema_version': 1,
@@ -292,8 +222,10 @@ def build_function_model(
             'return_type': _return_type(signature_type),
             'parameters': parameters,
         },
-        'template_args': _template_args(function, project_root=project_root),
-        'source_refs': _source_refs(function, project_root=project_root),
+        'template_args': _template_args(
+            unit, function, project_root=project_root
+        ),
+        'source_refs': _source_refs(unit, function, project_root=project_root),
         'ast_refs': {
             'artifact_id': ast_artifact_id,
             'sha256': ast_artifact_sha256,
@@ -316,7 +248,7 @@ def build_function_model(
             'status': 'complete' if not gaps else 'incomplete',
             'node_count': len(function.walk()),
             'source_refs_complete': bool(
-                _location(function, project_root=project_root)
+                unit.source_location(function, project_root=project_root)
             ),
         },
         'provenance': {

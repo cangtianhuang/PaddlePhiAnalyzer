@@ -4,41 +4,16 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ..frontend.clang_ast import AstNode, AstUnit, FunctionResolutionError
+from ..frontend.clang_ast import AstUnit, FunctionResolutionError
 
-
-def _location(node: AstNode, *, project_root: Path) -> dict[str, object] | None:
-    value = node.location
-    if value is None or not isinstance(value.file, str):
-        return None
-    path = Path(value.file)
-    try:
-        path_value = (
-            path.resolve().relative_to(project_root.resolve()).as_posix()
-        )
-    except ValueError:
-        path_value = path.as_posix()
-    return {'path': path_value, 'line': value.line, 'column': value.column}
-
-
-def _call_target(node: AstNode) -> str | None:
-    for child in node.walk():
-        if child.kind in {
-            'DeclRefExpr',
-            'UnresolvedLookupExpr',
-            'MemberExpr',
-            'CXXDependentScopeMemberExpr',
-        }:
-            value = child.referenced_name or child.name
-            if isinstance(value, str) and value:
-                return value
-    if node.kind in {
-        'CXXConstructExpr',
-        'CXXTemporaryObjectExpr',
-        'CXXUnresolvedConstructExpr',
-    }:
-        return f'construct:{node.canonical_type_name or node.type_name or "<unknown>"}'
-    return node.name if isinstance(node.name, str) and node.name else None
+_CALL_KINDS = {
+    'CallExpr',
+    'CXXMemberCallExpr',
+    'CXXOperatorCallExpr',
+    'CXXConstructExpr',
+    'CXXTemporaryObjectExpr',
+    'CXXUnresolvedConstructExpr',
+}
 
 
 def extract_source_contract(
@@ -70,37 +45,37 @@ def extract_source_contract(
         {
             'name': node.name or '<unnamed>',
             'type': node.type_name,
-            'location': _location(node, project_root=project_root),
+            'location': unit.source_location(node, project_root=project_root),
         }
         for node in function.children
         if node.kind == 'ParmVarDecl'
     ]
-    call_kinds = {
-        'CallExpr',
-        'CXXMemberCallExpr',
-        'CXXOperatorCallExpr',
-        'CXXConstructExpr',
-        'CXXTemporaryObjectExpr',
-        'CXXUnresolvedConstructExpr',
-    }
-    direct_calls = [
-        {
-            'target': target,
-            'resolved': node.kind != 'CXXUnresolvedConstructExpr',
-            'kind': node.kind,
-            'location': _location(node, project_root=project_root),
-        }
-        for node in function.walk()
-        if node.kind in call_kinds
-        for target in (_call_target(node),)
-        if target is not None
-    ]
+    direct_calls = []
+    for node in function.walk():
+        if node.kind not in _CALL_KINDS:
+            continue
+        target, resolved, _signature = unit.call_target(node)
+        if target in {None, '<unknown>', '<unknown-constructor>'}:
+            continue
+        direct_calls.append(
+            {
+                'target': target,
+                'resolved': resolved
+                and node.kind != 'CXXUnresolvedConstructExpr',
+                'kind': node.kind,
+                'location': unit.source_location(
+                    node, project_root=project_root
+                ),
+            }
+        )
     has_body = any(child.kind == 'CompoundStmt' for child in function.children)
     facts = {
         'signature': signature,
         'return_type': signature.partition(' (')[0].strip() or '<unknown>',
         'parameters': parameters,
-        'source_location': _location(function, project_root=project_root),
+        'source_location': unit.source_location(
+            function, project_root=project_root
+        ),
     }
     effects = {
         'body_present': has_body,

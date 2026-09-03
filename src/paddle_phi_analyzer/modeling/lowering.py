@@ -16,8 +16,8 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
 
+from ..frontend.clang_ast import AstNode, AstUnit, SourceLocation
 from .ir import (
     Assign,
     Binary,
@@ -48,9 +48,6 @@ from .ir import (
     Variable,
     VoidType,
 )
-
-if TYPE_CHECKING:
-    from ..frontend.clang_ast import AstNode, AstUnit, SourceLocation
 
 
 @dataclass(frozen=True)
@@ -136,8 +133,9 @@ class _Lowerer:
         'UnusedAttr': '这是声明属性，不会在运行时单独执行，因此只记录、不生成 IR',
     }
 
-    def __init__(self, source: str, function: AstNode) -> None:
-        self.source = source
+    def __init__(self, unit: AstUnit, function: AstNode) -> None:
+        self.unit = unit
+        self.source = str(unit.source)
         self.function = function
         self.nodes = function.walk()
         self.lowered_nodes: set[int] = set()
@@ -498,24 +496,10 @@ class _Lowerer:
         return self.opaque(node, '暂不支持该表达式')
 
     def called_target(self, node: AstNode) -> tuple[str, bool]:
-        if node.kind == 'DeclRefExpr' and node.referenced_name:
+        name, resolved, _signature = self.unit.call_target(node)
+        if name != '<unknown>':
             self.mark(node)
-            return node.referenced_name, True
-        if node.kind == 'UnresolvedLookupExpr' and node.name:
-            self.mark(node)
-            return node.name, False
-        if node.kind in {
-            'DependentScopeDeclRefExpr',
-            'CXXDependentScopeMemberExpr',
-        }:
-            self.mark(node)
-            return node.name or '<dependent-call>', False
-        for child in node.children:
-            name, resolved = self.called_target(child)
-            if name != '<unknown>':
-                self.mark(node)
-                return name, resolved
-        return '<unknown>', False
+        return name, resolved
 
     def dim3_components(
         self,
@@ -766,7 +750,7 @@ class _Lowerer:
 
 
 def lower_ast_function(unit: AstUnit, function: AstNode) -> LoweringResult:
-    return _Lowerer(str(unit.source), function).lower()
+    return _Lowerer(unit, function).lower()
 
 
 def lower_function(unit: AstUnit, name: str) -> LoweringResult:
