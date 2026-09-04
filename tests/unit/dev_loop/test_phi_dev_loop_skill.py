@@ -28,6 +28,11 @@ def test_phi_dev_loop_skill_is_discoverable():
     assert 'analyze-phi-kernel' in agents
     assert 'phi-dev-loop' in agents
     assert 'docs/dev-loop/STATE.md' in agents
+    assert 'docs/agent-onboarding.md' in agents
+    onboarding = Path('docs/agent-onboarding.md').read_text(encoding='utf-8')
+    assert 'analyze-phi-kernel' in onboarding
+    assert 'phi-dev-loop' in onboarding
+    assert '完成条件' in onboarding
 
 
 def test_phi_dev_loop_references_are_complete():

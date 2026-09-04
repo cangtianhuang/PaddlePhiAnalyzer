@@ -4,6 +4,8 @@ PaddlePhiAnalyzer 是供外部 Explorer Agent 使用的只读 PHI 分析工具�
 分析循环，也不要求固定的执行者/复核者角色。Explorer 根据当前证据选择下一项
 capability，工具负责安全策略、输入 lineage、artifact hash 和 acceptance gate。
 
+第一次交互（你好、询问本项目、还没有明确任务）时，先读
+[docs/agent-onboarding.md](docs/agent-onboarding.md)，用白话介绍项目和可用工作流，再问下一步。
 分析一个已选 Kernel：`plugins/paddle-phi-analyzer/skills/analyze-phi-kernel/SKILL.md`。
 无人值守改进分析器、选核试错、把 UNKNOWN 推向缺陷报告：`plugins/paddle-phi-analyzer/skills/phi-dev-loop/SKILL.md`；磁盘状态在 `docs/dev-loop/STATE.md`。
 

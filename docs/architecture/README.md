@@ -20,6 +20,7 @@ Runtime ArtifactStore 和最终 capability catalog 是唯一正式接口；历�
 
 ## 文档
 
+- [首次进入介绍](../agent-onboarding.md)
 - [Explorer 工作流](agent-workflow.md)
 - [核心分析](core-analysis.md)
 - [通用 Kernel 路线图](generic-kernel-roadmap.md)
