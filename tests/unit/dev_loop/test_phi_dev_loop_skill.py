@@ -1,0 +1,59 @@
+# Copyright (c) 2026 PaddlePaddle Authors. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+from pathlib import Path
+
+SKILL_ROOT = Path('plugins/paddle-phi-analyzer/skills/phi-dev-loop')
+DOCS_ROOT = Path('docs/dev-loop')
+
+
+def test_phi_dev_loop_skill_is_discoverable():
+    skill = (SKILL_ROOT / 'SKILL.md').read_text(encoding='utf-8')
+    agents = Path('AGENTS.md').read_text(encoding='utf-8')
+
+    assert 'name: phi-dev-loop' in skill
+    assert '选核试错' in skill
+    assert 'UNKNOWN' in skill
+    assert 'analyze-phi-kernel' in agents
+    assert 'phi-dev-loop' in agents
+    assert 'docs/dev-loop/STATE.md' in agents
+
+
+def test_phi_dev_loop_references_are_complete():
+    names = {path.name for path in (SKILL_ROOT / 'references').glob('*.md')}
+    assert names == {
+        'analyze.md',
+        'classify.md',
+        'dispatch.md',
+        'experiment.md',
+        'guards.md',
+        'hygiene.md',
+        'record.md',
+        'repair.md',
+        'select.md',
+    }
+    assert not (SKILL_ROOT / 'references' / 'report.md').exists()
+
+
+def test_dev_loop_state_files_exist():
+    for relative in (
+        'STATE.md',
+        'state.json',
+        'corpus.json',
+        'tips.md',
+        'card.schema.json',
+        'README.md',
+    ):
+        assert (DOCS_ROOT / relative).is_file()
+    assert '分析 cache' in (DOCS_ROOT / 'tips.md').read_text(encoding='utf-8')

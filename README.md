@@ -113,7 +113,8 @@ plugins/paddle-phi-analyzer/scripts/phi-tool capability-invoke \
 - `src/paddle_phi_analyzer/reporting`：确定性报告
 - `src/paddle_phi_analyzer/runtime`：session、artifact、claim、gap、event 和 registry
 - `schemas/phi-boundary`：版本化机器契约
-- `plugins/paddle-phi-analyzer`：Explorer skill、参考资料和 CLI 包装器
+- `plugins/paddle-phi-analyzer`：Explorer skill、开发循环 skill、参考资料和 CLI 包装器
+- `docs/dev-loop`：开发循环的磁盘状态；下一轮只读 `STATE.md`
 
 迁移按阶段提交。每阶段必须通过 pytest、ruff、format、compileall 并在进入下一阶段前
 保持 `git status --short` 为空。

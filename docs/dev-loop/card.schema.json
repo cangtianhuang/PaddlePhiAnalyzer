@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://paddlephi.example/docs/dev-loop/card.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "case_id",
+    "status",
+    "kernel_name",
+    "backend",
+    "layout",
+    "dtype",
+    "source",
+    "entry",
+    "target_path",
+    "shape",
+    "session_id",
+    "acceptance",
+    "gap_classes",
+    "repair_attempts",
+    "max_repair_attempts",
+    "next",
+    "notes"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "case_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+    },
+    "status": {"enum": ["open", "closed"]},
+    "kernel_name": {"type": "string", "minLength": 1},
+    "backend": {"type": "string", "minLength": 1},
+    "layout": {"type": "string", "minLength": 1},
+    "dtype": {"type": "string", "minLength": 1},
+    "source": {"type": "string", "minLength": 1},
+    "entry": {"type": "string", "minLength": 1},
+    "entry_type": {"type": ["string", "null"]},
+    "target_path": {"type": "string", "minLength": 1},
+    "shape": {"type": "string", "minLength": 1},
+    "session_id": {"type": ["string", "null"]},
+    "acceptance": {
+      "enum": [
+        null,
+        "BUG",
+        "CLEAN_REJECT",
+        "SUPPORTED_STATIC",
+        "UNKNOWN",
+        "TOOL_FAILURE"
+      ]
+    },
+    "gap_classes": {
+      "type": "array",
+      "items": {"type": "string", "minLength": 1}
+    },
+    "repair_attempts": {"type": "integer", "minimum": 0},
+    "max_repair_attempts": {"type": "integer", "minimum": 1},
+    "next": {
+      "enum": [
+        null,
+        "analyze",
+        "repair",
+        "record",
+        "select",
+        "halt"
+      ]
+    },
+    "notes": {"type": "string"}
+  }
+}

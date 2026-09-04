@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "phase": "GUARD",
+  "case_id": null,
+  "repair_gap_class": null,
+  "halt": null,
+  "analyze_rounds_since_hygiene": 0,
+  "consecutive_repair_commits": 0,
+  "max_repair_attempts": 3,
+  "objective_lock": "examples/objectives/boundary-safety-v1.json",
+  "source_lock": "configs/paddle-source.lock.json",
+  "profile_lock": "configs/header-profile.lock.json"
+}

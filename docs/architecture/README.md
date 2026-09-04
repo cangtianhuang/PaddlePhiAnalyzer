@@ -30,3 +30,4 @@ Runtime ArtifactStore 和最终 capability catalog 是唯一正式接口；历�
 - [ADR 0001: Explorer-only fixed-kernel runtime](../adr/0001-explorer-only-kernel-runtime.md)
 - [ADR 0002: Generic function evidence for dependency analysis](../adr/0002-generic-function-evidence.md)
 - [ADR 0003: Trusted UNKNOWN convergence](../adr/0003-trusted-unknown-convergence.md)
+- [开发循环状态](../dev-loop/README.md)

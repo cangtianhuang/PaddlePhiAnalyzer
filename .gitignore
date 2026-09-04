@@ -20,6 +20,8 @@ recipes/
 **/reports/
 # Validation sessions and their reports live in independent root directories.
 **/*-validation/
+# Dev-loop working KernelTarget files.
+docs/dev-loop/work/*.json
 *.o
 *.a
 *.so

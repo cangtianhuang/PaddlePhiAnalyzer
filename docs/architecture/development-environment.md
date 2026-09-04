@@ -29,6 +29,10 @@ plugins/paddle-phi-analyzer/scripts/phi-tool --help
 环境 fingerprint；artifact 内容和 manifest 变化会被 lineage 校验拒绝。`.workspace`
 中的 `paddle`、`toolchain`、`venv` 和环境元数据是环境，不属于可清理的分析结果。
 
+改进分析器本身时走开发循环 skill
+`plugins/paddle-phi-analyzer/skills/phi-dev-loop/SKILL.md`，不要把分析循环写进
+runtime。
+
 修改代码后执行：
 
 ```bash

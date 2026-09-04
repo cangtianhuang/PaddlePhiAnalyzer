@@ -1,0 +1,304 @@
+# Copyright (c) 2026 PaddlePaddle Authors. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+import importlib.util
+import json
+import subprocess
+from pathlib import Path
+
+import pytest
+from jsonschema import Draft202012Validator
+
+from paddle_phi_analyzer.frontend.workspace import load_kernel_target
+
+SCRIPT = Path('scripts/select_dev_loop_kernel.py')
+OBJECTIVE = Path('examples/objectives/boundary-safety-v1.json')
+CARD_SCHEMA = Path('docs/dev-loop/card.schema.json')
+
+
+def load_select_module():
+    spec = importlib.util.spec_from_file_location(
+        'select_dev_loop_kernel', SCRIPT
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+select = load_select_module()
+
+
+def _git(directory: Path, *arguments: str) -> str:
+    result = subprocess.run(
+        ['git', '-C', str(directory), *arguments],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return result.stdout.strip()
+
+
+def _write_kernel(path: Path, registration: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(registration + '\n', encoding='utf-8')
+
+
+def _prepare_project(tmp_path: Path) -> tuple[Path, Path, str]:
+    paddle = tmp_path / '.workspace' / 'paddle'
+    _write_kernel(
+        paddle / 'paddle/phi/kernels/gpu/alpha_kernel.cu',
+        'PD_REGISTER_KERNEL('
+        'alpha, GPU, ALL_LAYOUT, phi::AlphaKernel, float) {}',
+    )
+    _write_kernel(
+        paddle / 'paddle/phi/kernels/impl/beta_kernel.cu',
+        'PD_REGISTER_KERNEL(beta, GPU, ALL_LAYOUT, phi::BetaKernel, float) {}',
+    )
+    _write_kernel(
+        paddle / 'paddle/phi/kernels/cpu/gamma_kernel.cc',
+        'PD_REGISTER_KERNEL('
+        'gamma, CPU, ALL_LAYOUT, phi::GammaKernel, float) {}',
+    )
+    _git(paddle, 'init', '-b', 'develop')
+    _git(paddle, 'add', '.')
+    _git(
+        paddle,
+        '-c',
+        'user.name=Test',
+        '-c',
+        'user.email=test@example.com',
+        'commit',
+        '-m',
+        'fixture',
+    )
+    commit = _git(paddle, 'rev-parse', 'HEAD')
+    configs = tmp_path / 'configs'
+    configs.mkdir()
+    lock_path = configs / 'paddle-source.lock.json'
+    lock_path.write_text(
+        json.dumps(
+            {
+                'schema_version': 2,
+                'commit': commit,
+                'workspace': '.workspace/paddle',
+            }
+        ),
+        encoding='utf-8',
+    )
+    return paddle, lock_path, commit
+
+
+def _identity(target) -> tuple[str, ...]:
+    return (
+        target.kernel_name,
+        target.backend,
+        target.layout,
+        target.dtype,
+        target.source.as_posix(),
+        target.entry,
+    )
+
+
+def test_collect_candidates_keeps_objective_matches(tmp_path):
+    _, lock_path, commit = _prepare_project(tmp_path)
+
+    found_commit, candidates = select.collect_candidates(
+        project_root=tmp_path,
+        source_lock_path=lock_path,
+        objective_lock_path=OBJECTIVE,
+    )
+
+    names = {item[0].kernel_name for item in candidates}
+    shapes = {item[1] for item in candidates}
+    assert found_commit == commit
+    assert names == {'alpha', 'beta'}
+    assert 'gamma' not in names
+    assert shapes == {'gpu', 'impl'}
+
+
+def test_choose_candidate_prefers_unseen_implementation_shape(tmp_path):
+    _, lock_path, _ = _prepare_project(tmp_path)
+    _, candidates = select.collect_candidates(
+        project_root=tmp_path,
+        source_lock_path=lock_path,
+        objective_lock_path=OBJECTIVE,
+    )
+    alpha = next(item for item in candidates if item[0].kernel_name == 'alpha')
+    corpus = {
+        'schema_version': 1,
+        'cases': [
+            {
+                **{
+                    'kernel_name': alpha[0].kernel_name,
+                    'backend': alpha[0].backend,
+                    'layout': alpha[0].layout,
+                    'dtype': alpha[0].dtype,
+                    'source': alpha[0].source.as_posix(),
+                    'entry': alpha[0].entry,
+                },
+                'shape': 'gpu',
+            }
+        ],
+    }
+
+    chosen, shape = select.choose_candidate(candidates, corpus=corpus)
+
+    assert chosen.kernel_name == 'beta'
+    assert shape == 'impl'
+
+
+def test_choose_candidate_rejects_exhausted_corpus(tmp_path):
+    _, lock_path, _ = _prepare_project(tmp_path)
+    _, candidates = select.collect_candidates(
+        project_root=tmp_path,
+        source_lock_path=lock_path,
+        objective_lock_path=OBJECTIVE,
+    )
+    corpus = {
+        'schema_version': 1,
+        'cases': [
+            {
+                'kernel_name': item[0].kernel_name,
+                'backend': item[0].backend,
+                'layout': item[0].layout,
+                'dtype': item[0].dtype,
+                'source': item[0].source.as_posix(),
+                'entry': item[0].entry,
+                'shape': item[1],
+            }
+            for item in candidates
+        ],
+    }
+
+    with pytest.raises(select.SelectError, match='没有尚未覆盖'):
+        select.choose_candidate(candidates, corpus=corpus)
+
+
+def test_write_selection_emits_session_target_and_card(tmp_path):
+    _, lock_path, _ = _prepare_project(tmp_path)
+    _, candidates = select.collect_candidates(
+        project_root=tmp_path,
+        source_lock_path=lock_path,
+        objective_lock_path=OBJECTIVE,
+    )
+    target, shape = candidates[0]
+    state_path = tmp_path / 'docs/dev-loop/state.json'
+    corpus_path = tmp_path / 'docs/dev-loop/corpus.json'
+    cases_dir = tmp_path / 'docs/dev-loop/cases'
+    work_dir = tmp_path / 'docs/dev-loop/work'
+    state_path.parent.mkdir(parents=True)
+    state_path.write_text(
+        json.dumps(
+            {
+                'schema_version': 1,
+                'phase': 'SELECT',
+                'case_id': None,
+                'max_repair_attempts': 3,
+            }
+        ),
+        encoding='utf-8',
+    )
+    corpus_path.write_text(
+        json.dumps({'schema_version': 1, 'source_commit': None, 'cases': []}),
+        encoding='utf-8',
+    )
+
+    result = select.write_selection(
+        target,
+        shape,
+        project_root=tmp_path,
+        source_lock_path=lock_path,
+        state_path=state_path,
+        corpus_path=corpus_path,
+        cases_dir=cases_dir,
+        work_dir=work_dir,
+    )
+
+    loaded = load_kernel_target(tmp_path / result['target_path'])
+    card = json.loads(
+        (tmp_path / result['card_path']).read_text(encoding='utf-8')
+    )
+    state = json.loads(state_path.read_text(encoding='utf-8'))
+    schema = json.loads(CARD_SCHEMA.read_text(encoding='utf-8'))
+    Draft202012Validator(schema).validate(card)
+    assert loaded.kernel_name == target.kernel_name
+    assert loaded.entry == target.entry
+    assert card['next'] == 'analyze'
+    assert card['status'] == 'open'
+    assert state['phase'] == 'ANALYZE'
+    assert state['case_id'] == result['case_id']
+    assert _identity(loaded) == _identity(target)
+
+
+def test_select_resumes_open_case_before_scanning(tmp_path):
+    cases_dir = tmp_path / 'cases'
+    cases_dir.mkdir()
+    card = {
+        'schema_version': 1,
+        'case_id': 'alpha-open',
+        'status': 'open',
+        'kernel_name': 'alpha',
+        'backend': 'GPU',
+        'layout': 'ALL_LAYOUT',
+        'dtype': 'float',
+        'source': 'paddle/phi/kernels/gpu/alpha_kernel.cu',
+        'entry': 'phi::AlphaKernel',
+        'entry_type': None,
+        'target_path': 'docs/dev-loop/work/alpha-open.json',
+        'shape': 'gpu',
+        'session_id': 'session-1',
+        'acceptance': 'UNKNOWN',
+        'gap_classes': ['function-model-missing'],
+        'repair_attempts': 1,
+        'max_repair_attempts': 3,
+        'next': 'repair',
+        'notes': 'resume',
+    }
+    (cases_dir / 'alpha-open.json').write_text(
+        json.dumps(card), encoding='utf-8'
+    )
+    state_path = tmp_path / 'state.json'
+    state_path.write_text(
+        json.dumps(
+            {
+                'schema_version': 1,
+                'phase': 'SELECT',
+                'case_id': None,
+                'max_repair_attempts': 3,
+                'source_lock': 'configs/paddle-source.lock.json',
+                'objective_lock': 'examples/objectives/boundary-safety-v1.json',
+            }
+        ),
+        encoding='utf-8',
+    )
+    corpus_path = tmp_path / 'corpus.json'
+    corpus_path.write_text(
+        json.dumps({'schema_version': 1, 'cases': []}), encoding='utf-8'
+    )
+
+    result = select.select(
+        project_root=tmp_path,
+        state_path=state_path,
+        corpus_path=corpus_path,
+        cases_dir=cases_dir,
+        work_dir=tmp_path / 'work',
+        write=True,
+    )
+
+    state = json.loads(state_path.read_text(encoding='utf-8'))
+    assert result['resumed'] is True
+    assert result['case_id'] == 'alpha-open'
+    assert state['case_id'] == 'alpha-open'
+    assert state['phase'] == 'ANALYZE'

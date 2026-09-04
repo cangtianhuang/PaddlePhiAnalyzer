@@ -1,0 +1,483 @@
+#!/usr/bin/env python3
+"""Pick a KernelTarget for one phi-dev-loop round."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+import sys
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+SRC_ROOT = PROJECT_ROOT / 'src'
+if str(SRC_ROOT) not in sys.path:
+    sys.path.insert(0, str(SRC_ROOT))
+
+from paddle_phi_analyzer.canonical_io import canonical_json  # noqa: E402
+from paddle_phi_analyzer.frontend.inventory import (  # noqa: E402
+    scan_registration_file,
+)
+from paddle_phi_analyzer.frontend.workspace import (  # noqa: E402
+    KernelTarget,
+    load_source_lock,
+    resolve_kernel_target,
+)
+from paddle_phi_analyzer.runtime.objectives import (  # noqa: E402
+    load_objective_contract,
+)
+
+_SAFE_ID = re.compile(r'^[a-zA-Z0-9][A-Za-z0-9._-]{0,127}$')
+_KERNEL_SUFFIXES = {'.cu', '.cc', '.cpp', '.cuh', '.h', '.hpp'}
+_DEFAULT_STATE = PROJECT_ROOT / 'docs/dev-loop/state.json'
+_DEFAULT_CORPUS = PROJECT_ROOT / 'docs/dev-loop/corpus.json'
+_DEFAULT_CASES = PROJECT_ROOT / 'docs/dev-loop/cases'
+_DEFAULT_WORK = PROJECT_ROOT / 'docs/dev-loop/work'
+
+
+class SelectError(ValueError):
+    pass
+
+
+def _load_json(path: Path) -> dict[str, object]:
+    try:
+        payload = json.loads(path.read_text(encoding='utf-8'))
+    except FileNotFoundError as error:
+        raise SelectError(f'文件不存在：{path}') from error
+    except (OSError, UnicodeError, json.JSONDecodeError) as error:
+        raise SelectError(f'无法读取 JSON：{path}') from error
+    if not isinstance(payload, dict):
+        raise SelectError(f'根节点必须是对象：{path}')
+    return payload
+
+
+def _source_shape(source: Path, workspace: Path) -> str:
+    try:
+        relative = source.resolve().relative_to(workspace.resolve())
+    except ValueError as error:
+        raise SelectError(f'源码不在 Paddle 工作区内：{source}') from error
+    parts = relative.parts
+    if 'kernels' in parts:
+        index = parts.index('kernels')
+        if index + 1 < len(parts):
+            return parts[index + 1]
+    if len(parts) >= 2:
+        return parts[-2]
+    return 'root'
+
+
+def _identity(target: KernelTarget) -> dict[str, str]:
+    return {
+        'kernel_name': target.kernel_name,
+        'backend': target.backend,
+        'layout': target.layout,
+        'dtype': target.dtype,
+        'source': target.source.as_posix(),
+        'entry': target.entry,
+    }
+
+
+def _case_id(target: KernelTarget) -> str:
+    digest = hashlib.sha256(canonical_json(_identity(target))).hexdigest()[:12]
+    slug = re.sub(r'[^A-Za-z0-9]+', '-', target.kernel_name).strip('-').lower()
+    candidate = f'{slug}-{digest}'
+    if _SAFE_ID.fullmatch(candidate) is None:
+        return f'kernel-{digest}'
+    return candidate
+
+
+def _target_payload(target: KernelTarget, case_id: str) -> dict[str, object]:
+    payload: dict[str, object] = {
+        'schema_version': 2,
+        'target_id': case_id,
+        'kernel_name': target.kernel_name,
+        'backend': target.backend,
+        'layout': target.layout,
+        'dtype': target.dtype,
+        'source': target.source.as_posix(),
+        'entry': target.entry,
+    }
+    if target.entry_type:
+        payload['entry_type'] = target.entry_type
+    return payload
+
+
+def _card(
+    target: KernelTarget,
+    *,
+    case_id: str,
+    shape: str,
+    target_path: str,
+    max_repair_attempts: int,
+) -> dict[str, object]:
+    return {
+        'schema_version': 1,
+        'case_id': case_id,
+        'status': 'open',
+        'kernel_name': target.kernel_name,
+        'backend': target.backend,
+        'layout': target.layout,
+        'dtype': target.dtype,
+        'source': target.source.as_posix(),
+        'entry': target.entry,
+        'entry_type': target.entry_type,
+        'target_path': target_path,
+        'shape': shape,
+        'session_id': None,
+        'acceptance': None,
+        'gap_classes': [],
+        'repair_attempts': 0,
+        'max_repair_attempts': max_repair_attempts,
+        'next': 'analyze',
+        'notes': f'按实现形态 {shape} 抽样',
+    }
+
+
+def _iter_kernel_files(workspace: Path) -> list[Path]:
+    root = workspace / 'paddle' / 'phi'
+    if not root.is_dir():
+        raise SelectError(f'找不到 PHI 源码目录：{root}')
+    files = [
+        path
+        for path in root.rglob('*')
+        if path.is_file() and path.suffix.lower() in _KERNEL_SUFFIXES
+    ]
+    files.sort()
+    return files
+
+
+def collect_candidates(
+    *,
+    project_root: Path,
+    source_lock_path: Path,
+    objective_lock_path: Path,
+) -> tuple[str, list[tuple[KernelTarget, str]]]:
+    lock = load_source_lock(source_lock_path)
+    workspace = (project_root / lock.workspace).resolve()
+    if not workspace.is_dir():
+        raise SelectError(f'Paddle clone 不存在：{workspace}')
+    objective = load_objective_contract(objective_lock_path)
+    seen: set[tuple[str, ...]] = set()
+    candidates: list[tuple[KernelTarget, str]] = []
+    for path in _iter_kernel_files(workspace):
+        try:
+            variants, _ = scan_registration_file(path)
+        except (OSError, UnicodeError):
+            continue
+        for variant in variants:
+            relative = variant.source.resolve().relative_to(workspace)
+            target = KernelTarget(
+                target_id='probe',
+                kernel_name=variant.kernel_name,
+                backend=variant.backend,
+                layout=variant.layout,
+                dtype=variant.dtype,
+                source=relative,
+                entry=variant.implementation,
+            )
+            if not objective.matches_target(target):
+                continue
+            key = (
+                target.kernel_name,
+                target.backend,
+                target.layout,
+                target.dtype,
+                target.source.as_posix(),
+                target.entry,
+            )
+            if key in seen:
+                continue
+            seen.add(key)
+            candidates.append(
+                (target, _source_shape(variant.source, workspace))
+            )
+    candidates.sort(key=lambda item: item[0].source.as_posix())
+    return lock.commit, candidates
+
+
+def _corpus_identities(corpus: dict[str, object]) -> set[tuple[str, ...]]:
+    identities: set[tuple[str, ...]] = set()
+    cases = corpus.get('cases', [])
+    if not isinstance(cases, list):
+        raise SelectError('corpus.cases 必须是数组')
+    for item in cases:
+        if not isinstance(item, dict):
+            continue
+        identities.add(
+            (
+                str(item.get('kernel_name', '')),
+                str(item.get('backend', '')),
+                str(item.get('layout', '')),
+                str(item.get('dtype', '')),
+                str(item.get('source', '')),
+                str(item.get('entry', '')),
+            )
+        )
+    return identities
+
+
+def _covered_shapes(corpus: dict[str, object]) -> set[str]:
+    cases = corpus.get('cases', [])
+    if not isinstance(cases, list):
+        return set()
+    return {
+        str(item.get('shape', ''))
+        for item in cases
+        if isinstance(item, dict) and item.get('shape')
+    }
+
+
+def _open_unfinished(cases_dir: Path, max_repair_attempts: int) -> Path | None:
+    for path in sorted(cases_dir.glob('*.json')):
+        payload = _load_json(path)
+        if payload.get('status') != 'open':
+            continue
+        attempts = payload.get('repair_attempts', 0)
+        if not isinstance(attempts, int):
+            continue
+        if attempts < max_repair_attempts:
+            return path
+    return None
+
+
+def choose_candidate(
+    candidates: list[tuple[KernelTarget, str]],
+    *,
+    corpus: dict[str, object],
+) -> tuple[KernelTarget, str]:
+    covered = _corpus_identities(corpus)
+    fresh = [
+        item
+        for item in candidates
+        if (
+            item[0].kernel_name,
+            item[0].backend,
+            item[0].layout,
+            item[0].dtype,
+            item[0].source.as_posix(),
+            item[0].entry,
+        )
+        not in covered
+    ]
+    if not fresh:
+        raise SelectError('没有尚未覆盖且符合 objective 的具体 Kernel 注册')
+    seen_shapes = _covered_shapes(corpus)
+    unseen_shape = [item for item in fresh if item[1] not in seen_shapes]
+    pool = unseen_shape or fresh
+    return pool[0]
+
+
+def write_selection(
+    target: KernelTarget,
+    shape: str,
+    *,
+    project_root: Path,
+    source_lock_path: Path,
+    state_path: Path,
+    corpus_path: Path,
+    cases_dir: Path,
+    work_dir: Path,
+) -> dict[str, object]:
+    lock = load_source_lock(source_lock_path)
+    case_id = _case_id(target)
+    named = KernelTarget(
+        target_id=case_id,
+        kernel_name=target.kernel_name,
+        backend=target.backend,
+        layout=target.layout,
+        dtype=target.dtype,
+        source=target.source,
+        entry=target.entry,
+        entry_type=target.entry_type,
+    )
+    resolve_kernel_target(lock, named, project_root=project_root)
+    state = _load_json(state_path)
+    max_attempts = state.get('max_repair_attempts', 3)
+    if not isinstance(max_attempts, int) or max_attempts < 1:
+        raise SelectError('state.max_repair_attempts 无效')
+    work_dir.mkdir(parents=True, exist_ok=True)
+    cases_dir.mkdir(parents=True, exist_ok=True)
+    target_path = work_dir / f'{case_id}.json'
+    target_path.write_text(
+        json.dumps(
+            _target_payload(named, case_id), indent=2, ensure_ascii=False
+        )
+        + '\n',
+        encoding='utf-8',
+    )
+    relative_target = target_path.relative_to(project_root).as_posix()
+    card = _card(
+        named,
+        case_id=case_id,
+        shape=shape,
+        target_path=relative_target,
+        max_repair_attempts=max_attempts,
+    )
+    card_path = cases_dir / f'{case_id}.json'
+    card_path.write_text(
+        json.dumps(card, indent=2, ensure_ascii=False) + '\n',
+        encoding='utf-8',
+    )
+    state['phase'] = 'ANALYZE'
+    state['case_id'] = case_id
+    state['repair_gap_class'] = None
+    state['halt'] = None
+    state_path.write_text(
+        json.dumps(state, indent=2, ensure_ascii=False) + '\n',
+        encoding='utf-8',
+    )
+    corpus = _load_json(corpus_path)
+    corpus['source_commit'] = lock.commit
+    cases = corpus.get('cases')
+    if not isinstance(cases, list):
+        cases = []
+        corpus['cases'] = cases
+    record = {
+        'case_id': case_id,
+        **_identity(named),
+        'shape': shape,
+        'status': 'open',
+        'acceptance': None,
+        'gap_classes': [],
+    }
+    cases[:] = [
+        item
+        for item in cases
+        if not (isinstance(item, dict) and item.get('case_id') == case_id)
+    ]
+    cases.append(record)
+    corpus_path.write_text(
+        json.dumps(corpus, indent=2, ensure_ascii=False) + '\n',
+        encoding='utf-8',
+    )
+    return {
+        'case_id': case_id,
+        'target_path': relative_target,
+        'card_path': card_path.relative_to(project_root).as_posix(),
+        'shape': shape,
+        'kernel_name': named.kernel_name,
+        'entry': named.entry,
+    }
+
+
+def select(
+    *,
+    project_root: Path,
+    state_path: Path,
+    corpus_path: Path,
+    cases_dir: Path,
+    work_dir: Path,
+    write: bool,
+) -> dict[str, object]:
+    state = _load_json(state_path)
+    source_lock = project_root / str(state.get('source_lock', ''))
+    objective_lock = project_root / str(state.get('objective_lock', ''))
+    max_attempts = state.get('max_repair_attempts', 3)
+    if not isinstance(max_attempts, int):
+        max_attempts = 3
+    unfinished = _open_unfinished(cases_dir, max_attempts)
+    if unfinished is not None:
+        card = _load_json(unfinished)
+        target_rel = str(card.get('target_path') or '')
+        if write:
+            work_dir.mkdir(parents=True, exist_ok=True)
+            target_path = (
+                project_root / target_rel
+                if target_rel
+                else work_dir / f'{card["case_id"]}.json'
+            )
+            payload = {
+                'schema_version': 2,
+                'target_id': card['case_id'],
+                'kernel_name': card['kernel_name'],
+                'backend': card['backend'],
+                'layout': card['layout'],
+                'dtype': card['dtype'],
+                'source': card['source'],
+                'entry': card['entry'],
+            }
+            if card.get('entry_type'):
+                payload['entry_type'] = card['entry_type']
+            target_path.parent.mkdir(parents=True, exist_ok=True)
+            target_path.write_text(
+                json.dumps(payload, indent=2, ensure_ascii=False) + '\n',
+                encoding='utf-8',
+            )
+            card['target_path'] = target_path.relative_to(
+                project_root
+            ).as_posix()
+            unfinished.write_text(
+                json.dumps(card, indent=2, ensure_ascii=False) + '\n',
+                encoding='utf-8',
+            )
+            state['phase'] = 'ANALYZE'
+            state['case_id'] = card['case_id']
+            state_path.write_text(
+                json.dumps(state, indent=2, ensure_ascii=False) + '\n',
+                encoding='utf-8',
+            )
+        return {
+            'case_id': card['case_id'],
+            'resumed': True,
+            'card_path': unfinished.relative_to(project_root).as_posix(),
+            'target_path': card.get('target_path'),
+            'kernel_name': card.get('kernel_name'),
+        }
+    commit, candidates = collect_candidates(
+        project_root=project_root,
+        source_lock_path=source_lock,
+        objective_lock_path=objective_lock,
+    )
+    corpus = _load_json(corpus_path)
+    if corpus.get('source_commit') not in {None, commit}:
+        raise SelectError('corpus 记录的 Paddle commit 与 source lock 不一致')
+    target, shape = choose_candidate(candidates, corpus=corpus)
+    if not write:
+        return {
+            'case_id': _case_id(target),
+            'resumed': False,
+            'kernel_name': target.kernel_name,
+            'entry': target.entry,
+            'source': target.source.as_posix(),
+            'shape': shape,
+        }
+    return write_selection(
+        target,
+        shape,
+        project_root=project_root,
+        source_lock_path=source_lock,
+        state_path=state_path,
+        corpus_path=corpus_path,
+        cases_dir=cases_dir,
+        work_dir=work_dir,
+    )
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--project-root', type=Path, default=PROJECT_ROOT)
+    parser.add_argument('--state', type=Path, default=_DEFAULT_STATE)
+    parser.add_argument('--corpus', type=Path, default=_DEFAULT_CORPUS)
+    parser.add_argument('--cases-dir', type=Path, default=_DEFAULT_CASES)
+    parser.add_argument('--work-dir', type=Path, default=_DEFAULT_WORK)
+    parser.add_argument('--write', action='store_true')
+    arguments = parser.parse_args(argv)
+    try:
+        result = select(
+            project_root=arguments.project_root.resolve(),
+            state_path=arguments.state.resolve(),
+            corpus_path=arguments.corpus.resolve(),
+            cases_dir=arguments.cases_dir.resolve(),
+            work_dir=arguments.work_dir.resolve(),
+            write=arguments.write,
+        )
+    except SelectError as error:
+        print(json.dumps({'status': 'blocked', 'message': str(error)}))
+        return 1
+    print(json.dumps({'status': 'ok', 'data': result}, ensure_ascii=False))
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
