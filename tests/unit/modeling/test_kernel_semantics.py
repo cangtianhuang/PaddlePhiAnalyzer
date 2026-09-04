@@ -24,7 +24,7 @@ def _meta() -> NodeMeta:
     return NodeMeta(SourceRef('/project/kernel.cu', 3, 5), 'int')
 
 
-def _model(expression):
+def _model(expression, *, contracts=None):
     function = Function(
         name='Kernel',
         parameters=(Variable('value', MachineIntegerType(32, True), _meta()),),
@@ -50,6 +50,7 @@ def _model(expression):
         result,
         source=Path('/project/kernel.cu'),
         project_root=Path('/project'),
+        contracts=contracts,
     )
 
 
@@ -155,4 +156,24 @@ def test_kernel_model_records_memory_byte_offset_evidence():
     assert memory_range['offset']['status'] == 'unknown'
     assert any(
         gap['code'] == 'kernel-model-memory-offset-unknown' for gap in gaps
+    )
+
+
+def test_unmatched_kernel_call_keeps_dependency_closure_unknown():
+    expression = Call(
+        function='unmatched_target',
+        arguments=(),
+        value_type=UnknownType('void'),
+        meta=_meta(),
+        resolved=True,
+    )
+
+    model, gaps = _model(expression)
+    closure = model['observations']['dependency_closure']
+
+    assert closure['status'] == 'unknown'
+    assert isinstance(closure['external_boundaries'], list)
+    assert any(item['target'] == 'unmatched_target' for item in closure['gaps'])
+    assert any(
+        gap['code'] == 'kernel-model-dependency-model-missing' for gap in gaps
     )

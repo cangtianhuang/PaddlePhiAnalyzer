@@ -11,7 +11,7 @@ from ..analysis.boundary_contracts import extract_contracts
 from ..analysis.symbolic_paths import build_symbolic_path_records
 from ..frontend.clang_ast import AstUnit
 from ..modeling.contracts import build_contract_index
-from ..modeling.function_closure import build_dependency_closure
+from ..modeling.dependency_closure import build_dependency_closure
 from ..modeling.function_model import build_function_model
 from ..modeling.semantic_analysis import analyze_semantic_ast
 from ..reporting.analysis_report import (
@@ -93,7 +93,10 @@ def _function_model(context: CapabilityContext) -> AdapterResult:
     contract_records: list[tuple[str, dict[str, object]]] = []
     for artifact_id in contract_ids:
         payload = load_payload(context, artifact_id)
-        if payload.get('kind') not in {'external-contract', 'external-contract-review'}:
+        if payload.get('kind') not in {
+            'external-contract',
+            'external-contract-review',
+        }:
             raise CapabilityInputError(
                 'contract_artifacts must contain external-contract payloads'
             )

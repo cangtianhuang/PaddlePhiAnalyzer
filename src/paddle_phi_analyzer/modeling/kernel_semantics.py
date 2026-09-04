@@ -12,7 +12,7 @@ from pathlib import Path
 
 from ..canonical_io import canonical_json, sha256_bytes
 from .contracts import ContractIndex, contract_source_records
-from .dependency_closure import summarize_dependency_closure
+from .dependency_closure import build_dependency_closure
 from .integer_ranges import (
     IntegerDomain,
     IntegerRange,
@@ -602,6 +602,220 @@ def _function_model(
     }
 
 
+_KERNEL_ROOT_ID = 'kernel-root'
+
+
+def _source_callee_calls(
+    source: dict[str, object],
+) -> list[dict[str, object]]:
+    calls: list[dict[str, object]] = []
+    seen: set[str] = set()
+
+    def add(
+        target: object,
+        resolved: object = True,
+        signature: object = None,
+    ) -> None:
+        if not isinstance(target, str) or not target or target in seen:
+            return
+        seen.add(target)
+        item: dict[str, object] = {
+            'target': target,
+            'resolved': resolved is True,
+        }
+        if isinstance(signature, str) and signature:
+            item['signature'] = signature
+        calls.append(item)
+
+    effects = source.get('effects')
+    if not isinstance(effects, dict):
+        return calls
+    raw_calls = effects.get('direct_calls')
+    if isinstance(raw_calls, list):
+        for item in raw_calls:
+            if isinstance(item, dict):
+                add(
+                    item.get('target'),
+                    item.get('resolved', True),
+                    item.get('signature'),
+                )
+            else:
+                add(item)
+    for key in ('nested_targets', 'call_targets'):
+        raw = effects.get(key)
+        if isinstance(raw, list):
+            for item in raw:
+                add(item)
+    return calls
+
+
+def _source_target_name(
+    source: dict[str, object],
+    bindings: dict[str, tuple[dict[str, object], ...]] | None,
+) -> str | None:
+    for key in ('function', 'subject'):
+        value = source.get(key)
+        if isinstance(value, str) and value:
+            return value
+    evidence_id = source.get('evidence_id')
+    if not isinstance(evidence_id, str) or not bindings:
+        return None
+    names = [
+        key
+        for key, items in bindings.items()
+        if any(item.get('evidence_id') == evidence_id for item in items)
+    ]
+    if not names:
+        return None
+    return max(names, key=len)
+
+
+def _kernel_closure_inputs(
+    entry: str,
+    dependencies: list[dict[str, object]],
+    sources: list[dict[str, object]],
+    bindings: dict[str, tuple[dict[str, object], ...]] | None,
+) -> tuple[
+    tuple[str, dict[str, object]],
+    list[tuple[str, dict[str, object]]],
+    list[tuple[str, dict[str, object]]],
+]:
+    root_calls: list[dict[str, object]] = []
+    for item in dependencies:
+        if not isinstance(item, dict):
+            root_calls.append({})
+            continue
+        call: dict[str, object] = {'resolved': item.get('resolved') is True}
+        target = item.get('target')
+        if isinstance(target, str):
+            call['target'] = target
+        signature = item.get('signature')
+        if isinstance(signature, str) and signature:
+            call['signature'] = signature
+        root_calls.append(call)
+    root_record: dict[str, object] = {
+        'kind': 'function-model',
+        'target': {'qualified_name': entry},
+        'status': 'observed',
+        'direct_calls': root_calls,
+    }
+    root = (_KERNEL_ROOT_ID, root_record)
+    model_records: list[tuple[str, dict[str, object]]] = [root]
+    evidence_records: list[tuple[str, dict[str, object]]] = []
+    for source in sources:
+        evidence_id = source.get('evidence_id')
+        if not isinstance(evidence_id, str) or not evidence_id:
+            continue
+        name = _source_target_name(source, bindings)
+        if name is None:
+            continue
+        status = source.get('status')
+        if status not in {
+            'observed',
+            'incomplete',
+            'unknown',
+            'conflict',
+        }:
+            status = 'unknown'
+        calls = _source_callee_calls(source)
+        if source.get('boundary') == 'external':
+            effects = source.get('effects')
+            effect_record = dict(effects) if isinstance(effects, dict) else {}
+            if 'direct_calls' not in effect_record:
+                effect_record['direct_calls'] = calls
+            record = {
+                'kind': 'external-contract',
+                'status': status,
+                'function': name,
+                'subject': name,
+                'facts': {},
+                'effects': effect_record,
+                'missing_effects': [],
+            }
+            if status == 'observed':
+                record['extraction_mode'] = 'deterministic'
+            evidence_records.append((evidence_id, record))
+            continue
+        model_records.append(
+            (
+                evidence_id,
+                {
+                    'kind': 'function-model',
+                    'target': {'qualified_name': name},
+                    'status': status,
+                    'direct_calls': calls,
+                },
+            )
+        )
+    return root, model_records, evidence_records
+
+
+def _project_kernel_dependency_closure(
+    closure: dict[str, object],
+) -> dict[str, object]:
+    gaps = closure.get('gaps')
+    if not isinstance(gaps, list):
+        gaps = []
+    raw_nodes = closure.get('nodes')
+    if not isinstance(raw_nodes, list):
+        raw_nodes = []
+    nodes: list[dict[str, object]] = []
+    external_boundaries: list[dict[str, object]] = []
+    for node in raw_nodes:
+        if not isinstance(node, dict):
+            continue
+        if node.get('function_model') == _KERNEL_ROOT_ID:
+            continue
+        target = node.get('target')
+        is_external = isinstance(node.get('contract_evidence'), str)
+        reason = next(
+            (
+                str(item['message'])
+                for item in gaps
+                if isinstance(item, dict)
+                and item.get('target') == target
+                and isinstance(item.get('message'), str)
+            ),
+            None,
+        )
+        projected = dict(node)
+        projected['boundary'] = 'external' if is_external else 'internal'
+        if reason is not None:
+            projected['reason'] = reason
+        nodes.append(projected)
+        if not is_external:
+            continue
+        boundary: dict[str, object] = {
+            'target': target,
+            'status': node.get('status'),
+            'contract_evidence_ids': [node['contract_evidence']],
+        }
+        if reason is not None:
+            boundary['reason'] = reason
+        external_boundaries.append(boundary)
+    return {
+        'kind': closure.get('kind'),
+        'status': closure.get('status'),
+        'nodes': nodes,
+        'gaps': gaps,
+        'external_boundaries': external_boundaries,
+    }
+
+
+def _observe_kernel_dependency_closure(
+    entry: str,
+    dependencies: list[dict[str, object]],
+    sources: list[dict[str, object]],
+    bindings: dict[str, tuple[dict[str, object], ...]] | None,
+) -> dict[str, object]:
+    root, models, evidence = _kernel_closure_inputs(
+        entry, dependencies, sources, bindings
+    )
+    return _project_kernel_dependency_closure(
+        build_dependency_closure(root, models, evidence)
+    )
+
+
 def build_kernel_semantic_model(
     result: LoweringResult,
     *,
@@ -762,8 +976,15 @@ def build_kernel_semantic_model(
     contract_source_values = (
         contract_source_records(contracts) if contracts is not None else []
     )
-    dependency_closure = summarize_dependency_closure(
-        dependencies, contract_source_values
+    dependency_closure = (
+        _observe_kernel_dependency_closure(
+            function.name,
+            dependencies,
+            contract_source_values,
+            None if contracts is None else contracts.bindings,
+        )
+        if dependencies
+        else None
     )
 
     conditions: list[dict[str, object]] = []
@@ -947,15 +1168,16 @@ def build_kernel_semantic_model(
                         'memory_range_id': memory_range['memory_range_id'],
                     }
                 )
-    for closure_gap in dependency_closure.get('gaps', []):
-        if isinstance(closure_gap, dict):
-            gaps.append(
-                {
-                    'code': f'kernel-model-{closure_gap.get("code", "dependency-gap")}',
-                    'message': closure_gap.get('message'),
-                    'target': closure_gap.get('target'),
-                }
-            )
+    if isinstance(dependency_closure, dict):
+        for closure_gap in dependency_closure.get('gaps', []):
+            if isinstance(closure_gap, dict):
+                gaps.append(
+                    {
+                        'code': f'kernel-model-{closure_gap.get("code", "dependency-gap")}',
+                        'message': closure_gap.get('message'),
+                        'target': closure_gap.get('target'),
+                    }
+                )
     for launch_contract in launch_contracts:
         geometry = launch_contract.get('geometry')
         if isinstance(geometry, dict):
@@ -1039,7 +1261,6 @@ def build_kernel_semantic_model(
             'memory_ranges': memory_ranges,
             'launch_contracts': launch_contracts,
             'loop_summaries': loop_summaries,
-            'dependency_closure': dependency_closure,
             'dtype': {
                 'status': 'observed' if target_dtype else 'unknown',
                 'value': target_dtype,
@@ -1076,8 +1297,10 @@ def build_kernel_semantic_model(
                 for item in loop_summaries
                 if isinstance(item.get('invariants'), list)
             ),
-            'dependency_closure_count': len(
-                dependency_closure.get('nodes', [])
+            'dependency_closure_count': (
+                len(dependency_closure.get('nodes', []))
+                if isinstance(dependency_closure, dict)
+                else 0
             ),
             'unresolved_dependency_count': sum(
                 1 for item in dependencies if item['resolved'] is False
@@ -1095,6 +1318,8 @@ def build_kernel_semantic_model(
         },
         'gaps': gaps,
     }
+    if dependency_closure is not None:
+        model['observations']['dependency_closure'] = dependency_closure
     return model, gaps
 
 

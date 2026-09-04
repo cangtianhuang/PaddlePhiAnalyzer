@@ -3,10 +3,10 @@ from pathlib import Path
 
 from jsonschema import Draft202012Validator
 
-from paddle_phi_analyzer.modeling.dependency_names import dependency_name_keys
-from paddle_phi_analyzer.modeling.function_closure import (
+from paddle_phi_analyzer.modeling.dependency_closure import (
     build_dependency_closure,
 )
+from paddle_phi_analyzer.modeling.dependency_names import dependency_name_keys
 
 PROJECT_ROOT = Path(__file__).parents[3]
 
