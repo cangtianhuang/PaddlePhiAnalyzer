@@ -1,6 +1,6 @@
 ---
 name: phi-dev-loop
-description: 无人值守改进 PaddlePhiAnalyzer：选核试错、把 UNKNOWN 推向缺陷报告、补通用能力、整理代码、记录 tip。用户说继续开发循环、选核分析、loop 开发、phi-dev-loop 时使用。
+description: 无人值守改进 PaddlePhiAnalyzer。用户说继续开发循环、phi-dev-loop、选核试错时使用。
 ---
 
 # PHI 开发循环
@@ -35,4 +35,3 @@ Loop 智能体只读磁盘状态、分发子智能体、按卡片分流、要求
 - 分析走 Explorer capability；开发循环不规定产品调用顺序。
 - 修复只补通用能力。按算子名分支的改动直接丢弃。
 - 安全边界、ADR、acceptance 结果集合、capability catalog 删除：进入 `halt`，等人。
-- 分析 cache 只作为 tip 记录，本循环不实现。
