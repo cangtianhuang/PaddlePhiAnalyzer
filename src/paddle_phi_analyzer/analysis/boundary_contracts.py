@@ -132,10 +132,19 @@ def extract_contracts(
         raise BoundaryContractError('语义证据缺少算子模型')
     contracts: list[dict[str, object]] = []
     gaps: list[dict[str, object]] = []
+    used_gap_ids: set[str] = set()
 
     def add_gap(code: str, message: str, evidence: object = None) -> None:
         payload = {'code': code, 'message': message, 'evidence': evidence}
-        gaps.append({'gap_id': _stable('gap-', payload), **payload})
+        identity: dict[str, object] = dict(payload)
+        gap_id = _stable('gap-', identity)
+        occurrence = 0
+        while gap_id in used_gap_ids:
+            occurrence += 1
+            identity = {**payload, 'occurrence': occurrence}
+            gap_id = _stable('gap-', identity)
+        used_gap_ids.add(gap_id)
+        gaps.append({'gap_id': gap_id, **payload})
 
     coverage = model.get('coverage')
     if not isinstance(coverage, dict) or coverage.get('complete') is not True:
@@ -149,6 +158,7 @@ def extract_contracts(
             if isinstance(item, dict):
                 source_gap_id = item.get('gap_id')
                 if isinstance(source_gap_id, str) and source_gap_id:
+                    used_gap_ids.add(source_gap_id)
                     gaps.append(
                         {
                             'gap_id': source_gap_id,

@@ -224,6 +224,106 @@ def test_boundary_contracts_preserve_launch_geometry_and_thread_index_gaps():
     assert any(item['code'] == 'thread-index-unknown' for item in gaps)
 
 
+def test_unknown_casts_at_distinct_sites_keep_distinct_gap_ids():
+    semantic = _semantic()
+    semantic['facts'] = {
+        'cast_count': 2,
+        'casts': [
+            {
+                'kind': 'ImplicitCastExpr',
+                'cast_kind': 'IntegralCast',
+                'source_type': 'int',
+                'target_type': 'unsigned long long',
+                'location': {'path': 'kernel.cu', 'line': 10, 'column': 1},
+            },
+            {
+                'kind': 'ImplicitCastExpr',
+                'cast_kind': 'IntegralCast',
+                'source_type': 'int',
+                'target_type': 'unsigned long long',
+                'location': {'path': 'kernel.cu', 'line': 20, 'column': 4},
+            },
+        ],
+    }
+
+    _, gaps = extract_contracts(semantic)
+    ids = [
+        item['gap_id']
+        for item in gaps
+        if item['code'] == 'cast-contract-unknown'
+    ]
+
+    assert len(ids) == 2
+    assert ids[0] != ids[1]
+    assert len({item['gap_id'] for item in gaps}) == len(gaps)
+
+
+def test_unknown_calls_at_distinct_sites_keep_distinct_gap_ids():
+    semantic = _semantic()
+    semantic['kernel_model']['dependencies'] = [
+        {
+            'target': 'helper',
+            'resolved': False,
+            'contract_status': 'unknown',
+            'location': {'path': 'kernel.cu', 'line': 11, 'column': 2},
+        },
+        {
+            'target': 'helper',
+            'resolved': False,
+            'contract_status': 'unknown',
+            'location': {'path': 'kernel.cu', 'line': 21, 'column': 8},
+        },
+    ]
+
+    _, gaps = extract_contracts(semantic)
+    ids = [
+        item['gap_id']
+        for item in gaps
+        if item['code'] == 'call-contract-unknown'
+    ]
+
+    assert len(ids) == 2
+    assert ids[0] != ids[1]
+    assert len({item['gap_id'] for item in gaps}) == len(gaps)
+
+
+def test_same_class_unknown_contracts_do_not_reuse_gap_ids():
+    semantic = _semantic()
+    unknown_cast = {
+        'kind': 'ImplicitCastExpr',
+        'cast_kind': 'IntegralCast',
+        'source_type': 'int',
+        'target_type': 'unsigned long long',
+        'location': {'path': 'kernel.cu', 'line': 10, 'column': 1},
+    }
+    unknown_call = {
+        'target': 'helper',
+        'resolved': False,
+        'contract_status': 'unknown',
+        'location': {'path': 'kernel.cu', 'line': 12, 'column': 3},
+    }
+    semantic['facts'] = {'cast_count': 2, 'casts': [unknown_cast, unknown_cast]}
+    semantic['kernel_model']['dependencies'] = [unknown_call, unknown_call]
+
+    _, gaps = extract_contracts(semantic)
+    cast_ids = [
+        item['gap_id']
+        for item in gaps
+        if item['code'] == 'cast-contract-unknown'
+    ]
+    call_ids = [
+        item['gap_id']
+        for item in gaps
+        if item['code'] == 'call-contract-unknown'
+    ]
+
+    assert len(cast_ids) == 2
+    assert cast_ids[0] != cast_ids[1]
+    assert len(call_ids) == 2
+    assert call_ids[0] != call_ids[1]
+    assert len({item['gap_id'] for item in gaps}) == len(gaps)
+
+
 def test_boundary_contracts_preserve_dependency_closure_and_external_gap():
     semantic = _semantic()
     semantic['kernel_model']['dependencies'] = [

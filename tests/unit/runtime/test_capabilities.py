@@ -1122,6 +1122,82 @@ def test_boundary_contracts_consumes_semantic_artifact_and_preserves_gaps(
     assert store.audit(session.session_id)['status'] == 'ok'
 
 
+def test_boundary_contracts_keep_same_class_unknown_sites_distinct(tmp_path):
+    source_lock, target, profile = _session_root(tmp_path)
+    store = SessionStore(tmp_path)
+    session = store.create(
+        source_lock,
+        target,
+        profile,
+        objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
+    )
+    unknown_cast = {
+        'kind': 'ImplicitCastExpr',
+        'cast_kind': 'IntegralCast',
+        'source_type': 'int',
+        'target_type': 'unsigned long long',
+        'location': {'path': 'kernel.cu', 'line': 10, 'column': 1},
+    }
+    unknown_call = {
+        'target': 'helper',
+        'resolved': False,
+        'contract_status': 'unknown',
+        'location': {'path': 'kernel.cu', 'line': 12, 'column': 3},
+    }
+    semantic = store.artifacts.put_json(
+        'semantic-model',
+        'generic-kernel-semantic-model-v1',
+        {
+            'analysis_format': 'generic-kernel-semantic-model-v1',
+            'facts': {'cast_count': 2, 'casts': [unknown_cast, unknown_cast]},
+            'kernel_model': {
+                'coverage': {'complete': True},
+                'gaps': [],
+                'inputs': [
+                    {
+                        'name': 'tensor',
+                        'type': 'tensor',
+                        'role': 'tensor',
+                        'location': None,
+                    }
+                ],
+                'observations': {
+                    'shape_queries': [],
+                    'byte_offset_calls': [],
+                    'dtype': {'status': 'observed', 'value': 'float'},
+                },
+                'dependencies': [unknown_call, unknown_call],
+                'conditions': [],
+                'memory_operations': [],
+                'launches': [],
+            },
+        },
+        tool_id='fixture.semantic-model',
+        tool_version='1',
+        environment_fingerprint=session.identity.environment_id,
+    )
+    result = _execute(
+        store,
+        session.session_id,
+        'analysis.boundary-contracts',
+        {'semantic_artifact': semantic.artifact_id},
+    )
+
+    assert result.status == 'incomplete'
+    assert result.committed is True
+    assert result.result is not None
+    graph_ids = [item.gap_id for item in result.result.gaps]
+    output = store.artifacts.load(result.result.artifacts[0].artifact_id)[
+        'payload'
+    ]
+    payload_ids = [item['gap_id'] for item in output['gaps']]
+    assert graph_ids
+    assert len(graph_ids) == len(set(graph_ids))
+    assert payload_ids
+    assert len(payload_ids) == len(set(payload_ids))
+    assert store.audit(session.session_id)['status'] == 'ok'
+
+
 def test_symbolic_paths_bind_semantic_and_contract_artifacts(tmp_path):
     source_lock, target, profile = _session_root(tmp_path)
     store = SessionStore(tmp_path)
