@@ -27,6 +27,7 @@ def test_phi_dev_loop_skill_is_discoverable():
     assert 'UNKNOWN' in skill
     assert 'analyze-phi-kernel' in agents
     assert 'phi-dev-loop' in agents
+    assert '继续开发循环' in agents
     assert 'docs/dev-loop/STATE.md' in agents
     assert 'docs/agent-onboarding.md' in agents
     onboarding = Path('docs/agent-onboarding.md').read_text(encoding='utf-8')
