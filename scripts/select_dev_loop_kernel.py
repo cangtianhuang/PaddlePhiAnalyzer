@@ -42,9 +42,17 @@ _RESUME_PHASE_BY_NEXT = {
     'record': 'RECORD',
     'halt': 'GUARD',
 }
+_EXHAUSTED_CORPUS = '没有尚未覆盖且符合 objective 的具体 Kernel 注册'
+_EXHAUSTED_CORPUS_HALT = (
+    '符合 objective 的具体注册已全部覆盖，扩大 objective 或更换 Paddle commit。'
+)
 
 
 class SelectError(ValueError):
+    pass
+
+
+class ExhaustedCorpusError(SelectError):
     pass
 
 
@@ -282,7 +290,7 @@ def choose_candidate(
     covered = _corpus_identities(corpus)
     fresh = [item for item in candidates if _identity(item[0]) not in covered]
     if not fresh:
-        raise SelectError('没有尚未覆盖且符合 objective 的具体 Kernel 注册')
+        raise ExhaustedCorpusError(_EXHAUSTED_CORPUS)
     seen_shapes = _covered_shapes(corpus)
     unseen_shape = [item for item in fresh if item[1] not in seen_shapes]
     pool = unseen_shape or fresh
@@ -430,6 +438,18 @@ def build_resume_documents(
     )
 
 
+def _persist_exhausted_corpus_halt(
+    state_path: Path, state: dict[str, object]
+) -> None:
+    patched = dict(state)
+    patched['halt'] = _EXHAUSTED_CORPUS_HALT
+    patched['phase'] = 'GUARD'
+    state_path.write_text(
+        json.dumps(patched, indent=2, ensure_ascii=False) + '\n',
+        encoding='utf-8',
+    )
+
+
 def persist_selection_documents(documents: SelectionDocuments) -> None:
     documents.target_path.parent.mkdir(parents=True, exist_ok=True)
     documents.card_path.parent.mkdir(parents=True, exist_ok=True)
@@ -522,7 +542,13 @@ def select(
     corpus = _load_json(corpus_path)
     if corpus.get('source_commit') not in {None, commit}:
         raise SelectError('corpus 记录的 Paddle commit 与 source lock 不一致')
-    target, shape = choose_candidate(candidates, corpus=corpus)
+    try:
+        target, shape = choose_candidate(candidates, corpus=corpus)
+    except ExhaustedCorpusError:
+        if write:
+            _persist_exhausted_corpus_halt(state_path, state)
+            raise SelectError(_EXHAUSTED_CORPUS_HALT) from None
+        raise
     if not write:
         return {
             'case_id': _case_id(target),

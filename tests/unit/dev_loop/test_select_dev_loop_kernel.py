@@ -362,3 +362,92 @@ def test_select_resumes_open_case_before_scanning(
     assert result['case_id'] == 'alpha-open'
     assert state['case_id'] == 'alpha-open'
     assert state['phase'] == expected_phase
+
+
+def _prepare_exhausted_select(tmp_path: Path):
+    _, lock_path, commit = _prepare_project(tmp_path)
+    _, candidates = select.collect_candidates(
+        project_root=tmp_path,
+        source_lock_path=lock_path,
+        objective_lock_path=OBJECTIVE,
+    )
+    objective_path = tmp_path / OBJECTIVE
+    objective_path.parent.mkdir(parents=True)
+    objective_path.write_text(OBJECTIVE.read_text(encoding='utf-8'))
+    docs = tmp_path / 'docs/dev-loop'
+    cases_dir = docs / 'cases'
+    work_dir = docs / 'work'
+    cases_dir.mkdir(parents=True)
+    state_path = docs / 'state.json'
+    corpus_path = docs / 'corpus.json'
+    state = {
+        'schema_version': 1,
+        'phase': 'SELECT',
+        'case_id': None,
+        'halt': None,
+        'max_repair_attempts': 3,
+        'source_lock': 'configs/paddle-source.lock.json',
+        'objective_lock': OBJECTIVE.as_posix(),
+    }
+    state_path.write_text(json.dumps(state), encoding='utf-8')
+    corpus_path.write_text(
+        json.dumps(
+            {
+                'schema_version': 1,
+                'source_commit': commit,
+                'cases': [
+                    {
+                        'kernel_name': item[0].kernel_name,
+                        'backend': item[0].backend,
+                        'layout': item[0].layout,
+                        'dtype': item[0].dtype,
+                        'source': item[0].source.as_posix(),
+                        'entry': item[0].entry,
+                        'shape': item[1],
+                    }
+                    for item in candidates
+                ],
+            }
+        ),
+        encoding='utf-8',
+    )
+    return state_path, corpus_path, cases_dir, work_dir, state
+
+
+def test_select_exhausted_corpus_writes_halt_only_when_persisting(tmp_path):
+    state_path, corpus_path, cases_dir, work_dir, original = (
+        _prepare_exhausted_select(tmp_path)
+    )
+
+    with pytest.raises(select.SelectError, match='没有尚未覆盖'):
+        select.select(
+            project_root=tmp_path,
+            state_path=state_path,
+            corpus_path=corpus_path,
+            cases_dir=cases_dir,
+            work_dir=work_dir,
+            write=False,
+        )
+
+    dry_state = json.loads(state_path.read_text(encoding='utf-8'))
+    assert dry_state == original
+    assert list(cases_dir.glob('*.json')) == []
+
+    with pytest.raises(
+        select.SelectError, match='符合 objective 的具体注册已全部覆盖'
+    ):
+        select.select(
+            project_root=tmp_path,
+            state_path=state_path,
+            corpus_path=corpus_path,
+            cases_dir=cases_dir,
+            work_dir=work_dir,
+            write=True,
+        )
+
+    persist_state = json.loads(state_path.read_text(encoding='utf-8'))
+    assert persist_state['halt'] == select._EXHAUSTED_CORPUS_HALT
+    assert persist_state['phase'] == 'GUARD'
+    assert persist_state['case_id'] is None
+    assert list(cases_dir.glob('*.json')) == []
+    assert not work_dir.exists()
