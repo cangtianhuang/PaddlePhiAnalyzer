@@ -62,6 +62,19 @@ class KernelIdentity:
         )
 
 
+@dataclass(frozen=True)
+class SelectionDocuments:
+    target_path: Path
+    target_payload: dict[str, object]
+    card_path: Path
+    card: dict[str, object]
+    state_path: Path
+    state: dict[str, object]
+    corpus_path: Path | None
+    corpus: dict[str, object] | None
+    summary: dict[str, object]
+
+
 def _load_json(path: Path) -> dict[str, object]:
     try:
         payload = json.loads(path.read_text(encoding='utf-8'))
@@ -269,7 +282,7 @@ def choose_candidate(
     return pool[0]
 
 
-def write_selection(
+def build_selection_documents(
     target: KernelTarget,
     shape: str,
     *,
@@ -279,7 +292,7 @@ def write_selection(
     corpus_path: Path,
     cases_dir: Path,
     work_dir: Path,
-) -> dict[str, object]:
+) -> SelectionDocuments:
     lock = load_source_lock(source_lock_path)
     case_id = _case_id(target)
     named = KernelTarget(
@@ -293,20 +306,11 @@ def write_selection(
         entry_type=target.entry_type,
     )
     resolve_kernel_target(lock, named, project_root=project_root)
-    state = _load_json(state_path)
+    state = dict(_load_json(state_path))
     max_attempts = state.get('max_repair_attempts', 3)
     if not isinstance(max_attempts, int) or max_attempts < 1:
         raise SelectError('state.max_repair_attempts 无效')
-    work_dir.mkdir(parents=True, exist_ok=True)
-    cases_dir.mkdir(parents=True, exist_ok=True)
     target_path = work_dir / f'{case_id}.json'
-    target_path.write_text(
-        json.dumps(
-            _target_payload(named, case_id), indent=2, ensure_ascii=False
-        )
-        + '\n',
-        encoding='utf-8',
-    )
     relative_target = target_path.relative_to(project_root).as_posix()
     card = _card(
         named,
@@ -316,23 +320,18 @@ def write_selection(
         max_repair_attempts=max_attempts,
     )
     card_path = cases_dir / f'{case_id}.json'
-    card_path.write_text(
-        json.dumps(card, indent=2, ensure_ascii=False) + '\n',
-        encoding='utf-8',
-    )
     state['phase'] = 'ANALYZE'
     state['case_id'] = case_id
     state['repair_gap_class'] = None
     state['halt'] = None
-    state_path.write_text(
-        json.dumps(state, indent=2, ensure_ascii=False) + '\n',
-        encoding='utf-8',
-    )
-    corpus = _load_json(corpus_path)
+    corpus = dict(_load_json(corpus_path))
     corpus['source_commit'] = lock.commit
     cases = corpus.get('cases')
     if not isinstance(cases, list):
         cases = []
+        corpus['cases'] = cases
+    else:
+        cases = list(cases)
         corpus['cases'] = cases
     record = {
         'case_id': case_id,
@@ -348,18 +347,114 @@ def write_selection(
         if not (isinstance(item, dict) and item.get('case_id') == case_id)
     ]
     cases.append(record)
-    corpus_path.write_text(
-        json.dumps(corpus, indent=2, ensure_ascii=False) + '\n',
+    return SelectionDocuments(
+        target_path=target_path,
+        target_payload=_target_payload(named, case_id),
+        card_path=card_path,
+        card=card,
+        state_path=state_path,
+        state=state,
+        corpus_path=corpus_path,
+        corpus=corpus,
+        summary={
+            'case_id': case_id,
+            'target_path': relative_target,
+            'card_path': card_path.relative_to(project_root).as_posix(),
+            'shape': shape,
+            'kernel_name': named.kernel_name,
+            'entry': named.entry,
+        },
+    )
+
+
+def build_resume_documents(
+    card: dict[str, object],
+    *,
+    project_root: Path,
+    state: dict[str, object],
+    state_path: Path,
+    card_path: Path,
+    work_dir: Path,
+) -> SelectionDocuments:
+    target_rel = str(card.get('target_path') or '')
+    target_path = (
+        project_root / target_rel
+        if target_rel
+        else work_dir / f'{card["case_id"]}.json'
+    )
+    payload = _target_payload(_target_from_card(card), str(card['case_id']))
+    patched_card = dict(card)
+    patched_card['target_path'] = target_path.relative_to(
+        project_root
+    ).as_posix()
+    patched_state = dict(state)
+    patched_state['phase'] = 'ANALYZE'
+    patched_state['case_id'] = card['case_id']
+    return SelectionDocuments(
+        target_path=target_path,
+        target_payload=payload,
+        card_path=card_path,
+        card=patched_card,
+        state_path=state_path,
+        state=patched_state,
+        corpus_path=None,
+        corpus=None,
+        summary={
+            'case_id': card['case_id'],
+            'resumed': True,
+            'card_path': card_path.relative_to(project_root).as_posix(),
+            'target_path': patched_card.get('target_path'),
+            'kernel_name': card.get('kernel_name'),
+        },
+    )
+
+
+def persist_selection_documents(documents: SelectionDocuments) -> None:
+    documents.target_path.parent.mkdir(parents=True, exist_ok=True)
+    documents.card_path.parent.mkdir(parents=True, exist_ok=True)
+    documents.target_path.write_text(
+        json.dumps(documents.target_payload, indent=2, ensure_ascii=False)
+        + '\n',
         encoding='utf-8',
     )
-    return {
-        'case_id': case_id,
-        'target_path': relative_target,
-        'card_path': card_path.relative_to(project_root).as_posix(),
-        'shape': shape,
-        'kernel_name': named.kernel_name,
-        'entry': named.entry,
-    }
+    documents.card_path.write_text(
+        json.dumps(documents.card, indent=2, ensure_ascii=False) + '\n',
+        encoding='utf-8',
+    )
+    documents.state_path.write_text(
+        json.dumps(documents.state, indent=2, ensure_ascii=False) + '\n',
+        encoding='utf-8',
+    )
+    if documents.corpus_path is not None and documents.corpus is not None:
+        documents.corpus_path.write_text(
+            json.dumps(documents.corpus, indent=2, ensure_ascii=False) + '\n',
+            encoding='utf-8',
+        )
+
+
+def write_selection(
+    target: KernelTarget,
+    shape: str,
+    *,
+    project_root: Path,
+    source_lock_path: Path,
+    state_path: Path,
+    corpus_path: Path,
+    cases_dir: Path,
+    work_dir: Path,
+) -> dict[str, object]:
+    documents = build_selection_documents(
+        target,
+        shape,
+        project_root=project_root,
+        source_lock_path=source_lock_path,
+        state_path=state_path,
+        corpus_path=corpus_path,
+        cases_dir=cases_dir,
+        work_dir=work_dir,
+    )
+    persist_selection_documents(documents)
+    return documents.summary
 
 
 def select(
@@ -380,35 +475,17 @@ def select(
     unfinished = _open_unfinished(cases_dir, max_attempts)
     if unfinished is not None:
         card = _load_json(unfinished)
-        target_rel = str(card.get('target_path') or '')
         if write:
-            work_dir.mkdir(parents=True, exist_ok=True)
-            target_path = (
-                project_root / target_rel
-                if target_rel
-                else work_dir / f'{card["case_id"]}.json'
+            documents = build_resume_documents(
+                card,
+                project_root=project_root,
+                state=state,
+                state_path=state_path,
+                card_path=unfinished,
+                work_dir=work_dir,
             )
-            payload = _target_payload(
-                _target_from_card(card), str(card['case_id'])
-            )
-            target_path.parent.mkdir(parents=True, exist_ok=True)
-            target_path.write_text(
-                json.dumps(payload, indent=2, ensure_ascii=False) + '\n',
-                encoding='utf-8',
-            )
-            card['target_path'] = target_path.relative_to(
-                project_root
-            ).as_posix()
-            unfinished.write_text(
-                json.dumps(card, indent=2, ensure_ascii=False) + '\n',
-                encoding='utf-8',
-            )
-            state['phase'] = 'ANALYZE'
-            state['case_id'] = card['case_id']
-            state_path.write_text(
-                json.dumps(state, indent=2, ensure_ascii=False) + '\n',
-                encoding='utf-8',
-            )
+            persist_selection_documents(documents)
+            return documents.summary
         return {
             'case_id': card['case_id'],
             'resumed': True,

@@ -244,6 +244,59 @@ def test_write_selection_emits_session_target_and_card(tmp_path):
     assert _identity(loaded) == _identity(target)
 
 
+def test_build_selection_documents_does_not_write(tmp_path):
+    _, lock_path, _ = _prepare_project(tmp_path)
+    _, candidates = select.collect_candidates(
+        project_root=tmp_path,
+        source_lock_path=lock_path,
+        objective_lock_path=OBJECTIVE,
+    )
+    target, shape = candidates[0]
+    state_path = tmp_path / 'docs/dev-loop/state.json'
+    corpus_path = tmp_path / 'docs/dev-loop/corpus.json'
+    cases_dir = tmp_path / 'docs/dev-loop/cases'
+    work_dir = tmp_path / 'docs/dev-loop/work'
+    state_path.parent.mkdir(parents=True)
+    state_path.write_text(
+        json.dumps(
+            {
+                'schema_version': 1,
+                'phase': 'SELECT',
+                'case_id': None,
+                'max_repair_attempts': 3,
+            }
+        ),
+        encoding='utf-8',
+    )
+    corpus_path.write_text(
+        json.dumps({'schema_version': 1, 'source_commit': None, 'cases': []}),
+        encoding='utf-8',
+    )
+
+    documents = select.build_selection_documents(
+        target,
+        shape,
+        project_root=tmp_path,
+        source_lock_path=lock_path,
+        state_path=state_path,
+        corpus_path=corpus_path,
+        cases_dir=cases_dir,
+        work_dir=work_dir,
+    )
+
+    assert documents.card['status'] == 'open'
+    assert documents.state['phase'] == 'ANALYZE'
+    assert documents.corpus is not None
+    assert documents.target_payload['kernel_name'] == target.kernel_name
+    assert not work_dir.exists()
+    assert not cases_dir.exists()
+    persist_state = json.loads(state_path.read_text(encoding='utf-8'))
+    persist_corpus = json.loads(corpus_path.read_text(encoding='utf-8'))
+    assert persist_state['phase'] == 'SELECT'
+    assert persist_state['case_id'] is None
+    assert persist_corpus['cases'] == []
+
+
 def test_select_resumes_open_case_before_scanning(tmp_path):
     cases_dir = tmp_path / 'cases'
     cases_dir.mkdir()
