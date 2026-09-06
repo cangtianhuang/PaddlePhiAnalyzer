@@ -399,8 +399,13 @@ class _Lowerer:
                         _ir_type(node.type_name),
                         self.meta(node),
                     )
+                function = (
+                    self.unit.qualified_member_name(member)
+                    or member.name
+                    or '<dependent-member>'
+                )
                 return Call(
-                    function=member.name or '<dependent-member>',
+                    function=function,
                     arguments=((tensor,) if tensor is not None else ())
                     + arguments,
                     value_type=_ir_type(node.type_name),

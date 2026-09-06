@@ -42,9 +42,7 @@ def _record_names(record: dict[str, Any]) -> tuple[str, ...]:
     if record.get('kind') == 'function-model':
         target = record.get('target')
         if isinstance(target, dict):
-            values.extend(
-                (target.get('qualified_name'), target.get('signature'))
-            )
+            values.append(target.get('qualified_name'))
         signature = record.get('signature')
         if isinstance(signature, dict):
             values.append(signature.get('name'))

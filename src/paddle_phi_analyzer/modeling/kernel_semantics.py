@@ -665,9 +665,13 @@ def _source_target_name(
         for key, items in bindings.items()
         if any(item.get('evidence_id') == evidence_id for item in items)
     ]
-    if not names:
+    identifiers = [
+        name for name in names if '(' not in name and not name.startswith('<')
+    ]
+    pool = identifiers or names
+    if not pool:
         return None
-    return max(names, key=len)
+    return max(pool, key=lambda name: (name.count('::'), len(name)))
 
 
 def _kernel_closure_inputs(

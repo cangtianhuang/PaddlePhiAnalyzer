@@ -317,6 +317,65 @@ def test_ast_unit_resolves_call_targets_and_relative_locations(tmp_path):
     }
 
 
+def test_ast_unit_qualifies_resolved_namespace_call_targets(tmp_path):
+    source = tmp_path / 'kernel.cc'
+    unit = AstUnit.from_dict(
+        {
+            'source': str(source),
+            'command': ['clang++', 'kernel.cc'],
+            'root': {
+                'kind': 'TranslationUnitDecl',
+                'inner': [
+                    {
+                        'kind': 'NamespaceDecl',
+                        'name': 'library',
+                        'inner': [
+                            {
+                                'kind': 'FunctionDecl',
+                                'name': 'unique_helper',
+                                'id': 'helper',
+                                'type': {'qualType': 'void ()'},
+                            }
+                        ],
+                    },
+                    {
+                        'kind': 'FunctionDecl',
+                        'name': 'Kernel',
+                        'inner': [
+                            {
+                                'kind': 'CompoundStmt',
+                                'inner': [
+                                    {
+                                        'kind': 'CallExpr',
+                                        'inner': [
+                                            {
+                                                'kind': 'DeclRefExpr',
+                                                'name': 'unique_helper',
+                                                'referencedDecl': {
+                                                    'kind': 'FunctionDecl',
+                                                    'name': 'unique_helper',
+                                                    'id': 'helper',
+                                                },
+                                            }
+                                        ],
+                                    }
+                                ],
+                            }
+                        ],
+                    },
+                ],
+            },
+        },
+        project_root=tmp_path,
+    )
+    call = next(node for node in unit.root.walk() if node.kind == 'CallExpr')
+
+    target, resolved, _signature = unit.call_target(call)
+
+    assert target == 'library::unique_helper'
+    assert resolved is True
+
+
 def test_ast_unit_rebases_relative_source_locations(tmp_path):
     unit = AstUnit.from_dict(
         {

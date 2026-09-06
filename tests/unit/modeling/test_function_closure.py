@@ -195,6 +195,54 @@ def test_dependency_closure_matches_namespace_suffix_for_filtered_call():
     )
 
 
+def test_dependency_closure_matches_unique_unqualified_call_to_qualified_model():
+    root = _model('root', calls=(('unique_helper', True),))
+    helper = _model('library::unique_helper')
+    helper['target']['signature'] = 'void (const library::Context &)'
+    helper['signature'] = {
+        'name': 'library::unique_helper',
+        'type': 'void (const library::Context &)',
+    }
+
+    closure = build_dependency_closure(
+        ('artifact-root', root),
+        (('artifact-root', root), ('artifact-helper', helper)),
+    )
+
+    assert closure['status'] == 'observed'
+    assert any(
+        item['target'] == 'library::unique_helper' for item in closure['nodes']
+    )
+    assert not any(
+        item['code'] == 'dependency-model-missing' for item in closure['gaps']
+    )
+
+
+def test_dependency_closure_keeps_ambiguous_unqualified_call_as_gap():
+    root = _model('root', calls=(('shared_helper', True),))
+    first = _model('first::shared_helper')
+    second = _model('second::shared_helper')
+
+    closure = build_dependency_closure(
+        ('artifact-root', root),
+        (
+            ('artifact-root', root),
+            ('artifact-first', first),
+            ('artifact-second', second),
+        ),
+    )
+
+    assert closure['status'] == 'unknown'
+    assert any(
+        item['code']
+        in {'dependency-model-missing', 'dependency-model-conflict'}
+        for item in closure['gaps']
+    )
+    assert not any(
+        item['target'] == 'first::shared_helper' for item in closure['nodes']
+    )
+
+
 def test_dependency_closure_rejects_manual_external_contract():
     root = _model('root', calls=(('library::lookup', True),))
     contract = {

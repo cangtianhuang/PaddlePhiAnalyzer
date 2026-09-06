@@ -16,7 +16,7 @@ import os
 import shutil
 from pathlib import Path
 
-from paddle_phi_analyzer.frontend.clang_ast import ClangAstFrontend
+from paddle_phi_analyzer.frontend.clang_ast import AstUnit, ClangAstFrontend
 from paddle_phi_analyzer.frontend.compile_db import NormalizedCommand
 from paddle_phi_analyzer.modeling.ir import (
     Assign,
@@ -24,6 +24,7 @@ from paddle_phi_analyzer.modeling.ir import (
     BooleanType,
     Call,
     Cast,
+    ExpressionStatement,
     If,
     IntegerLiteral,
     Launch,
@@ -38,7 +39,10 @@ from paddle_phi_analyzer.modeling.ir import (
     Unary,
     Variable,
 )
-from paddle_phi_analyzer.modeling.lowering import lower_function
+from paddle_phi_analyzer.modeling.lowering import (
+    lower_ast_function,
+    lower_function,
+)
 
 CLANG = Path(
     os.environ.get('PADDLE_PHI_CLANG') or shutil.which('clang++') or 'clang++'
@@ -239,6 +243,78 @@ def test_lowering_preserves_named_but_unresolved_template_call(tmp_path):
     assert statement.value.resolved is False
     assert 'UnresolvedLookupExpr' in result.lowered_ast_kinds
     assert result.opaque_ast_kinds == ()
+
+
+def test_lowering_keeps_qualified_names_for_resolved_namespace_calls(tmp_path):
+    source = tmp_path / 'qualified_call.cc'
+    unit = AstUnit.from_dict(
+        {
+            'source': str(source),
+            'command': ['clang++', 'qualified_call.cc'],
+            'root': {
+                'kind': 'TranslationUnitDecl',
+                'inner': [
+                    {
+                        'kind': 'NamespaceDecl',
+                        'name': 'library',
+                        'inner': [
+                            {
+                                'kind': 'CXXRecordDecl',
+                                'name': 'Owner',
+                                'inner': [
+                                    {
+                                        'kind': 'CXXMethodDecl',
+                                        'name': 'resize',
+                                        'id': 'resize',
+                                        'type': {'qualType': 'void ()'},
+                                    }
+                                ],
+                            }
+                        ],
+                    },
+                    {
+                        'kind': 'FunctionDecl',
+                        'name': 'Kernel',
+                        'inner': [
+                            {
+                                'kind': 'CompoundStmt',
+                                'inner': [
+                                    {
+                                        'kind': 'CXXMemberCallExpr',
+                                        'inner': [
+                                            {
+                                                'kind': 'MemberExpr',
+                                                'name': 'resize',
+                                                'referencedMemberDecl': 'resize',
+                                                'inner': [
+                                                    {
+                                                        'kind': 'DeclRefExpr',
+                                                        'type': {
+                                                            'qualType': (
+                                                                'library::Owner &'
+                                                            )
+                                                        },
+                                                    }
+                                                ],
+                                            }
+                                        ],
+                                    }
+                                ],
+                            }
+                        ],
+                    },
+                ],
+            },
+        },
+        project_root=tmp_path,
+    )
+    function = unit.require_function('Kernel')
+    result = lower_ast_function(unit, function)
+    statement = result.function.body[0]
+    assert isinstance(statement, ExpressionStatement)
+    assert isinstance(statement.value, Call)
+    assert statement.value.function == 'library::Owner::resize'
+    assert statement.value.resolved is True
 
 
 def test_lowering_records_plain_reason_for_intentional_type_skip(tmp_path):

@@ -328,6 +328,30 @@ class AstUnit:
         owner = _member_receiver_owner(receiver_type)
         return f'{owner}::{node.name}' if owner else None
 
+    def _referenced_declaration(self, node: AstNode) -> AstNode | None:
+        reference_id = node.referenced_decl_id or node.referenced_member_decl_id
+        if reference_id is None:
+            return None
+        return next(
+            (
+                candidate
+                for candidate in self.root.walk()
+                if candidate.node_id == reference_id
+            ),
+            None,
+        )
+
+    def _qualified_callee_name(self, node: AstNode, fallback: str) -> str:
+        qualified = self.qualified_member_name(node)
+        if qualified:
+            return qualified
+        declaration = self._referenced_declaration(node)
+        if declaration is not None:
+            qualified = self.qualified_function_name(declaration)
+            if qualified:
+                return qualified
+        return fallback
+
     def call_target(self, node: AstNode) -> tuple[str, bool, str | None]:
         """Identify one call, constructor, or member target from an AST node."""
         if node.kind in _CONSTRUCT_KINDS:
@@ -346,9 +370,8 @@ class AstUnit:
                 continue
             name = child.referenced_name or child.name
             if isinstance(name, str) and name:
-                target = self.qualified_member_name(child) or name
                 return (
-                    target,
+                    self._qualified_callee_name(child, name),
                     True,
                     child.type_name or child.canonical_type_name,
                 )
@@ -357,18 +380,21 @@ class AstUnit:
                 continue
             name = child.referenced_name or child.name
             if isinstance(name, str) and name:
-                target = self.qualified_member_name(child) or name
                 return (
-                    target,
+                    self._qualified_callee_name(child, name),
                     child.kind not in _UNRESOLVED_CALLEE_KINDS,
                     child.type_name or child.canonical_type_name,
                 )
         if isinstance(node.referenced_name, str) and node.referenced_name:
-            return node.referenced_name, True, node.callable_type_name
+            return (
+                self._qualified_callee_name(node, node.referenced_name),
+                True,
+                node.callable_type_name,
+            )
         if isinstance(node.name, str) and node.name:
             resolved = node.kind not in _UNRESOLVED_CALLEE_KINDS
             return (
-                node.name,
+                self._qualified_callee_name(node, node.name),
                 resolved,
                 node.type_name or node.canonical_type_name,
             )

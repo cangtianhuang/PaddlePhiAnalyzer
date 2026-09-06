@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from paddle_phi_analyzer.modeling.contracts import build_contract_index
 from paddle_phi_analyzer.modeling.ir import (
     Binary,
     Call,
@@ -176,4 +177,93 @@ def test_unmatched_kernel_call_keeps_dependency_closure_unknown():
     assert any(item['target'] == 'unmatched_target' for item in closure['gaps'])
     assert any(
         gap['code'] == 'kernel-model-dependency-model-missing' for gap in gaps
+    )
+
+
+def _function_model(name, *, calls=(), status='observed', signature=None):
+    return {
+        'kind': 'function-model',
+        'target': {
+            'qualified_name': name,
+            'signature': signature or 'void ()',
+        },
+        'signature': {'name': name, 'type': signature or 'void ()'},
+        'status': status,
+        'gaps': [] if status == 'observed' else [{'code': 'fixture-gap'}],
+        'direct_calls': [
+            {'target': target, 'resolved': resolved}
+            for target, resolved in calls
+        ],
+        'effects': {'direct_call_count': len(calls)},
+    }
+
+
+def test_short_call_binds_unique_qualified_function_model():
+    index = build_contract_index(
+        [
+            (
+                None,
+                _function_model(
+                    'library::unique_helper',
+                    signature='void (const library::Context &)',
+                ),
+            )
+        ]
+    )
+
+    model, gaps = _model(
+        Call(
+            function='unique_helper',
+            arguments=(),
+            value_type=UnknownType('void'),
+            meta=_meta(),
+            resolved=True,
+        ),
+        contracts=index,
+    )
+    closure = model['observations']['dependency_closure']
+
+    assert closure['status'] == 'observed'
+    assert any(
+        item['target'] == 'library::unique_helper' for item in closure['nodes']
+    )
+    assert not any(
+        gap['code'] == 'kernel-model-dependency-model-missing' for gap in gaps
+    )
+    assert not any(
+        item['target'] == 'unique_helper' for item in closure['gaps']
+    )
+
+
+def test_ambiguous_short_call_does_not_bind_conflicting_qualified_models():
+    index = build_contract_index(
+        [
+            (None, _function_model('first::shared_helper')),
+            (None, _function_model('second::shared_helper')),
+        ]
+    )
+
+    model, gaps = _model(
+        Call(
+            function='shared_helper',
+            arguments=(),
+            value_type=UnknownType('void'),
+            meta=_meta(),
+            resolved=True,
+        ),
+        contracts=index,
+    )
+    closure = model['observations']['dependency_closure']
+
+    assert closure['status'] == 'unknown'
+    assert any(
+        gap['code']
+        in {
+            'kernel-model-dependency-model-missing',
+            'kernel-model-dependency-model-conflict',
+        }
+        for gap in gaps
+    )
+    assert not any(
+        item['target'] == 'first::shared_helper' for item in closure['nodes']
     )
