@@ -6,11 +6,7 @@ CLASSIFY 或 RECORD 时若出现偶发思路，作为旁路执行：分析 cache
 
 ## tip 格式
 
-每条一行，以 `- ` 开头：一句话，可执行，不带方案展开。已有相同意思则不重复。
-
-当前已记录、且本循环不得实现的项：
-
-- 分析 cache：按 artifact identity 复用 frontend/modeling 结果，降低重复选核的 Clang 开销。
+每条一行，以 `- ` 开头：一句话，可执行，不带方案展开。已有相同意思则不重复。已写入 `docs/dev-loop/tips.md` 的项本循环不实现。
 
 ## halt
 

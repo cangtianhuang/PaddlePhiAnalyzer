@@ -6,7 +6,7 @@
 
 PaddlePhiAnalyzer 是给智能体用的只读静态分析器。它分析调用方选定的某一个 Paddle PHI Kernel：入口、边界契约、有限路径和证明义务。分析器自己不编译、不跑 GPU、不改 Paddle 源码。Explorer 选择下一步能力，runtime 负责证据、完整性和验收。
 
-正式结果只有四种：`BUG`（证出缺陷）、`CLEAN_REJECT`（危险输入被提前拒绝）、`SUPPORTED_STATIC`（声明范围内义务闭合）、`UNKNOWN`（证据还不够）。`UNKNOWN` 对产品是诚实结论；开发循环会继续补通用能力，直到能给出可交付报告。
+正式结果只有四种：`BUG`（证出缺陷）、`CLEAN_REJECT`（危险输入被提前拒绝）、`SUPPORTED_STATIC`（声明范围内义务闭合）、`UNKNOWN`（证据还不够）。
 
 当前常用工作流：
 
@@ -20,7 +20,7 @@ PaddlePhiAnalyzer 是给智能体用的只读静态分析器。它分析调用�
 2. **无人值守改进分析器**  
    用户说继续开发循环、选核试错、开始 loop 时使用。走
    `plugins/paddle-phi-analyzer/skills/phi-dev-loop/SKILL.md`。  
-   下一轮只读 `docs/dev-loop/STATE.md`。循环会选核、分析、把 `UNKNOWN` 推向缺陷报告，并按需补通用能力。
+   下一轮只读 `docs/dev-loop/STATE.md`。循环会选核、分析、按需补通用能力。
 
 3. **只是了解仓库**  
    架构索引：`docs/architecture/README.md`。领域词表：`CONTEXT.md`。开发环境：`docs/architecture/development-environment.md`。

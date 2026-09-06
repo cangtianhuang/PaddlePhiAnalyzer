@@ -6,7 +6,7 @@
 
 读取 `docs/dev-loop/cases/<case_id>.json`。若 `docs/dev-loop/work/<case_id>.json` 不存在，按卡片字段重写该 target 文件。
 
-新开 high 档子智能体。Prompt 只包含：
+每次新开 session。新开 high 档子智能体。Prompt 只包含：
 
 1. `plugins/paddle-phi-analyzer/skills/analyze-phi-kernel/SKILL.md`（令其自行读取 references）
 2. 本案例 target 路径、objective lock、source/profile lock
@@ -22,8 +22,6 @@
 分析员必须用完当前 capability 里、且不越安全边界的恢复义务（扩 scope、function-model、trusted contract、重跑受影响下游）。可用的恢复路径没走完，卡片不算完成。
 
 会话可以 `session-finalize` 一次 `UNKNOWN`，当作证据快照。案例在 corpus 里保持开放。
-
-分析 cache 尚未实现；每次新 session。不要在分析器里偷偷缓存。
 
 ## 回写卡片
 
