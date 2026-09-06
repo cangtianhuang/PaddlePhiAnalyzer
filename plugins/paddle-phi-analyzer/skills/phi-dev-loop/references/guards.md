@@ -22,7 +22,7 @@ source scripts/workspace-env.sh
 
 ## 红绿门
 
-全绿 → 按状态进入 SELECT / ANALYZE / REPAIR。红项按下面分类，不要一律 `phase=HYGIENE`。
+全绿 → 按 `case_id` / 开放卡片进入 ANALYZE / REPAIR，否则 SELECT。红项按下面分类，不要一律 `phase=HYGIENE`。
 
 ### Halt（HYGIENE 修不了，写 `state.json.halt` 用白话，`phase=GUARD`，停止循环）
 

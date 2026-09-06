@@ -8,7 +8,7 @@
 - 案例卡片保持为该核的最新摘要。
 - `docs/dev-loop/iterations/` 新增一篇短文，文件名 `<日期>-<case_id>.md`。
 - `STATE.md` 用几行人话描述当前相、当前核、halt、下一件该做的事。
-- 关闭案例时 `analyze_rounds_since_hygiene` +1；`phase=SELECT`。halt 时 `phase=GUARD` 且保留 `halt`。
+- 关闭案例时 `analyze_rounds_since_hygiene` +1；`phase=GUARD`。halt 时 `phase=GUARD` 且保留 `halt`。
 
 ## 对人说
 

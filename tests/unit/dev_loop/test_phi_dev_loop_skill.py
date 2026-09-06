@@ -67,6 +67,23 @@ def test_guards_split_toolchain_halt_from_hygiene():
     assert 'toolchain / 环境失败是 halt' in hygiene
 
 
+def test_record_close_case_returns_to_guard_not_select():
+    record = (SKILL_ROOT / 'references' / 'record.md').read_text(
+        encoding='utf-8'
+    )
+    close_lines = [line for line in record.splitlines() if '关闭案例时' in line]
+
+    assert close_lines
+    close = '\n'.join(close_lines)
+    assert 'analyze_rounds_since_hygiene' in close
+    assert '`phase=GUARD`' in close
+    assert (
+        '关闭案例时 `analyze_rounds_since_hygiene` +1；`phase=SELECT`'
+        not in record
+    )
+    assert '`phase=SELECT`' not in close
+
+
 def test_dev_loop_state_files_exist():
     for relative in (
         'STATE.md',
