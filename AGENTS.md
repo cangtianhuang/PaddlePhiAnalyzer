@@ -7,7 +7,7 @@ capability，工具负责安全策略、输入 lineage、artifact hash 和 accep
 第一次交互（你好、询问本项目、还没有明确任务）时，先读
 [docs/agent-onboarding.md](docs/agent-onboarding.md)。
 分析一个已选 Kernel：`plugins/paddle-phi-analyzer/skills/analyze-phi-kernel/SKILL.md`。
-继续开发循环、无人值守改进分析器、选核试错：`plugins/paddle-phi-analyzer/skills/phi-dev-loop/SKILL.md`；磁盘状态在 `docs/dev-loop/STATE.md`。
+继续开发循环：`plugins/paddle-phi-analyzer/skills/phi-dev-loop/SKILL.md`；磁盘状态在 `docs/dev-loop/STATE.md`。
 
 ## 当前迁移状态
 

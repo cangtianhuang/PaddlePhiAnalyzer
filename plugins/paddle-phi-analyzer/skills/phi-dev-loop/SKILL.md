@@ -1,6 +1,6 @@
 ---
 name: phi-dev-loop
-description: 无人值守改进 PaddlePhiAnalyzer。用户说继续开发循环、phi-dev-loop、选核试错时使用。
+description: 无人值守改进 PaddlePhiAnalyzer。用户说继续开发循环、phi-dev-loop 时使用。
 ---
 
 # PHI 开发循环

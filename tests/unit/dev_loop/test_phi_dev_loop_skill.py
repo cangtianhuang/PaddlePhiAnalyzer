@@ -23,12 +23,15 @@ def test_phi_dev_loop_skill_is_discoverable():
     skill = (SKILL_ROOT / 'SKILL.md').read_text(encoding='utf-8')
     agents = Path('AGENTS.md').read_text(encoding='utf-8')
 
+    pointer = agents.split('## 当前迁移状态', 1)[0]
     assert 'name: phi-dev-loop' in skill
-    assert '选核试错' in skill
+    assert '继续开发循环' in skill
     assert 'UNKNOWN' in skill
     assert 'analyze-phi-kernel' in agents
     assert 'phi-dev-loop' in agents
-    assert '继续开发循环' in agents
+    assert '继续开发循环' in pointer
+    assert '选核试错' not in pointer
+    assert '无人值守改进分析器' not in pointer
     assert 'docs/dev-loop/STATE.md' in agents
     assert 'docs/agent-onboarding.md' in agents
     onboarding = Path('docs/agent-onboarding.md').read_text(encoding='utf-8')

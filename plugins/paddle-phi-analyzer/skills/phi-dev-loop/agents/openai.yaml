@@ -1,4 +1,4 @@
 interface:
   display_name: "PHI 开发循环"
-  short_description: "选核试错、把 UNKNOWN 推向缺陷报告、补通用能力"
+  short_description: "继续开发循环、把 UNKNOWN 推向缺陷报告、补通用能力"
   default_prompt: "读取 docs/dev-loop/STATE.md 和 docs/dev-loop/state.json，按 phi-dev-loop 继续一轮开发循环。"

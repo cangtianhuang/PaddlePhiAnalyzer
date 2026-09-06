@@ -18,7 +18,7 @@ PaddlePhiAnalyzer 是给智能体用的只读静态分析器。它分析调用�
    `examples/targets/load-gpu-float.json` 只是回归夹具，不是默认分析对象。
 
 2. **无人值守改进分析器**  
-   用户说继续开发循环、选核试错、开始 loop 时使用。走
+   用户说继续开发循环时使用。走
    `plugins/paddle-phi-analyzer/skills/phi-dev-loop/SKILL.md`。  
    下一轮只读 `docs/dev-loop/STATE.md`。循环会选核、分析、按需补通用能力。
 
