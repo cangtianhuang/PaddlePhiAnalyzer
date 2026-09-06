@@ -70,6 +70,7 @@ def test_dispatch_task_tier_table():
     assert table['REPAIR'] == 'high'
     assert table['HYGIENE 删除/文档'] == 'mid'
     assert table['HYGIENE 加深模块'] == 'high'
+    assert 'REVIEW' not in table
 
 
 def test_dispatch_prompt_must_name_tier():

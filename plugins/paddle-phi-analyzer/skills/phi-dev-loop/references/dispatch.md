@@ -11,7 +11,7 @@ Loop 智能体把工作交给子智能体。分析与修复必须新开，不 re
 | 档 | 何时 | 主机提示 |
 |---|---|---|
 | `low` | 跑命令、跑选核脚本、读大量文件、写卡片/迭代说明、追加 tip | 最便宜的模型；推理强度最低 |
-| `mid` | 对照卡片分流、删死代码、对齐文档、code-review | 默认模型 |
+| `mid` | 对照卡片分流、删死代码、对齐文档 | 默认模型 |
 | `high` | Explorer 分析、补通用能力、加深模块、halt 级设计 | 最强可用模型 |
 
 Grok Build 若只能在 `grok-4.5` / `grok-4.6` 中选：`low` 用 `grok-4.5`，`mid` 省略以继承，`high` 用 `grok-4.6`。
@@ -29,7 +29,6 @@ Grok Build 若只能在 `grok-4.5` / `grok-4.6` 中选：`low` 用 `grok-4.5`，
 | HYGIENE 加深模块 | `high` | hygiene.md、codebase-design | 提交哈希 |
 | EXPERIMENT | `low` | experiment.md | 0..n 条 tip，或 halt |
 | RECORD | `low` | record.md | 更新后的 STATE |
-| REVIEW | `mid` | code-review | 硬伤列表 |
 
 Prompt 只粘贴该相 reference。不要把本循环全文塞进子智能体。
 
