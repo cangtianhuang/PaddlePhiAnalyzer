@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import json
 from pathlib import Path
 
 SKILL_ROOT = Path('plugins/paddle-phi-analyzer/skills/phi-dev-loop')
@@ -96,3 +97,15 @@ def test_dev_loop_state_files_exist():
     ):
         assert (DOCS_ROOT / relative).is_file()
     assert '分析 cache' in (DOCS_ROOT / 'tips.md').read_text(encoding='utf-8')
+
+
+def test_consecutive_repair_commits_stays_deleted():
+    state = json.loads((DOCS_ROOT / 'state.json').read_text(encoding='utf-8'))
+    repair = (SKILL_ROOT / 'references' / 'repair.md').read_text(
+        encoding='utf-8'
+    )
+
+    assert 'consecutive_repair_commits' not in state
+    assert 'consecutive_repair_commits' not in repair
+    assert 'max_repair_attempts' in state
+    assert 'analyze_rounds_since_hygiene' in state
