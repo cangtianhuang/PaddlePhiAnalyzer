@@ -1,28 +1,38 @@
 # 首次进入
 
-完成条件：已用白话说明本项目做什么、列出可用工作流和怎么启动，并询问下一步。用户已给出明确任务时跳过本文，直接走对应 skill。
+完成条件：已用日常语言说明本项目做什么、列出可用工作、怎么启动，并询问下一步。用户已经给出明确任务时跳过本文，直接走对应技能。
 
 ## 对用户说什么
 
-PaddlePhiAnalyzer 是给智能体用的只读静态分析器。它分析调用方选定的某一个 Paddle PHI Kernel：入口、边界契约、有限路径和证明义务。分析器自己不编译、不跑 GPU、不改 Paddle 源码。Explorer 选择下一步能力，runtime 负责证据、完整性和验收。
+PaddlePhiAnalyzer 是给智能体用的只读静态分析器。它分析调用方选定的某一个 Paddle 算子实现：入口、边界约定、有限路径，以及这次必须证明的事项。分析器自己不编译、不跑 GPU、不改 Paddle 源码。你（或智能体）决定下一步做什么；工具负责：不许改源码、把每份证据存下来、最后对照验收标准给结论。证据不够就说证据不足，不能说通过。
 
-正式结果只有四种：`BUG`（证出缺陷）、`CLEAN_REJECT`（危险输入被提前拒绝）、`SUPPORTED_STATIC`（声明范围内义务闭合）、`UNKNOWN`（证据还不够）。
+正式结果只有四种。对人先说意思，机器值放在后面：
 
-当前常用工作流：
+| 对人说 | 机器值 | 意思 |
+|---|---|---|
+| 证出缺陷 | `BUG` | 有确定证据：一条说得通的路径打破了通用边界约定 |
+| 危险输入被提前拦住 | `CLEAN_REJECT` | 危险输入在做危险操作之前就被代码拒绝或报错 |
+| 这次要证明的事项都闭合了 | `SUPPORTED_STATIC` | 只覆盖本次声明的范围；不是任意输入都正确，也不是 GPU 上跑得对 |
+| 证据不足 | `UNKNOWN` | 还有必要事项没补上。这是正式结果，不是工具崩溃 |
 
-1. **分析一个已选定的 Kernel**  
-   用户给出 target（或同意用某个夹具）时使用。走
+当前常用工作：
+
+1. **分析一个已选定的算子实现**  
+   用户给出分析对象（或同意用某个示例）时使用。走
    `plugins/paddle-phi-analyzer/skills/analyze-phi-kernel/SKILL.md`。  
-   先检查环境：`scripts/bootstrap-agent-environment.sh --check`，再
-   `session-create`（必须显式传入 source lock、target、profile lock、objective lock）。  
-   `examples/targets/load-gpu-float.json` 只是回归夹具，不是默认分析对象。
+   先检查环境：`scripts/bootstrap-agent-environment.sh --check`，再新建一次分析任务（必须显式传入源码版本锁定、分析对象、编译环境锁定、验收标准锁定）。  
+   `examples/targets/load-gpu-float.json` 只是示例，不是默认分析对象。
 
-2. **无人值守改进分析器**  
+2. **改进分析器本身**  
    用户说继续开发循环时使用。走
    `plugins/paddle-phi-analyzer/skills/phi-dev-loop/SKILL.md`。  
-   下一轮只读 `docs/dev-loop/STATE.md`。循环会选核、分析、按需补通用能力。
+   下一轮只读 `docs/dev-loop/STATE.md`。循环会选一个算子、分析、按需补通用能力。
 
 3. **只是了解仓库**  
-   架构索引：`docs/architecture/README.md`。领域词表：`CONTEXT.md`。开发环境：`docs/architecture/development-environment.md`。
+   架构索引：`docs/architecture/README.md`。词表：`CONTEXT.md`。开发环境：`docs/architecture/development-environment.md`。
 
-介绍结束时问一句：要分析某个核、启动开发循环，还是先看文档。未选定之前不要创建 session，也不要改代码。
+介绍结束时问一句：要分析某个算子、启动开发循环，还是先看文档。未选定之前不要创建分析任务，也不要改代码。
+
+## 对用户说话时怎么讲
+
+用日常语言。机器标识第一次出现时用一句话解释。结论先说人话，再给出机器值。不要把内部实现词当作对话词。

@@ -1,45 +1,39 @@
 # 术语表
 
-## Explorer
+对人说话时用日常语言。下面每个词给出人话和机器标识。
 
-负责理解任务、选择 capability、解释 claim 和决定是否继续探索的外部 Agent。Explorer
-不能修改安全 policy、伪造 artifact 或直接改写正式结果。
+## 分析助手
 
-## Session
+负责理解任务、选择下一步、解释判断和决定是否继续的外部智能体。它不能修改安全规则、伪造证据或直接改写正式结果。机器角色常写作 Explorer。
 
-绑定单个 target、Paddle commit、profile、环境和 acceptance objective 的分析上下文。
-一个 session 可以包含多个探索分支，但不能切换 target 或版本。
+## 分析任务
 
-## Scope
+绑定单个分析对象、Paddle 提交、编译环境、运行环境和验收标准的分析上下文。一次任务可以包含多个探索分支，但不能切换对象或版本。机器标识是 `session`。
 
-session 当前允许读取的源码、配置、include、模板实例和外部边界集合。scope 扩展必须
-通过 capability、留下理由和预算。
+## 允许阅读的源码范围
 
-## Artifact
+当前允许读取的源码、配置、头文件、模板实例和外部边界集合。扩大范围必须通过分析步骤、留下理由和数量上限。机器标识是 `scope`。
 
-由输入 refs、工具版本、环境 fingerprint、schema、规范化参数和内容 hash 确定的不可变
-结构化资料。artifact 可以被多个 session 引用，但必须重新校验 lineage。
+## 证据记录
 
-## Claim
+由输入引用、工具版本、环境校验值、格式约定、规范化参数和内容校验码确定的不可改结构化资料。同一份证据可以被多次任务引用，但必须重新校验来源链条。机器标识是 `artifact`。
 
-关于源码或分析结果的结构化声明。`observed`、`derived`、`proved` 可以进入 acceptance；
-`agent_assertion` 只能作为解释材料。
+## 判断
 
-## Gap
+关于源码或分析结果的结构化声明。直接看到的、推出来的、证出来的可以进入验收；智能体自己的口头解释只能作为说明材料。机器标识是 `claim`。
 
-阻止某项证明义务闭合的结构化缺口。Gap 必须说明代码、证据、影响义务和可能的恢复能力。
+## 缺口
 
-## Capability
+挡住某项必须证明事项的结构化缺口。缺口必须说明代码、证据、影响事项和可能的恢复步骤。机器标识是 `gap`。
 
-一个声明输入、输出、effects、限制和失败模式的确定性工具 adapter。Runtime 负责验证
-capability contract，Explorer 决定调用时机。
+## 分析步骤
 
-## Acceptance objective
+一个声明输入、输出、副作用、限制和失败形态的确定性工具。分析引擎负责验证说明书，智能体决定调用时机。机器标识是 `capability`。
 
-版本化的分析目标和 proof obligations。不同探索路径可以达到同一 objective；缺少义务
-不能产生 `SUPPORTED_STATIC`。
+## 验收标准
 
-## Review artifact
+版本化的分析目标和必须证明的事项。不同探索路径可以达到同一标准；缺少事项不能产生「这次要证明的事项都闭合了」。机器标识是 `objective`。
 
-可选的独立复核资料，只能追加引用、疑问和意见，不能覆盖原始 claim，也不阻塞 `UNKNOWN`
-报告的 finalize。
+## 复核意见
+
+可选的独立复核资料，只能追加引用、疑问和意见，不能覆盖原始判断，也不阻塞把「证据不足」正式收尾。

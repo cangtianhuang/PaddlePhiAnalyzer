@@ -13,7 +13,7 @@ from paddle_phi_analyzer.frontend.target import descriptor_from_path
 PROJECT_ROOT = Path(__file__).parents[3]
 
 
-def test_kernel_discovery_returns_stable_generic_targets(tmp_path):
+def test_kernel_discovery_returns_stable_targets(tmp_path):
     source = tmp_path / 'registrations.cu'
     source.write_text(
         (PROJECT_ROOT / 'tests/fixtures/registrations.cu').read_text(

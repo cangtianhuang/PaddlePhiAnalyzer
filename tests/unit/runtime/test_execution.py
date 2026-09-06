@@ -7,6 +7,7 @@ import pytest
 
 from paddle_phi_analyzer.runtime.capabilities import (
     CapabilityDescriptor,
+    CapabilityInputSpec,
     CapabilityOutputSpec,
     CapabilityRegistry,
 )
@@ -477,8 +478,8 @@ def test_execution_uses_named_bindings_and_commits_blocked_attempts(tmp_path):
             capability_id='probe.bound',
             version='1',
             description='named binding fixture',
-            consumes=('source-evidence',),
-            produces=('probe',),
+            inputs=(CapabilityInputSpec('evidence', ('source-evidence',)),),
+            outputs=(CapabilityOutputSpec('probe', ('probe-v1',)),),
         ),
         handler,
     )

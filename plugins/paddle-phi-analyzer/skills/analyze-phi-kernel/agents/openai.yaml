@@ -1,4 +1,4 @@
 interface:
-  display_name: "Explore PHI Kernel"
-  short_description: "使用动态 capability 和证据图分析固定版本的 PHI Kernel"
-  default_prompt: "创建固定 target/commit/profile 的 Explorer session，查询 capability registry，按证据和 gap 动态探索，并保留所有未知项。"
+  display_name: "分析 PHI 算子"
+  short_description: "对锁定版本的某一个算子实现做只读静态分析"
+  default_prompt: "新建一次分析任务，锁定分析对象、源码版本、编译环境和验收标准。查询已登记步骤，按当前证据和缺口选择下一步，并保留所有未知项。"

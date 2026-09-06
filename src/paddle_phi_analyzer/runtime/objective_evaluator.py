@@ -36,23 +36,14 @@ RuleEvaluator = Callable[[ObjectiveEvaluationContext], RuleEvaluation]
 
 
 def _reference_id(reference: Mapping[str, object]) -> str:
-    """Read the stable ID from any stage-specific artifact reference."""
-    for key in ('artifact_id', 'contract_id', 'path_id', 'proof_id'):
-        value = reference.get(key)
-        if isinstance(value, str) and value:
-            return value
-    return ''
+    """Read the evidence ID from a current artifact reference."""
+    value = reference.get('artifact_id')
+    return value if isinstance(value, str) else ''
 
 
 def _semantic_complete(context: ObjectiveEvaluationContext) -> RuleEvaluation:
     semantic = context.semantic
     model = semantic.get('kernel_model')
-    if (
-        not isinstance(model, dict)
-        and semantic.get('analysis_format')
-        == 'generic-kernel-semantic-model-v1'
-    ):
-        model = semantic
     complete = (
         isinstance(semantic.get('coverage'), dict)
         and semantic['coverage'].get('complete') is True
@@ -241,7 +232,7 @@ def evaluate_objectives(
         )
     )
     return {
-        'format': 'proof-v2',
+        'format': 'proof-v1',
         'eligible': eligible,
         'result': result,
         'scope': 'objective-contracts',
@@ -256,4 +247,9 @@ def evaluate_objectives(
             if eligible
             else f'{len(blockers)} objective obligations remain unresolved'
         ),
+        'evidence': {
+            'semantic': dict(context.semantic_ref),
+            'contracts': dict(context.contracts_ref),
+            'paths': dict(context.paths_ref),
+        },
     }

@@ -26,7 +26,7 @@ REPORT_SCHEMA_VERSION = 1
 REPORT_FORMAT = 'analysis-report-v1'
 
 
-class GenericReportError(ValueError):
+class ReportError(ValueError):
     pass
 
 
@@ -71,11 +71,11 @@ def build_report_record(
     try:
         projection = validate_proof_evidence(proof_record)
     except EvidenceProjectionError as error:
-        raise GenericReportError(str(error)) from error
+        raise ReportError(str(error)) from error
     evidence = proof_record.get('evidence')
     semantic = evidence.get('semantic') if isinstance(evidence, dict) else None
     if not isinstance(semantic, dict):
-        raise GenericReportError('通用证明缺少语义证据引用')
+        raise ReportError('证明缺少语义证据引用')
     obligations = projection['obligations']
     blockers = projection['blockers']
     proof_provenance = proof_record.get('evidence_provenance')
@@ -88,21 +88,21 @@ def build_report_record(
                     evidence.get('contracts')
                     if isinstance(evidence, dict)
                     else None,
-                    contract_reference.get('contract_id'),
+                    contract_reference.get('artifact_id'),
                 ),
                 (
                     'paths',
                     evidence.get('paths')
                     if isinstance(evidence, dict)
                     else None,
-                    path_reference.get('path_id'),
+                    path_reference.get('artifact_id'),
                 ),
             )
         )
     provenance = [
         *proof_provenance,
         *project_evidence_provenance(
-            (('proof', proof_reference, proof_reference.get('proof_id')),)
+            (('proof', proof_reference, proof_reference.get('artifact_id')),)
         ),
         *[
             {
@@ -191,7 +191,7 @@ def build_report_record(
         'format': REPORT_FORMAT,
         'result': proof_record.get('result', 'unknown'),
         'scope': proof_record.get('scope'),
-        'claim': proof_record.get('claim'),
+        'reason': proof_record.get('reason'),
         'semantic': semantic,
         'artifacts': {
             'contracts': contract_reference,

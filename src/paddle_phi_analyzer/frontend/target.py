@@ -1,19 +1,15 @@
-"""Generic analysis target descriptors with project-root path safety."""
+"""Path-safe descriptors for files listed inside an analysis task."""
 
 from __future__ import annotations
 
 import hashlib
-import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
-
-from .workspace import KernelTarget
 
 TARGET_SCHEMA_VERSION = 1
 _SAFE_ID = re.compile(r'^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$')
-_KINDS = {'file', 'directory', 'kernel'}
+_DEFAULT_RULE_SET = 'inventory-path-v1'
 
 
 class TargetDescriptorError(ValueError):
@@ -32,7 +28,7 @@ class TargetDescriptor:
     layout: str | None = None
     dtype: str | None = None
     paddle_commit: str | None = None
-    rule_set: str = 'generic-file-v1'
+    rule_set: str = _DEFAULT_RULE_SET
 
     def to_dict(self, project_root: Path) -> dict[str, object]:
         try:
@@ -54,49 +50,6 @@ class TargetDescriptor:
             'rule_set': self.rule_set,
         }
 
-    @classmethod
-    def from_kernel(
-        cls, target: KernelTarget, *, project_root: Path
-    ) -> TargetDescriptor:
-        return cls(
-            target_id=target.target_id,
-            kind='kernel',
-            path=(project_root / '.workspace/paddle' / target.source).resolve(),
-            language='cuda',
-            kernel_name=target.kernel_name,
-            entry=target.entry,
-            backend=target.backend,
-            layout=target.layout,
-            dtype=target.dtype,
-            paddle_commit=None,
-            rule_set='generic-kernel-v1',
-        )
-
-
-def _object(path: Path) -> dict[str, Any]:
-    try:
-        payload = json.loads(path.read_text(encoding='utf-8'))
-    except FileNotFoundError as error:
-        raise TargetDescriptorError(f'目标配置不存在：{path}') from error
-    except (OSError, UnicodeError, json.JSONDecodeError) as error:
-        raise TargetDescriptorError(f'目标配置无法读取：{path}') from error
-    if not isinstance(payload, dict):
-        raise TargetDescriptorError('目标配置根节点必须是对象')
-    if payload.get('schema_version') != TARGET_SCHEMA_VERSION:
-        raise TargetDescriptorError('仅支持目标 schema_version=1')
-    return payload
-
-
-def _text(
-    payload: dict[str, Any], field: str, *, optional: bool = False
-) -> str | None:
-    value = payload.get(field)
-    if optional and value is None:
-        return None
-    if not isinstance(value, str) or not value:
-        raise TargetDescriptorError(f'目标字段无效：{field}')
-    return value
-
 
 def _project_path(project_root: Path, value: str, field: str) -> Path:
     relative = Path(value)
@@ -106,54 +59,6 @@ def _project_path(project_root: Path, value: str, field: str) -> Path:
     if not path.is_relative_to(project_root.resolve()):
         raise TargetDescriptorError(f'{field} 必须位于项目目录内')
     return path
-
-
-def load_target_descriptor(
-    path: Path, *, project_root: Path
-) -> TargetDescriptor:
-    payload = _object(path)
-    target_id = _text(payload, 'target_id')
-    assert target_id is not None
-    if _SAFE_ID.fullmatch(target_id) is None:
-        raise TargetDescriptorError(f'target_id 不安全：{target_id}')
-    kind = _text(payload, 'kind')
-    assert kind is not None
-    if kind not in _KINDS:
-        raise TargetDescriptorError(f'不支持的目标类型：{kind}')
-    path_value = _text(payload, 'path')
-    assert path_value is not None
-    target_path = _project_path(project_root.resolve(), path_value, 'path')
-    language = _text(payload, 'language') or 'unknown'
-    kernel_name = _text(payload, 'kernel_name', optional=True)
-    entry = _text(payload, 'entry', optional=True)
-    backend = _text(payload, 'backend', optional=True)
-    layout = _text(payload, 'layout', optional=True)
-    dtype = _text(payload, 'dtype', optional=True)
-    commit = _text(payload, 'paddle_commit', optional=True)
-    rule_set = _text(payload, 'rule_set', optional=True) or 'generic-file-v1'
-    if kind == 'kernel' and not entry:
-        raise TargetDescriptorError('kernel 目标必须指定 entry')
-    if kind == 'kernel' and not kernel_name:
-        raise TargetDescriptorError('kernel 目标必须指定 kernel_name')
-    if kind != 'kernel' and any(
-        value is not None for value in (kernel_name, backend, layout, dtype)
-    ):
-        raise TargetDescriptorError(
-            '非 kernel 目标不能指定 backend/layout/dtype'
-        )
-    return TargetDescriptor(
-        target_id=target_id,
-        kind=kind,
-        path=target_path,
-        language=language,
-        kernel_name=kernel_name,
-        entry=entry,
-        backend=backend,
-        layout=layout,
-        dtype=dtype,
-        paddle_commit=commit,
-        rule_set=rule_set,
-    )
 
 
 def descriptor_from_path(
@@ -186,5 +91,5 @@ def descriptor_from_path(
         kind=kind,
         path=target_path,
         language=language,
-        rule_set='generic-file-v1',
+        rule_set=_DEFAULT_RULE_SET,
     )

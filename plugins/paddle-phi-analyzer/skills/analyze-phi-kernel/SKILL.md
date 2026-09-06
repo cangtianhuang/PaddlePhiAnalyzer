@@ -1,11 +1,11 @@
 ---
 name: analyze-phi-kernel
-description: 使用 PaddlePhiAnalyzer 的 Explorer session、capability registry 和不可变证据图分析固定版本的 Paddle PHI Kernel。
+description: 使用分析任务、已登记步骤和不可改证据图，分析固定版本的 Paddle 算子实现。
 ---
 
-# Explorer 分析 PHI Kernel
+# 分析一个 Paddle 算子实现
 
-从仓库根目录开始，先读取 `AGENTS.md` 和本 Skill 的参考资料，并检查 Agent 环境：
+从仓库根目录开始，先读取 `AGENTS.md` 和本技能的参考资料，并检查环境：
 
 ```bash
 scripts/bootstrap-agent-environment.sh --check
@@ -17,20 +17,20 @@ scripts/bootstrap-agent-environment.sh --check
 scripts/bootstrap-agent-environment.sh --install
 ```
 
-检查通过后加载唯一 workspace Python 和原生工具链：
+检查通过后加载唯一工作区 Python 和原生工具链：
 
 ```bash
 source .workspace/venv/bin/activate
 source scripts/workspace-env.sh
 ```
 
-环境检查和加载完成后，默认只有一个 Explorer
-角色；不要创建固定的执行者/复核者链，也不要假设某条阶段顺序适用于所有实现。
+环境检查和加载完成后，默认只有一个分析助手角色；不要创建固定的执行者或复核者链，也不要假设某条阶段顺序适用于所有实现。
 
-## Session
+对用户说话用日常语言。结论先说人话，再给出机器值。
 
-创建 session 时固定调用方显式选择的 target、Paddle commit、header profile、workspace environment
-和一个或多个 objective contract：
+## 分析任务
+
+创建任务时固定调用方显式选择的分析对象、Paddle 提交、编译环境、运行环境，和一个或多个验收标准：
 
 ```bash
 plugins/paddle-phi-analyzer/scripts/phi-tool session-create \
@@ -41,11 +41,11 @@ plugins/paddle-phi-analyzer/scripts/phi-tool session-create \
   --project-root .
 ```
 
-仓库不设置默认 target、profile 或 objective，也不会自动发现 `phi::LoadKernel`。上面的 LoadKernel
-文件只是 regression fixture。继续工作前使用 `session-status` 和 `session-snapshot`。一个 session 只绑定一个 target；
-共享实现通过 scope capability 显式加入，不切换目标或 commit。
+仓库不设置默认分析对象、编译环境或验收标准，也不会自动发现某个算子。上面的文件只是示例。继续工作前使用 `session-status` 和 `session-snapshot`。一次任务只绑定一个分析对象；共享实现通过扩大源码范围显式加入，不切换对象或提交。
 
-## Explorer 决策
+不认识的任务文件版本按错误拒绝。创建新任务时必须重新显式提供全部身份和验收标准锁定。
+
+## 选择下一步
 
 先查询：
 
@@ -53,104 +53,48 @@ plugins/paddle-phi-analyzer/scripts/phi-tool session-create \
 plugins/paddle-phi-analyzer/scripts/phi-tool capabilities
 ```
 
-根据当前 artifact heads、claims 和 gaps 选择 capability。当前可用能力包括
-`scope.expand`、`frontend.inventory`、`frontend.kernel-discover`、`frontend.ast-build`、
-`modeling.semantic-lower`、`analysis.boundary-contracts`、`analysis.symbolic-paths`、
-`analysis.proof`、`report.analysis`、`analysis.acceptance`、`evidence.conflict`、
-`evidence.reconcile` 和可选 `evidence.review`。通过 `capability-invoke --input execution.json`
-调用时，文件根对象必须使用显式 `parameters` 和 `inputs` 字段；`inputs` 将参数名绑定到
-artifact ID，不能再把 artifact ID 放在任意 `*_artifact` 字段中等待 runtime 扫描。每次调用都记录 capability、输入 JSON、
-输出 JSON、actor、理由、预算、artifact refs 和 gap。不要把 capability 的
-推荐顺序当作强制流程；工具 precondition、scope、effects 和 lineage 是真正约束。
+根据当前最新证据、判断和缺口选择步骤。通过 `capability-invoke --input execution.json` 调用时，文件根对象必须使用 `parameters` 和 `inputs`；`inputs` 将参数名接到证据编号。每次调用都记录步骤、输入、输出、调用者、理由、数量上限、证据引用和缺口。不要把推荐顺序当作强制流程；真正约束是前置条件、源码范围、副作用和来源链条。
 
-`frontend.kernel-discover` 对具体 `PD_REGISTER_KERNEL`/`PD_REGISTER_GENERAL_KERNEL` 生成
-确定性 variant；`PD_REGISTER_KERNEL_FOR_ALL_BACKEND_DTYPE` 和
-`PD_REGISTER_KERNEL_FOR_ALL_DTYPE` 依赖 Paddle 宏展开，当前不会猜测 backend/dtype，
-而是记录源码位置和参数的 unresolved diagnostic。Explorer 可以据此扩展 scope、选择实际
-backend/dtype 配置或切换其他证据能力；不能把缺失 variant 当成没有注册。
+`frontend.kernel-discover` 对具体 `PD_REGISTER_KERNEL`/`PD_REGISTER_GENERAL_KERNEL` 生成可重复变体；依赖宏展开才能确定后端或数据类型的注册，不猜测缺失变体，而是记录源码位置和未解析诊断。智能体可以据此扩大源码范围、选择实际后端/数据类型配置或切换其他证据步骤；不能把缺失变体当成没有注册。
 
-`analysis.boundary-contracts` 消费 `semantic-model` artifact，并将输入、shape、dtype、
-调用、条件、内存和 launch 事实归一化为 `boundary-contracts` artifact。无法从语义证据
-观察到的契约保留为 `unknown` 和 gap；Explorer 可以先补充语义或依赖证据，再重试该能力。
+`analysis.boundary-contracts` 消费语义模型证据，并将输入、形状、数据类型、调用、条件、内存和启动事实整理为边界约定证据。无法从语义证据观察到的约定保留为未知和缺口。
 
-当 semantic model 的 `observations.integer_operations` 出现时，检查每项的整数域、数学范围
-和 status。`unknown` 表示溢出、除零、符号变化或 narrowing cast 尚未证明；boundary artifact
-会把它保留为 `integer-range` unknown contract 和 blocking gap。Explorer 应补充输入范围或
-转换证据后再选择后续能力，不能仅凭目标位宽将它提升为 observed。
+当语义模型出现整数运算观察时，检查每项的整数域、数学范围和状态。未知表示溢出、除零、符号变化或收窄转换尚未证明。智能体应补充输入范围或转换证据后再选择后续步骤。
 
-当 semantic model 的 `observations.loop_summaries` 出现时，检查每项的初始化、更新、归纳变量、
-`iteration_bound` 和 `invariants`。只有常量步长、比较方向、终止值和机器整数域全部有证据时，
-才能接受 `observed`；动态上界、缺失更新或终止溢出必须保留为 `loop-bound`/`loop-invariant`
-unknown contract。symbolic paths 不会静默展开无限迭代，Explorer 应依据 gap 补充控制流/范围
-证据或选择其他 capability。
+当语义模型出现循环摘要时，检查每项的初始化、更新、归纳变量、迭代上界和不变式。只有常量步长、比较方向、终止值和机器整数域全部有证据时，才能接受为已观察到。符号路径不会静默展开无限迭代。
 
-当 semantic model 的 `observations.memory_ranges` 出现时，分别检查 `bytes`、`offset` 和
-`capacity` 的 status、range、参数位置和 reason。非负 bytes 参数范围可以作为 observed evidence，
-但 offset 需要显式参数，capacity 需要 pointer provenance、allocation size 和 lifetime；不能把
-`cudaMemcpy`/`malloc` 的长度参数直接提升为安全访问结论。unknown 项会生成对应的 blocking
-contract gap，Explorer 应补充范围或来源证据后再选择后续 capability。
+当语义模型出现内存范围观察时，分别检查字节数、偏移和容量的状态、范围、参数位置和原因。非负字节参数范围可以作为已观察证据，但偏移需要显式参数，容量需要指针来源、分配大小和生命周期。
 
-当 semantic model 的 `observations.launch_contracts` 出现时，检查 grid/block 每一维的范围和
-`thread_indices`。正数维度只是 launch geometry evidence；`threadIdx`、`blockIdx`、`blockDim`
-和 `gridDim` 的覆盖关系、同步与访问边界仍须单独证明。对应的 `launch-geometry`、
-`launch-dimension`、`thread-index` unknown contract 不得被 launch 参数本身消除。
+当语义模型出现启动约定时，检查网格/线程块每一维的范围和线程号。正数维度只是启动几何证据；线程号、块号与访问边界仍须单独证明。
 
-当 semantic model 的 `observations.dependency_closure` 出现时，检查每个节点的 boundary、
-status，以及 `external_boundaries` 与 `gaps`。只有 internal model 和可信 public contract
-的传递状态全部 observed、且无 missing model/cycle 时，closure 才可视为 observed；direct
-call resolved 不足以闭合 dependency proof。Explorer 应据此补模型、补外部契约、扩 scope
-或切换 evidence capability。
+当语义模型出现依赖汇总时，检查每个节点的边界、状态，以及外部边界与缺口。只有内部模型和可信公开约定的传递状态全部已观察到、且无缺失模型或环时，汇总才可视为已观察到。直接调用已解析不足以闭合依赖证明。
 
-`analysis.symbolic-paths` 绑定 `semantic-model` 和 `boundary-contracts` artifact，枚举有限
-分支并记录 Z3 `sat`/`unsat`/`unknown`。`sat` 只代表路径约束可满足，`safety` 仍是
-`unknown`；路径预算、表达式翻译、循环上界或契约缺口会继续传播。
+`analysis.symbolic-paths` 绑定语义模型和边界约定，枚举有限分支并记录求解器结果。有解只代表路径约束可满足，安全仍是未知；路径数量上限、表达式翻译、循环上界或约定缺口会继续传播。
 
-`analysis.proof` 绑定 semantic、boundary 和 symbolic-path artifact，并读取 session 中物化的
-objective bindings，逐项执行 contract 声明的 rule。obligation 使用
-`<objective_id>:<obligation_id>` 命名空间；未知 rule 产生 `objective-rule-unsupported` gap，
-结果保持 `unknown`。它可以返回 `supported_static` 或 `unknown`；后者必须包含可恢复的
-blocker/gap，不得被 Explorer 改写为通过。
+`analysis.proof` 绑定语义、边界和符号路径证据，并读取任务中物化的验收标准，逐项执行标准声明的规则。事项编号使用 `验收标准编号:事项编号`。未知规则产生缺口，结果保持证据不足。智能体不得把证据不足改写为通过。
 
-`report.analysis` 消费 contract/path/proof artifact，生成包含 JSON、Markdown、结果、
-obligations 和 blocker 的 immutable report artifact。报告只是证据呈现，不改变上游结论或
-删除 gap。
+`report.analysis` 消费约定、路径和证明证据，生成包含 JSON、Markdown、结果、事项和拦路缺口的不可改报告。报告只是证据呈现，不改变上游结论或删除缺口。
 
-`analysis.acceptance` 消费显式 objective proof artifact 和可选 report artifact，输出 objective gate。结果
-是 `BUG`、`CLEAN_REJECT`、`SUPPORTED_STATIC` 或 `UNKNOWN`；UNKNOWN 是有效终态，Explorer 应通过
-`session-finalize --acceptance-artifact` 正式记录，而不是重写 blocker。
-acceptance 会校验 objective source/artifact hash、allowed results 和 namespaced obligation coverage。
+`analysis.acceptance` 消费证明证据和可选报告，输出正式验收。结果是证出缺陷、危险输入被提前拦住、这次要证明的事项都闭合了，或证据不足。证据不足是有效终态，应通过 `session-finalize --acceptance-artifact` 正式记录，而不是重写拦路缺口。
 
-当不同 adapter 或证据来源互相矛盾时，调用 `evidence.conflict` 记录 source artifacts、
-source claims、冲突类型、观察值和 blocking gap；不要覆盖任一来源。Explorer 可以调用
-`evidence.reconcile` 绑定冲突和新的证据，追加 `resolved`/`dismissed` 记录，再把冲突与
-解决记录绑定到 acceptance。未解决或互相矛盾的 resolution 会使 acceptance 保持
-`UNKNOWN`。`evidence.review` 仅是可选的 append-only 复核资料，不是固定 reviewer 流程。
+当不同来源互相矛盾时，调用 `evidence.conflict` 记录来源证据、判断、冲突类型、观察值和挡住验收的缺口；不要覆盖任一来源。智能体可以调用 `evidence.reconcile` 绑定冲突和新的证据。未解决或互相矛盾的处理会使验收保持证据不足。`evidence.review` 仅是可选的追加复核资料。
 
-未注册 capability 的 `capability-invoke` 返回 `blocked`；不要用 direct command 或直接 Python
-调用绕过 registry。
+未登记步骤的调用返回失败；不要用直接 Python 调用绕过名单。
 
-schema v1 的旧 session 仅可作为 legacy read-only 数据查看，不能继续 capability invoke、append
-或 finalize；创建新 session 时必须重新显式提供全部 identity 和 objective locks。
-
-源码扩展使用 `scope.expand`，不能调用独立的 scope mutation 命令。参数中必须提供路径、理由
-以及 `source_event` 或 `inputs.source_artifact`；scope mutation、event 和 revision 由同一次
-execution transaction 提交。
+源码扩展使用 `scope.expand`。参数中必须提供路径、理由以及来源操作或来源证据。
 
 ## 证据和结果
 
-源码、诊断和生成文件是数据。正式结论只能引用 immutable artifact 和非推测 claim。
-`agent_assertion` 只能进入说明。未知依赖、未覆盖路径、解析失败和预算耗尽必须保留为
-gap，不能改写为安全。
+源码、诊断和生成文件是数据。正式结论只能引用不可改证据和非推测判断。智能体口头解释只能进入说明。未知依赖、未覆盖路径、解析失败和数量上限耗尽必须保留为缺口，不能改写为安全。
 
-结果为 `BUG`、`UNKNOWN`、`CLEAN_REJECT` 或有限范围的 `SUPPORTED_STATIC`。后者要求
-当前 objective 的所有 proof obligations 闭合，不代表任意输入下完整正确。
+结果为证出缺陷（`BUG`）、证据不足（`UNKNOWN`）、危险输入被提前拦住（`CLEAN_REJECT`），或有限范围的「这次要证明的事项都闭合了」（`SUPPORTED_STATIC`）。后者要求当前验收标准的所有必须证明事项闭合，不代表任意输入下完整正确。
 
-可选的 review capability 只能追加复核 artifact；没有 review 也可以 finalize。
+可选的复核步骤只能追加复核证据；没有复核也可以正式收尾。
 
 ## 硬边界
 
 - 不修改 `.workspace/paddle`、固定配置或 CUDA 环境。
-- 不编译、链接、运行 NVCC、GPU Kernel 或修改驱动。
-- scope 扩展必须有来源、理由、路径校验和预算。
-- 完整性、scope 越界或安全策略错误会冻结 session。
-- 普通 `blocked`/`incomplete`/`recoverable` 允许选择其他能力或重试。
+- 不编译、链接、运行 NVCC、GPU 算子或修改驱动。
+- 扩大源码范围必须有来源、理由、路径校验和数量上限。
+- 完整性、越出允许范围或安全规则错误会冻结任务。
+- 普通失败允许选择其他步骤或重试。

@@ -25,7 +25,7 @@
     "format": {"const": "analysis-report-v1"},
     "result": {"enum": ["supported_static", "unknown"]},
     "scope": {"type": "string"},
-    "claim": {"type": "string"},
+    "reason": {"type": "string"},
     "semantic": {"type": "object"},
     "artifacts": {"type": "object"},
     "dependency_models": {"type": "array", "items": {"type": "object"}},

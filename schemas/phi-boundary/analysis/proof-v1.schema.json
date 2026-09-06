@@ -1,75 +1,66 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://paddlephi.example/schemas/analysis/proof-v1.schema.json",
+  "title": "Objective-driven proof",
   "type": "object",
-  "required": [
-    "format",
-    "eligible",
-    "scope",
-    "claim",
-    "obligations",
-    "blockers",
-    "reason"
-  ],
+  "additionalProperties": false,
+  "required": ["format", "eligible", "result", "scope", "objective_bindings", "objective_ids", "obligations", "blockers", "gap_ids", "obligation_coverage", "unknown_classification", "evidence_provenance", "recovery_recommendations", "reason", "evidence", "semantic", "contracts", "paths"],
   "properties": {
+    "schema_version": {"const": 1},
     "format": {"const": "proof-v1"},
     "eligible": {"type": "boolean"},
+    "result": {"enum": ["supported_static", "unknown", "bug", "clean_reject"]},
     "scope": {"type": "string", "minLength": 1},
-    "claim": {"type": "string", "minLength": 1},
-    "obligations": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "required": ["id", "status", "reason", "evidence"],
-        "properties": {
-          "id": {"type": "string", "minLength": 1},
-          "status": {"enum": ["satisfied", "blocked"]},
-          "reason": {"type": "string", "minLength": 1},
-          "evidence": {"type": "array", "items": {"type": "string"}},
-          "gap_ids": {"type": "array", "items": {"type": "string"}, "uniqueItems": true}
-        },
-        "additionalProperties": false
-      }
-    },
-    "blockers": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "required": ["code", "message"],
-        "properties": {
-          "code": {"type": "string", "minLength": 1},
-          "message": {"type": "string", "minLength": 1},
-          "gap_ids": {"type": "array", "items": {"type": "string"}, "uniqueItems": true}
-        },
-        "additionalProperties": false
-      }
-    },
+    "objective_ids": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+    "objective_bindings": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/objective_binding"}},
+    "obligations": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["id", "objective_id", "obligation_id", "rule_id", "required_evidence", "status", "reason", "evidence"], "properties": {"id": {"type": "string", "minLength": 1}, "objective_id": {"type": "string", "minLength": 1}, "obligation_id": {"type": "string", "minLength": 1}, "rule_id": {"type": "string", "minLength": 1}, "required_evidence": {"type": "array", "items": {"type": "object"}}, "status": {"enum": ["satisfied", "blocked"]}, "reason": {"type": "string", "minLength": 1}, "evidence": {"type": "array", "items": {"type": "string"}}, "gap_ids": {"type": "array", "items": {"type": "string"}}}, "additionalProperties": false}},
+    "blockers": {"type": "array", "items": {"type": "object"}},
     "gap_ids": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
-    "obligation_coverage": {
+    "obligation_coverage": {"$ref": "#/$defs/coverage"},
+    "unknown_classification": {"type": "object"},
+    "evidence_provenance": {"type": "array", "items": {"type": "object"}},
+    "recovery_recommendations": {"type": "array", "items": {"type": "object"}},
+    "reason": {"type": "string", "minLength": 1},
+    "evidence": {"type": "object"},
+    "semantic": {"$ref": "#/$defs/artifact_ref"},
+    "contracts": {"$ref": "#/$defs/artifact_ref"},
+    "paths": {"$ref": "#/$defs/artifact_ref"}
+  },
+  "$defs": {
+    "artifact_ref": {
       "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "artifact_id", "sha256"],
+      "properties": {
+        "kind": {"const": "artifact"},
+        "artifact_id": {"type": "string", "minLength": 1},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      }
+    },
+    "objective_binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["objective_id", "version", "path", "sha256", "artifact_id", "artifact_sha256"],
+      "properties": {
+        "objective_id": {"type": "string", "minLength": 1},
+        "version": {"type": "string", "minLength": 1},
+        "path": {"type": "string", "minLength": 1},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "artifact_id": {"type": "string", "minLength": 1},
+        "artifact_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      }
+    },
+    "coverage": {
+      "type": "object",
+      "additionalProperties": false,
       "required": ["total", "satisfied", "blocked", "satisfied_ids", "blocked_ids"],
       "properties": {
         "total": {"type": "integer", "minimum": 0},
         "satisfied": {"type": "integer", "minimum": 0},
         "blocked": {"type": "integer", "minimum": 0},
-        "satisfied_ids": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
-        "blocked_ids": {"type": "array", "items": {"type": "string"}, "uniqueItems": true}
-      },
-      "additionalProperties": false
-    },
-    "unknown_classification": {
-      "type": "object",
-      "required": ["status", "categories", "blocker_codes"],
-      "properties": {
-        "status": {"enum": ["classified", "not_applicable"]},
-        "categories": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
-        "blocker_codes": {"type": "array", "items": {"type": "string"}, "uniqueItems": true}
-      },
-      "additionalProperties": false
-    },
-    "evidence_provenance": {"type": "array", "items": {"type": "object"}},
-    "recovery_recommendations": {"type": "array", "items": {"type": "object"}},
-    "reason": {"type": "string", "minLength": 1}
-  },
-  "additionalProperties": false
+        "satisfied_ids": {"type": "array", "items": {"type": "string"}},
+        "blocked_ids": {"type": "array", "items": {"type": "string"}}
+      }
+    }
+  }
 }

@@ -48,79 +48,75 @@ def _acceptance(context: CapabilityContext) -> AdapterResult:
     proof_payload = load_payload(context, proof_id)
     proof_ref = context.artifacts.ref(proof_id)
     objective_artifact_ids: tuple[str, ...] = ()
-    if proof_payload.get('format') == 'proof-v2':
-        expected_bindings = tuple(
-            item.to_dict() for item in context.session.policy.objective_bindings
+    if proof_payload.get('format') != 'proof-v1':
+        raise CapabilityInputError('proof artifact format must be proof-v1')
+    expected_bindings = tuple(
+        item.to_dict() for item in context.session.policy.objective_bindings
+    )
+    actual_bindings = proof_payload.get('objective_bindings')
+    if actual_bindings != list(expected_bindings):
+        raise ArtifactIntegrityError(
+            'proof objective bindings do not match session policy'
         )
-        actual_bindings = proof_payload.get('objective_bindings')
-        if actual_bindings != list(expected_bindings):
-            raise ArtifactIntegrityError(
-                'proof objective bindings do not match session policy'
-            )
-        objective_artifact_ids = tuple(
-            item.artifact_id
-            for item in context.session.policy.objective_bindings
+    objective_artifact_ids = tuple(
+        item.artifact_id for item in context.session.policy.objective_bindings
+    )
+    if not set(objective_artifact_ids).issubset(proof_ref.inputs):
+        raise ArtifactIntegrityError(
+            'proof objective bindings are missing from artifact lineage'
         )
-        if not set(objective_artifact_ids).issubset(proof_ref.inputs):
-            raise ArtifactIntegrityError(
-                'proof objective bindings are missing from artifact lineage'
-            )
-        for binding in context.session.policy.objective_bindings:
-            try:
-                objective_path = (context.project_root / binding.path).resolve()
-                if not objective_path.is_relative_to(
-                    context.project_root.resolve()
-                ):
-                    raise ObjectiveError(
-                        f'objective source path is outside project: {binding.objective_id}'
-                    )
-                if sha256_file(objective_path) != binding.sha256:
-                    raise ObjectiveError(
-                        f'objective source hash differs: {binding.objective_id}'
-                    )
-                loaded = context.artifacts.load(binding.artifact_id)
-                payload = loaded['payload']
-                if (
-                    not isinstance(payload, dict)
-                    or payload.get('objective_id') != binding.objective_id
-                    or payload.get('version') != binding.version
-                    or context.artifacts.ref(binding.artifact_id).content_sha256
-                    != binding.artifact_sha256
-                ):
-                    raise ObjectiveError(
-                        f'objective artifact does not match binding: {binding.objective_id}'
-                    )
-                parse_objective_contract(payload)
-            except (
-                ObjectiveError,
-                ArtifactIntegrityError,
-                ValueError,
-            ) as error:
-                raise ArtifactIntegrityError(str(error)) from error
+    for binding in context.session.policy.objective_bindings:
+        try:
+            objective_path = (context.project_root / binding.path).resolve()
+            if not objective_path.is_relative_to(
+                context.project_root.resolve()
+            ):
+                raise ObjectiveError(
+                    f'objective source path is outside project: {binding.objective_id}'
+                )
+            if sha256_file(objective_path) != binding.sha256:
+                raise ObjectiveError(
+                    f'objective source hash differs: {binding.objective_id}'
+                )
+            loaded = context.artifacts.load(binding.artifact_id)
+            payload = loaded['payload']
+            if (
+                not isinstance(payload, dict)
+                or payload.get('objective_id') != binding.objective_id
+                or payload.get('version') != binding.version
+                or context.artifacts.ref(binding.artifact_id).content_sha256
+                != binding.artifact_sha256
+            ):
+                raise ObjectiveError(
+                    f'objective artifact does not match binding: {binding.objective_id}'
+                )
+            parse_objective_contract(payload)
+        except (
+            ObjectiveError,
+            ArtifactIntegrityError,
+            ValueError,
+        ) as error:
+            raise ArtifactIntegrityError(str(error)) from error
     proof_binding_ids: list[str] = []
     for field in ('semantic', 'contracts', 'paths'):
         reference = proof_payload.get(field)
         if not isinstance(reference, dict):
-            raise CapabilityInputError(
-                f'generic proof artifact lacks {field} binding'
-            )
+            raise CapabilityInputError(f'proof artifact lacks {field} binding')
         binding_id = reference.get('artifact_id')
         if not isinstance(binding_id, str) or not binding_id:
-            raise CapabilityInputError(
-                f'generic proof {field} binding is invalid'
-            )
+            raise CapabilityInputError(f'proof {field} binding is invalid')
         binding_ref = context.artifacts.ref(binding_id)
         if (
             reference.get('kind') != 'artifact'
             or reference.get('sha256') != binding_ref.content_sha256
         ):
             raise ArtifactIntegrityError(
-                f'generic proof {field} binding does not match artifact'
+                f'proof {field} binding does not match artifact'
             )
         proof_binding_ids.append(binding_id)
     if not set(proof_binding_ids).issubset(proof_ref.inputs):
         raise ArtifactIntegrityError(
-            'generic proof bindings are missing from artifact lineage'
+            'proof bindings are missing from artifact lineage'
         )
     result = proof_payload.get('result')
     blockers = proof_payload.get('blockers')
@@ -132,7 +128,7 @@ def _acceptance(context: CapabilityContext) -> AdapterResult:
         'unknown',
     }:
         raise CapabilityInputError(
-            'generic proof result must be bug, clean_reject, '
+            'proof result must be bug, clean_reject, '
             'supported_static or unknown'
         )
     if (
@@ -140,41 +136,40 @@ def _acceptance(context: CapabilityContext) -> AdapterResult:
         and proof_payload.get('eligible') is not True
     ):
         raise ArtifactIntegrityError(
-            'generic proof result is supported_static but eligible is false'
+            'proof result is supported_static but eligible is false'
         )
     if (result == 'unknown' and proof_payload.get('eligible') is True) or (
         result in {'bug', 'clean_reject'}
         and proof_payload.get('eligible') is not True
     ):
         raise ArtifactIntegrityError(
-            'generic proof result and eligible flag do not match'
+            'proof result and eligible flag do not match'
         )
     if not isinstance(blockers, list) or not all(
         isinstance(item, dict) for item in blockers
     ):
-        raise CapabilityInputError('generic proof blockers must be objects')
+        raise CapabilityInputError('proof blockers must be objects')
     if not isinstance(obligations, list) or not all(
         isinstance(item, dict) for item in obligations
     ):
-        raise CapabilityInputError('generic proof obligations must be objects')
-    if proof_payload.get('format') == 'proof-v2':
-        expected_obligation_ids = {
-            f'{objective.objective_id}:{obligation.obligation_id}'
-            for binding in context.session.policy.objective_bindings
-            for objective in (
-                parse_objective_contract(
-                    context.artifacts.load(binding.artifact_id)['payload']
-                ),
-            )
-            for obligation in objective.obligations
-        }
-        actual_obligation_ids = {
-            item.get('id') for item in obligations if isinstance(item, dict)
-        }
-        if actual_obligation_ids != expected_obligation_ids:
-            raise ArtifactIntegrityError(
-                'proof obligation coverage does not match objective policy'
-            )
+        raise CapabilityInputError('proof obligations must be objects')
+    expected_obligation_ids = {
+        f'{objective.objective_id}:{obligation.obligation_id}'
+        for binding in context.session.policy.objective_bindings
+        for objective in (
+            parse_objective_contract(
+                context.artifacts.load(binding.artifact_id)['payload']
+            ),
+        )
+        for obligation in objective.obligations
+    }
+    actual_obligation_ids = {
+        item.get('id') for item in obligations if isinstance(item, dict)
+    }
+    if actual_obligation_ids != expected_obligation_ids:
+        raise ArtifactIntegrityError(
+            'proof obligation coverage does not match objective policy'
+        )
     try:
         proof_projection = validate_proof_evidence(proof_payload)
     except EvidenceProjectionError as error:
@@ -241,7 +236,7 @@ def _acceptance(context: CapabilityContext) -> AdapterResult:
             or report_record.get('result') != result
         ):
             raise ArtifactIntegrityError(
-                'report result does not match generic proof result'
+                'report result does not match proof result'
             )
         optional_provenance: list[dict[str, object]] = []
         report_artifacts = report_record.get('artifacts', {})
@@ -315,7 +310,7 @@ def _acceptance(context: CapabilityContext) -> AdapterResult:
             != [*proof_report_provenance, *optional_provenance]
         ):
             raise ArtifactIntegrityError(
-                'report coverage does not match generic proof coverage'
+                'report coverage does not match proof coverage'
             )
         report_ref = context.artifacts.ref(report_id)
         optional_ids = {
@@ -344,20 +339,19 @@ def _acceptance(context: CapabilityContext) -> AdapterResult:
         'supported_static': 'SUPPORTED_STATIC',
         'unknown': 'UNKNOWN',
     }[result]
-    if proof_payload.get('format') == 'proof-v2':
-        allowed_sets = [
-            set(
-                parse_objective_contract(
-                    context.artifacts.load(binding.artifact_id)['payload']
-                ).allowed_results
-            )
-            for binding in context.session.policy.objective_bindings
-        ]
-        allowed_results = set.intersection(*allowed_sets)
-        if formal_result not in allowed_results:
-            raise ArtifactIntegrityError(
-                f'acceptance result is not allowed by objective policy: {formal_result}'
-            )
+    allowed_sets = [
+        set(
+            parse_objective_contract(
+                context.artifacts.load(binding.artifact_id)['payload']
+            ).allowed_results
+        )
+        for binding in context.session.policy.objective_bindings
+    ]
+    allowed_results = set.intersection(*allowed_sets)
+    if formal_result not in allowed_results:
+        raise ArtifactIntegrityError(
+            f'acceptance result is not allowed by objective policy: {formal_result}'
+        )
     conflicts: dict[str, EvidenceConflict] = {}
     for conflict_id in conflict_ids:
         conflict_payload = load_payload(context, conflict_id)
@@ -406,7 +400,7 @@ def _acceptance(context: CapabilityContext) -> AdapterResult:
         )
     if formal_result == 'SUPPORTED_STATIC' and blockers:
         raise ArtifactIntegrityError(
-            'generic proof claims supported_static with blockers'
+            'proof claims supported_static with blockers'
         )
     effective_blockers: list[dict[str, object]] = []
     for item in blockers:
@@ -445,7 +439,7 @@ def _acceptance(context: CapabilityContext) -> AdapterResult:
         effective_blockers.append(
             {
                 'code': 'proof-result-unknown',
-                'message': 'generic proof did not close all obligations',
+                'message': 'proof did not close all obligations',
                 'gap_ids': list(proof_gap_ids),
                 'recovery_obligations': [
                     proof_recovery('proof-result-unknown').to_dict()
@@ -594,7 +588,7 @@ def register_acceptance_capabilities(registry: Any) -> None:
         CapabilityDescriptor(
             capability_id='analysis.acceptance',
             version='1',
-            description='Evaluate objective proof obligations without ordering assumptions',
+            description='按验收标准给出正式结果，不依赖步骤顺序',
             consumes=(
                 'proof',
                 'analysis-report',

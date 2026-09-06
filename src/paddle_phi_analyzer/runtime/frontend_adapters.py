@@ -98,7 +98,7 @@ def _target_from_dict(value: object, *, project_root: Path) -> TargetDescriptor:
         layout=value.get('layout'),
         dtype=value.get('dtype'),
         paddle_commit=value.get('paddle_commit'),
-        rule_set=value.get('rule_set') or 'generic-file-v1',
+        rule_set=value.get('rule_set') or 'inventory-path-v1',
     )
 
 
@@ -379,7 +379,7 @@ def register_frontend_capabilities(registry: Any) -> None:
         CapabilityDescriptor(
             capability_id='frontend.inventory',
             version='1',
-            description='Inventory files in the current session scope',
+            description='列出当前允许阅读范围内的源文件',
             produces=('inventory',),
             outputs=(CapabilityOutputSpec('inventory', ('inventory-v1',)),),
             parameter_specs=(
@@ -413,7 +413,7 @@ def register_frontend_capabilities(registry: Any) -> None:
         CapabilityDescriptor(
             capability_id='frontend.kernel-discover',
             version='1',
-            description='Discover Paddle registration variants from an inventory',
+            description='从文件清单中发现算子注册变体',
             consumes=('inventory',),
             produces=('kernel-discovery',),
             inputs=(
@@ -436,7 +436,7 @@ def register_frontend_capabilities(registry: Any) -> None:
         CapabilityDescriptor(
             capability_id='frontend.ast-build',
             version='1',
-            description='Build a normalized Clang AST artifact',
+            description='用 Clang 生成规范化语法树证据',
             produces=('ast',),
             outputs=(
                 CapabilityOutputSpec('ast', ('generic-ast-manifest-v1',)),

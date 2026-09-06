@@ -798,7 +798,7 @@ def test_registry_rejects_undeclared_input_artifact_kind(tmp_path):
             capability_id='probe.input-check',
             version='1',
             description='fixture capability with a narrow input contract',
-            consumes=('declared',),
+            inputs=(CapabilityInputSpec('input_artifact', ('declared',)),),
         ),
         handler,
     )
@@ -810,7 +810,7 @@ def test_registry_rejects_undeclared_input_artifact_kind(tmp_path):
         registry=registry,
     )
     assert result.status == 'blocked'
-    assert result.diagnostics[0]['code'] == 'input-artifact-kind-invalid'
+    assert result.diagnostics[0]['code'] == 'capability-input-kind'
     assert called == []
 
 
@@ -1207,7 +1207,7 @@ def test_symbolic_paths_bind_semantic_and_contract_artifacts(tmp_path):
     assert store.audit(session.session_id)['status'] == 'ok'
 
 
-def test_generic_proof_consumes_evidence_artifacts_and_preserves_unknown(
+def test_proof_consumes_evidence_artifacts_and_preserves_unknown(
     tmp_path,
 ):
     source_lock, target, profile = _session_root(tmp_path)
@@ -1279,7 +1279,7 @@ def test_generic_proof_consumes_evidence_artifacts_and_preserves_unknown(
     assert store.audit(session.session_id)['status'] == 'ok'
 
 
-def test_generic_report_consumes_proof_lineage_without_temp_paths(tmp_path):
+def test_report_consumes_proof_lineage_without_temp_paths(tmp_path):
     source_lock, target, profile = _session_root(tmp_path)
     store = SessionStore(tmp_path)
     session = store.create(
@@ -1484,69 +1484,7 @@ def test_acceptance_evaluates_proof_and_allows_unknown_result(tmp_path):
         profile,
         objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
     )
-    semantic_input = store.artifacts.put_json(
-        'semantic-model',
-        'generic-kernel-semantic-model-v1',
-        {'analysis_format': 'generic-kernel-semantic-model-v1'},
-        tool_id='fixture.semantic',
-        tool_version='1',
-        environment_fingerprint=session.identity.environment_id,
-    )
-    contracts_input = store.artifacts.put_json(
-        'boundary-contracts',
-        'boundary-contracts-v1',
-        {'analysis_format': 'boundary-contracts-v1'},
-        tool_id='fixture.contracts',
-        tool_version='1',
-        environment_fingerprint=session.identity.environment_id,
-    )
-    paths_input = store.artifacts.put_json(
-        'symbolic-paths',
-        'symbolic-paths-v1',
-        {'analysis_format': 'symbolic-paths-v1'},
-        tool_id='fixture.paths',
-        tool_version='1',
-        environment_fingerprint=session.identity.environment_id,
-    )
-    proof = store.artifacts.put_json(
-        'proof',
-        'proof-v1',
-        {
-            'format': 'proof-v1',
-            'result': 'unknown',
-            'eligible': False,
-            'semantic': {
-                'kind': 'artifact',
-                'artifact_id': semantic_input.artifact_id,
-                'sha256': semantic_input.content_sha256,
-            },
-            'contracts': {
-                'kind': 'artifact',
-                'artifact_id': contracts_input.artifact_id,
-                'sha256': contracts_input.content_sha256,
-            },
-            'paths': {
-                'kind': 'artifact',
-                'artifact_id': paths_input.artifact_id,
-                'sha256': paths_input.content_sha256,
-            },
-            'obligations': [{'id': 'semantic-complete', 'status': 'blocked'}],
-            'blockers': [
-                {
-                    'code': 'proof-semantic-incomplete',
-                    'message': 'semantic evidence is incomplete',
-                }
-            ],
-        },
-        tool_id='fixture.proof',
-        tool_version='1',
-        environment_fingerprint=session.identity.environment_id,
-        inputs=(
-            semantic_input.artifact_id,
-            contracts_input.artifact_id,
-            paths_input.artifact_id,
-        ),
-    )
+    proof = _minimal_proof(store, session, 'unknown')
     result = _execute(
         store,
         session.session_id,
@@ -1562,7 +1500,7 @@ def test_acceptance_evaluates_proof_and_allows_unknown_result(tmp_path):
     assert payload['blockers'][0]['code'] == 'proof-semantic-incomplete'
     assert payload['unknown_classification']['status'] == 'classified'
     assert 'missing-evidence' in payload['unknown_classification']['categories']
-    assert payload['obligation_coverage']['blocked'] == 1
+    assert payload['obligation_coverage']['blocked'] == 3
     assert payload['recovery_recommendations'][0]['blocker_code'] == (
         'proof-semantic-incomplete'
     )
@@ -1579,11 +1517,7 @@ def test_acceptance_evaluates_proof_and_allows_unknown_result(tmp_path):
         tool_id='fixture.proof-tampered-binding',
         tool_version='1',
         environment_fingerprint=session.identity.environment_id,
-        inputs=(
-            semantic_input.artifact_id,
-            contracts_input.artifact_id,
-            paths_input.artifact_id,
-        ),
+        inputs=proof.inputs,
     )
     tampered_result = _execute(
         store,
@@ -1596,17 +1530,22 @@ def test_acceptance_evaluates_proof_and_allows_unknown_result(tmp_path):
 
 
 def _minimal_proof(store, session, result: str):
+    from paddle_phi_analyzer.analysis.evidence_coverage import (
+        project_evidence_provenance,
+        project_proof_evidence,
+    )
+
     inputs = []
     references = {}
-    for kind, field in (
-        ('semantic-model', 'semantic'),
-        ('boundary-contracts', 'contracts'),
-        ('symbolic-paths', 'paths'),
+    for kind, schema, field in (
+        ('semantic-model', 'generic-kernel-semantic-model-v1', 'semantic'),
+        ('boundary-contracts', 'boundary-contracts-v1', 'contracts'),
+        ('symbolic-paths', 'symbolic-paths-v1', 'paths'),
     ):
         artifact = store.artifacts.put_json(
             kind,
-            f'{kind}-v1',
-            {'analysis_format': f'{kind}-v1'},
+            schema,
+            {'analysis_format': schema},
             tool_id=f'fixture.{field}',
             tool_version='1',
             environment_fingerprint=session.identity.environment_id,
@@ -1617,20 +1556,82 @@ def _minimal_proof(store, session, result: str):
             'artifact_id': artifact.artifact_id,
             'sha256': artifact.content_sha256,
         }
+    bindings = [item.to_dict() for item in session.policy.objective_bindings]
+    objective_ids = [
+        item.objective_id for item in session.policy.objective_bindings
+    ]
+    obligations = [
+        {
+            'id': f'{binding.objective_id}:{obligation_id}',
+            'objective_id': binding.objective_id,
+            'obligation_id': obligation_id,
+            'rule_id': obligation_id,
+            'required_evidence': [],
+            'status': 'satisfied' if result != 'unknown' else 'blocked',
+            'reason': 'fixture',
+            'evidence': [],
+        }
+        for binding in session.policy.objective_bindings
+        for obligation_id in (
+            'semantic-complete',
+            'boundary-contracts-observed',
+            'symbolic-paths-covered',
+        )
+    ]
+    blockers = (
+        []
+        if result != 'unknown'
+        else [
+            {
+                'code': 'proof-semantic-incomplete',
+                'message': 'fixture blocker',
+            }
+        ]
+    )
+    projection = project_proof_evidence(
+        result=result,
+        obligations=obligations,
+        blockers=blockers,
+        gap_ids=(),
+    )
+    provenance = project_evidence_provenance(
+        (
+            ('semantic', references['semantic'], None),
+            ('contracts', references['contracts'], None),
+            ('paths', references['paths'], None),
+        )
+    )
+    payload = {
+        'format': 'proof-v1',
+        'eligible': result != 'unknown',
+        'result': result,
+        'scope': 'objective-contracts',
+        'objective_bindings': bindings,
+        'objective_ids': objective_ids,
+        'obligations': obligations,
+        'blockers': blockers,
+        **projection,
+        'evidence_provenance': provenance,
+        'reason': 'fixture',
+        'evidence': references,
+        **references,
+    }
     return store.artifacts.put_json(
         'proof',
         'proof-v1',
-        {
-            'result': result,
-            'eligible': result != 'unknown',
-            **references,
-            'obligations': [],
-            'blockers': [],
-        },
+        payload,
         tool_id=f'fixture.proof.{result}',
         tool_version='1',
         environment_fingerprint=session.identity.environment_id,
-        inputs=tuple(inputs),
+        inputs=tuple(
+            [
+                *inputs,
+                *(
+                    item.artifact_id
+                    for item in session.policy.objective_bindings
+                ),
+            ]
+        ),
     )
 
 
@@ -1828,7 +1829,7 @@ def test_acceptance_preserves_bug_and_clean_reject_outcomes(tmp_path):
         )['payload']
         assert payload['result'] == result.upper()
         assert payload['unknown_classification']['status'] == 'not_applicable'
-        assert payload['obligation_coverage']['total'] == 0
+        assert payload['obligation_coverage']['total'] == 3
         assert payload['recovery_recommendations'] == []
 
 

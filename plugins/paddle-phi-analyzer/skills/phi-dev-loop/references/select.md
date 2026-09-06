@@ -17,6 +17,6 @@
 - 更新 `docs/dev-loop/state.json`
 - 更新 `docs/dev-loop/corpus.json`（新选核时）
 
-`examples/targets/*` 只是回归夹具，不要当作默认分析对象。只有这个核真正教会一项通用能力时，才由人决定是否晋升为 example。
+`examples/targets/*` 只是回归样例，不要当作默认分析对象。只有这个算子真正教会一项通用能力时，才由人决定是否放进 examples。
 
 脚本因「符合 objective 的具体注册已全部覆盖」而失败时，写入 `halt`：候选耗尽，等人扩大 objective 或换 Paddle commit。

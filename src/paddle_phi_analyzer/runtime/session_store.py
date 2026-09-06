@@ -1,4 +1,4 @@
-"""Persistence and integrity boundaries for Explorer session graphs."""
+"""Persistence and integrity boundaries for analysis-task graphs."""
 
 from __future__ import annotations
 
@@ -54,10 +54,6 @@ class SessionError(ContractError):
 
 class SessionConflictError(SessionError):
     """Raised when an execution was prepared from a stale session tip."""
-
-
-class LegacySessionError(SessionError):
-    """Raised when a pre-objective session is used as a mutable session."""
 
 
 _STATUSES = {
@@ -145,9 +141,7 @@ def _record_from_dict(payload: dict[str, Any]) -> SessionRecord:
         )
         bindings_payload = policy.get('objective_bindings')
         if not isinstance(bindings_payload, list):
-            raise LegacySessionError(
-                'legacy session has no objective bindings and is read-only'
-            )
+            raise SessionError('session policy objective bindings are required')
         bindings: list[ObjectiveBinding] = []
         for item in bindings_payload:
             if not isinstance(item, dict):
@@ -349,10 +343,6 @@ class SessionStore:
             self._record_path(session_id), 'session graph'
         )
         graph_version = payload.get('schema_version')
-        if graph_version == 1:
-            raise LegacySessionError(
-                'legacy session graph is read-only; create a new session'
-            )
         if graph_version != SESSION_CONTRACT_VERSION:
             raise SessionError('unsupported session graph schema version')
         session_payload = payload.get('session')

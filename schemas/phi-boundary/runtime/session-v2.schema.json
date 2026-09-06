@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://paddlephi.example/schemas/runtime/session-v2.schema.json",
-  "title": "Explorer session v2",
+  "title": "Analysis session",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "session_id", "status", "identity", "policy", "scope_paths", "artifact_heads", "claim_ids", "gap_ids", "event_ids", "revision", "tip_event_id", "created_at", "updated_at"],
@@ -9,7 +9,7 @@
     "schema_version": {"const": 2},
     "session_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"},
     "status": {"enum": ["OPEN", "FINALIZABLE", "FINALIZED", "FROZEN", "REVIEWED"]},
-    "identity": {"$ref": "session-v1.schema.json#/$defs/identity"},
+    "identity": {"$ref": "#/$defs/identity"},
     "policy": {"$ref": "policy-v2.schema.json"},
     "scope_paths": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
     "artifact_heads": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
@@ -20,5 +20,23 @@
     "tip_event_id": {"type": ["string", "null"]},
     "created_at": {"type": "string", "minLength": 1},
     "updated_at": {"type": "string", "minLength": 1}
+  },
+  "$defs": {
+    "identity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["target_id", "target_path", "target_sha256", "source_lock_path", "source_lock_sha256", "profile_path", "profile_sha256", "paddle_commit", "environment_id"],
+      "properties": {
+        "target_id": {"type": "string"},
+        "target_path": {"type": "string"},
+        "target_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "source_lock_path": {"type": "string"},
+        "source_lock_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "profile_path": {"type": "string"},
+        "profile_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "paddle_commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+        "environment_id": {"type": "string"}
+      }
+    }
   }
 }

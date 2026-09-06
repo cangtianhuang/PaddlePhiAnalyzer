@@ -2,65 +2,44 @@
 status: accepted
 ---
 
-# Generic Function Evidence for Dependency Analysis
+# 用函数事实记录做依赖分析
 
-当前 semantic lowering 能保守描述部分 Kernel 语义，但依赖闭包中的函数实例和外部边界仍可能只有不完整的线索。经过设计评审，依赖分析采用“精确函数模型 + 可信 contract”的混合证据方案：函数模型负责源码内函数，contract 负责可确定提取的外部边界；两者都必须通过 Runtime ArtifactStore 和 lineage 才能参与 acceptance。`LogcumsumexpKernel` 是回归样例，不是实现或 schema 的特化对象。
+依赖分析采用「精确函数事实记录 + 可信外部约定」：函数事实记录负责源码内函数，外部约定负责可确定提取的外部边界；两者都必须通过全局证据仓库和来源链条才能参与验收。某个具体算子只是回归样例，不是实现或格式约定的特例对象。
 
-## Implementation Status
+## 决策
 
-已落地：`function-model-v1`、`dependency-closure-v1` schema，注册的
-`modeling.function-model` capability，deterministic external contract extraction、
-derived contract review，`semantic-lower` 的 contract binding，以及 report/acceptance 的
-dependency evidence lineage 校验。Runtime 也支持同一次 invocation 中 draft 之间的显式
-依赖。未解析调用、未知 contract、冲突和 lineage 错配仍保持 `UNKNOWN`/`incomplete`，不会
-因 capability 已注册而自动升级结论。
+### 分析对象和不可改证据
 
-## Decision
+- 建模步骤面向任意函数对象，而不是某个算子的专用分支。函数对象是步骤内部的精确函数或模板实例身份，至少绑定完整名字、签名、模板实参、数据类型、后端和源码位置；它不是新的任务入口，也不是对任意文件或目录开任务。
+- `modeling.function-model` 输出不可改的 `function-model-v1` 证据。每份证据描述一个精确函数或模板实例。依赖汇总是独立的聚合证据，只引用函数事实记录，不复制或重新推断单函数事实。
+- 证据身份必须覆盖源码/语法树引用、编译命令、模板实参、数据类型、后端、约定引用和工具/环境版本。上游变化生成新的证据并使下游失效；旧证据保留且不可覆盖。
 
-### Generic target and immutable artifacts
+### 判断资格和缺口
 
-- 新能力面向任意 `FunctionTarget`，而不是 `KernelTarget` 的专用分支。`FunctionTarget` 是 capability 内部的精确函数/模板实例身份，至少绑定 qualified name、完整签名、模板实参、dtype、backend 和 source location；它不恢复旧的 generic file/directory session target。
-- 新增 `modeling.function-model` capability，首版输出不可变的 `function-model-v1` artifact。最小 schema 包含 `target`、`signature`、`template_args`、`source_refs`、`ast_refs`、`parameters`、`direct_calls`、`effects`、`gaps`、`status`、`completeness` 和 `provenance`。
-- 每个 artifact 描述一个精确函数或模板实例。closure summary 是独立的聚合 artifact，只引用 function-model artifact，不复制或重新推断单函数 facts。
-- artifact identity 必须覆盖 source/AST refs、编译命令、模板实参、dtype、backend、contract refs 和工具/环境版本。上游变化生成新的 artifact 并使下游失效；旧 artifact 保留且不可覆盖。
+- 只有直接看到的或推出来的、来源完整、适用范围完整且副作用完整的判断才能参与验收。智能体口头解释只能说明已提交证据。
+- 手工外部约定默认保持未知。只有独立审查或可重复提取产生的观察/推导证据才能升级资格。
+- 递归环、未解析调用、缺失函数模型、约定不适用、模型或约定冲突、任何数量上限超限都产生结构化缺口。汇总不得猜测闭合。
+- 同一对象的冲突模型和冲突约定全部保留并记录冲突缺口；禁止按来源优先级静默覆盖。
 
-### Evidence authority and gaps
+### 引擎边界
 
-- 只有 `observed` 或 `derived`、来源完整、适用范围完整且 effects 完整的 claim 才能参与 acceptance。`agent_assertion` 只能解释已提交证据。
-- `evidence.external-contract` 扩展为 deterministic header/source extraction。手工 contract 默认保持 `unknown`/`agent_assertion`；只有独立审查或确定性 extraction 产生的 `observed`/`derived` 证据才能升级 authority。
-- 递归环、未解析调用、缺失函数模型、contract 不适用、模型/contract 冲突和任何预算超限都产生结构化 gap。closure 不得猜测闭合；结果必须是 `incomplete`/`unknown`，并带 recovery obligation。
-- 同一 target 的冲突模型或冲突 contract 全部保留并记录 conflict gap；禁止按来源优先级静默覆盖。
+- 语义翻译可以显式绑定外部约定；依赖模型和约定证据均进入输入绑定与来源链条。
+- 语法树由 `frontend.ast-build` 提供。语义实现只消费引擎提供的语法树证据，不直接调用 Clang；缺失依赖定义时请求上游语法树证据或保留恢复事项。
+- 核心步骤、格式约定、实现和验收不得根据算子名称、文件名或调用名走专用路径。测试可使用具体算子夹具，但生产逻辑必须对任意函数对象复用同一模型、汇总和报告。
 
-### Runtime boundary and generic implementation
+### 验收
 
-- `semantic-lower` 新增 `contract_artifacts` 多值可选输入，显式建立 `ContractIndex`；dependency model 和 contract artifact 均进入输入 binding 与 lineage。
-- AST 由现有 `frontend.ast-build` capability 提供。semantic adapter 只消费 Runtime 提供的 AST artifact，不直接调用 Clang；缺失依赖定义时请求上游 AST evidence 或保留 recovery obligation。
-- 核心 capability、schema、adapter 和 acceptance 不得根据 kernel 名称、文件名或调用名走专用路径。测试可使用具体 kernel fixture，但生产逻辑必须对任意 `FunctionTarget` 复用同一模型、closure 和报告。
-- 新能力不恢复 ADR 0001 删除的 dependency graph/function-model 旧接口，也不绕过 Runtime ArtifactStore。`modeling.function-model` 已列入 capability catalog，但只接受当前 Runtime 的显式 binding。
+- 「有缺陷有证据」要求至少一个可定位到源码、语法树或约定的结构化缺陷，且证据链无未处理冲突。
+- 「无缺陷」要求声明范围内所有可达依赖均有完整函数事实记录或可信外部约定，汇总无缺口、无冲突、未超数量上限，并通过验收标准。
+- 未知约定、未解析调用、来源错配、冲突或数量上限截断均不得升级为「无缺陷」。数值语义正确性仍由独立验收标准定义。
 
-### Acceptance and rollout
+## 考虑过的其他做法
 
-- “有缺陷有证据”要求至少一个可定位到 source/AST/contract 的结构化缺陷，且证据链无未处理冲突。
-- “无缺陷”要求声明 scope 内所有可达依赖均有完整 function model 或可信 contract，closure 无 gap、无冲突、未超预算，并通过 objective acceptance。
-- unknown contract、unresolved call、lineage mismatch、冲突或预算截断均不得升级为“无缺陷”。数值语义正确性仍由独立 objective 定义，本 ADR 只承诺依赖边界和证据完整性。
-- 迁移按 schema/descriptor、function-model capability、contract extraction、semantic-lower binding、通用 acceptance/report 的顺序实施。历史 AST-only session 只读并标记 incomplete，不自动升级。
+- 为某一个回归算子增加专用依赖表或验证器：拒绝，会把一个样例固化为产品边界并隐藏其他函数的缺口。
+- 只依赖智能体提供的手工约定：拒绝，资格不足且无法审计适用范围和副作用。
+- 绕过现行证据仓库另建依赖图：拒绝，会绕过范围、来源链条和验收约束。
+- 只建模源码内函数、不建模外部约定：拒绝，未解析的公开接口会继续把真实依赖留在未知。
 
-## Considered Options
+## 后果
 
-- 为 `LogcumsumexpKernel` 增加专用依赖表或验证器：拒绝，会把一个回归案例固化为产品边界并隐藏其他函数的缺口。
-- 只依赖 agent 提供的手工 contract：拒绝，authority 不足且无法审计适用范围和 effects。
-- 恢复旧 dependency graph/function-model 接口：拒绝，会绕过现行 Runtime artifact、scope、lineage 和 acceptance 约束。
-- 只建模源码内函数、不建模外部 contract：拒绝，未解析的 public API 会继续把真实依赖闭包留在 unknown。
-
-## Consequences
-
-- 首个 vertical slice 可以继续使用 `LogcumsumexpKernel`，但必须和普通函数、模板 specialization、跨文件依赖、冲突、递归和预算 fixture 一起验证通用性。
-- 报告必须同时呈现结论、closure 摘要、证据索引、contract 来源、gap、预算状态和 recovery obligation；人类可读摘要不能改变 machine-readable acceptance。
-- 新增 schema 和 capability 会增加 artifact 与 lineage 测试成本，但为“未知”与“无缺陷”提供可审计的区分，并保留后续扩展到其他函数的路径。
-
-## Completion Criteria
-
-- `function-model-v1` schema、descriptor/input validation、identity/invalidation 和冲突语义均有测试。
-- 通用 fixture 矩阵覆盖普通函数、模板/dtype/backend specialization、跨文件依赖、递归、未解析调用、冲突和预算超限；`LogcumsumexpKernel` 仅作为其中一个回归样例。
-- deterministic contract extraction 和 `ContractIndex` lineage 已接入；所有 blocker 在 proof/report/acceptance 中稳定传播。
-- capability catalog 和本 ADR 的实施状态必须与注册代码同步；当前首个通用 vertical slice 已完成，但仍需持续补充跨函数、模板、冲突和预算 fixture。
+- 报告必须同时呈现结论、依赖汇总、证据索引、约定来源、缺口、数量上限状态和恢复事项；人类可读摘要不能改变机器可读的验收结果。

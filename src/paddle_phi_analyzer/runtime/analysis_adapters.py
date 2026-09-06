@@ -280,11 +280,9 @@ def _boundary_contracts(context: CapabilityContext) -> AdapterResult:
     capability_id = 'analysis.boundary-contracts'
     semantic_id = context.artifact_id('semantic_artifact')
     semantic_payload = load_payload(context, semantic_id)
-    if not isinstance(
-        semantic_payload.get('analysis_format'), str
-    ) and not isinstance(semantic_payload.get('kernel_model'), dict):
+    if not isinstance(semantic_payload.get('kernel_model'), dict):
         raise CapabilityInputError(
-            'semantic artifact must contain a kernel model or analysis format'
+            'semantic artifact must contain a kernel model'
         )
     contracts, graph_gaps = extract_contracts(semantic_payload)
     semantic_ref = context.artifacts.ref(semantic_id)
@@ -347,15 +345,9 @@ def _symbolic_paths(context: CapabilityContext) -> AdapterResult:
     require_artifact_binding(contract_payload, 'semantic', semantic_id)
     model = semantic_payload.get('kernel_model')
     if not isinstance(model, dict):
-        if (
-            semantic_payload.get('analysis_format')
-            == 'generic-kernel-semantic-model-v1'
-        ):
-            model = semantic_payload
-        else:
-            raise CapabilityInputError(
-                'semantic artifact must contain a generic Kernel model'
-            )
+        raise CapabilityInputError(
+            'semantic artifact must contain a kernel model'
+        )
     contract_values = contract_payload.get('contracts')
     upstream_gaps = contract_payload.get('gaps')
     if not isinstance(contract_values, list) or not all(
@@ -462,7 +454,7 @@ def register_analysis_capabilities(registry: Any) -> None:
         CapabilityDescriptor(
             capability_id='modeling.function-model',
             version='1',
-            description='Build a generic precise function model and dependency closure from AST evidence',
+            description='从语法树为某一个函数建立事实记录并汇总依赖',
             consumes=('ast', 'function-model'),
             produces=('function-model', 'dependency-closure'),
             inputs=(
@@ -513,7 +505,7 @@ def register_analysis_capabilities(registry: Any) -> None:
         CapabilityDescriptor(
             capability_id='modeling.semantic-lower',
             version='1',
-            description='Lower a normalized AST into conservative kernel semantics',
+            description='把规范化语法树翻译成保守的语义事实',
             consumes=(
                 'ast',
                 'function-model',
@@ -554,7 +546,7 @@ def register_analysis_capabilities(registry: Any) -> None:
         CapabilityDescriptor(
             capability_id='analysis.boundary-contracts',
             version='1',
-            description='Derive boundary contracts from semantic evidence',
+            description='从语义事实抽出边界约定',
             consumes=('semantic-model',),
             produces=('boundary-contracts',),
             inputs=(
@@ -577,7 +569,7 @@ def register_analysis_capabilities(registry: Any) -> None:
         CapabilityDescriptor(
             capability_id='analysis.symbolic-paths',
             version='1',
-            description='Enumerate bounded symbolic paths from semantic contracts',
+            description='有限枚举分支路径并记录约束是否可满足',
             consumes=('semantic-model', 'boundary-contracts'),
             produces=('symbolic-paths',),
             inputs=(
@@ -605,7 +597,7 @@ def register_analysis_capabilities(registry: Any) -> None:
         CapabilityDescriptor(
             capability_id='analysis.proof',
             version='1',
-            description='Assess generic static proof obligations from evidence artifacts',
+            description='对照验收标准，逐条查看现有证据是否足够',
             consumes=('semantic-model', 'boundary-contracts', 'symbolic-paths'),
             produces=('proof',),
             inputs=(
@@ -628,13 +620,13 @@ def register_analysis_capabilities(registry: Any) -> None:
             outputs=(CapabilityOutputSpec('proof', ('proof-v1',)),),
             failure_modes=('blocked', 'incomplete', 'recoverable'),
         ),
-        _generic_proof,
+        _proof,
     )
     registry.register(
         CapabilityDescriptor(
             capability_id='report.analysis',
             version='1',
-            description='Render deterministic JSON and Markdown evidence report',
+            description='把已有证据写成可重复的 JSON 和 Markdown 报告',
             consumes=(
                 'boundary-contracts',
                 'symbolic-paths',
@@ -690,11 +682,11 @@ def register_analysis_capabilities(registry: Any) -> None:
             ),
             failure_modes=('blocked', 'incomplete', 'recoverable'),
         ),
-        _generic_report,
+        _report,
     )
 
 
-def _generic_proof(context: CapabilityContext) -> AdapterResult:
+def _proof(context: CapabilityContext) -> AdapterResult:
     capability_id = 'analysis.proof'
     semantic_id = context.artifact_id('semantic_artifact')
     contract_id = context.artifact_id('contracts_artifact')
@@ -753,14 +745,14 @@ def _generic_proof(context: CapabilityContext) -> AdapterResult:
         'sha256': semantic_ref.content_sha256,
     }
     contract_reference = {
-        'contract_id': contract_id,
-        'manifest_sha256': contract_ref.content_sha256,
-        'record_sha256': contract_ref.content_sha256,
+        'kind': 'artifact',
+        'artifact_id': contract_id,
+        'sha256': contract_ref.content_sha256,
     }
     path_reference = {
-        'path_id': paths_id,
-        'manifest_sha256': paths_ref.content_sha256,
-        'record_sha256': paths_ref.content_sha256,
+        'kind': 'artifact',
+        'artifact_id': paths_id,
+        'sha256': paths_ref.content_sha256,
     }
     proof = evaluate_objectives(
         tuple(objectives),
@@ -773,11 +765,6 @@ def _generic_proof(context: CapabilityContext) -> AdapterResult:
             paths_ref=path_reference,
         ),
     )
-    proof['evidence'] = {
-        'semantic': semantic_ref_payload,
-        'contracts': contract_reference,
-        'paths': path_reference,
-    }
     payload = {
         'schema_version': 1,
         'semantic': semantic_ref_payload,
@@ -813,7 +800,7 @@ def _generic_proof(context: CapabilityContext) -> AdapterResult:
             capability_id=capability_id,
             code=str(item.get('code') or 'proof-obligation-blocked'),
             statement=str(
-                item.get('message') or 'generic proof obligation is unresolved'
+                item.get('message') or 'proof obligation is unresolved'
             ),
             identity=item.get('gap_ids') or item,
             evidence=(ref.artifact_id, semantic_id, contract_id, paths_id),
@@ -833,7 +820,7 @@ def _generic_proof(context: CapabilityContext) -> AdapterResult:
         claims=(
             claim(
                 capability_id=capability_id,
-                statement=f'generic proof result is {proof["result"]}',
+                statement=f'proof result is {proof["result"]}',
                 evidence=(ref.artifact_id, semantic_id, contract_id, paths_id),
             ),
         ),
@@ -841,7 +828,7 @@ def _generic_proof(context: CapabilityContext) -> AdapterResult:
     )
 
 
-def _generic_report(context: CapabilityContext) -> AdapterResult:
+def _report(context: CapabilityContext) -> AdapterResult:
     capability_id = 'report.analysis'
     contract_id = context.artifact_id('contracts_artifact')
     paths_id = context.artifact_id('paths_artifact')
@@ -862,17 +849,10 @@ def _generic_report(context: CapabilityContext) -> AdapterResult:
     require_artifact_binding(proof_payload, 'paths', paths_id)
     semantic_reference = proof_payload.get('semantic')
     if not isinstance(semantic_reference, dict):
-        evidence = proof_payload.get('evidence')
-        semantic_reference = (
-            evidence.get('semantic') if isinstance(evidence, dict) else None
-        )
-    if not isinstance(semantic_reference, dict):
-        raise CapabilityInputError(
-            'generic proof artifact lacks semantic binding'
-        )
+        raise CapabilityInputError('proof artifact lacks semantic binding')
     semantic_id = semantic_reference.get('artifact_id')
     if not isinstance(semantic_id, str) or not semantic_id:
-        raise CapabilityInputError('generic proof semantic binding is invalid')
+        raise CapabilityInputError('proof semantic binding is invalid')
     require_artifact_binding(contract_payload, 'semantic', semantic_id)
     require_artifact_binding(paths_payload, 'semantic', semantic_id)
     require_artifact_binding(paths_payload, 'contracts', contract_id)
@@ -892,7 +872,7 @@ def _generic_report(context: CapabilityContext) -> AdapterResult:
         proof_payload.get('blockers'), list
     ):
         raise CapabilityInputError(
-            'generic proof artifact must contain obligations and blockers'
+            'proof artifact must contain obligations and blockers'
         )
     contract_ref = context.artifacts.ref(contract_id)
     paths_ref = context.artifacts.ref(paths_id)
@@ -945,19 +925,19 @@ def _generic_report(context: CapabilityContext) -> AdapterResult:
         path_record=paths_payload,
         proof_record=proof_payload,
         contract_reference={
-            'contract_id': contract_id,
-            'manifest_sha256': contract_ref.content_sha256,
-            'record_sha256': contract_ref.content_sha256,
+            'kind': 'artifact',
+            'artifact_id': contract_id,
+            'sha256': contract_ref.content_sha256,
         },
         path_reference={
-            'path_id': paths_id,
-            'manifest_sha256': paths_ref.content_sha256,
-            'record_sha256': paths_ref.content_sha256,
+            'kind': 'artifact',
+            'artifact_id': paths_id,
+            'sha256': paths_ref.content_sha256,
         },
         proof_reference={
-            'proof_id': proof_id,
-            'manifest_sha256': proof_ref.content_sha256,
-            'record_sha256': proof_ref.content_sha256,
+            'kind': 'artifact',
+            'artifact_id': proof_id,
+            'sha256': proof_ref.content_sha256,
         },
         function_models=function_models,
         dependency_closures=dependency_closures,

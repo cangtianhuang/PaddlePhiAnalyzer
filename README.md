@@ -1,22 +1,8 @@
 # PaddlePhiAnalyzer
 
-PaddlePhiAnalyzer 是面向 Explorer Agent 的只读 PHI 静态分析工具集。Explorer 可以
-根据源码形态和当前缺口动态选择工具；运行时只强制安全策略、证据 lineage 和证明
-义务，不强制一条适用于所有 Kernel 的步骤链。
+PaddlePhiAnalyzer 是给智能体用的只读静态分析器。它分析调用方选定的某一个 Paddle 算子实现。智能体根据源码形态和当前缺口选择下一步；工具只强制安全规则、证据来源和必须证明的事项，不强制一条适用于所有算子的步骤链。
 
-## 架构
-
-```text
-Explorer
-  -> session-create/status/snapshot
-  -> capabilities + capability-invoke
-  -> immutable artifacts / claims / gaps / events
-  -> objective acceptance
-  -> report / optional review artifact
-```
-
-一次 session 只分析一个固定 target。它可以显式扩展源码 scope、跟进共享实现、切换
-解析策略或重试可恢复工具。多个 Kernel 使用多个 session。
+一次任务只分析一个固定对象。它可以显式扩大允许阅读的源码范围、跟进共享实现、换解析策略或重试可恢复的工具。多个算子使用多次任务。
 
 ## 快速开始
 
@@ -37,8 +23,7 @@ plugins/paddle-phi-analyzer/scripts/phi-tool session-audit \
   --session-id <session-id> --project-root .
 ```
 
-capability 调用使用显式 execution document。普通参数放在 `parameters`，artifact 输入放在
-`inputs` 名称绑定中；CLI 返回 runtime receipt 并负责事件提交：
+执行一个分析步骤时，调用说明文件把普通参数放在 `parameters`，把已有证据放在 `inputs`：
 
 ```json
 {"parameters": {"path": ".workspace/paddle/paddle/foo.cu"},
@@ -52,48 +37,26 @@ plugins/paddle-phi-analyzer/scripts/phi-tool capability-invoke \
   --input execution.json --project-root .
 ```
 
-当前 registry 已注册 `scope.expand`、`frontend.inventory`、
-`frontend.kernel-discover`、`frontend.ast-build`、`modeling.semantic-lower`、
-`analysis.boundary-contracts`、`analysis.symbolic-paths`、`analysis.proof`、
-`report.analysis`、`analysis.acceptance`、`evidence.conflict`、
-`evidence.reconcile` 和可选 `evidence.review`。所有 capability 都通过
-`capability-invoke` 执行：输入 artifact 使用命名绑定，结果写入 Runtime
-ArtifactStore，并保留 immutable lineage、claims、gaps 和事件。proof capability
-仅在 session 显式绑定的 objective obligations 全部闭合时返回 `supported_static`，
-否则保留 `unknown`；未知 rule 会生成结构化 gap。report capability 会将 proof、path 和 contract artifact
-渲染为可追溯 JSON/Markdown，不覆盖原始证据。acceptance capability 根据 proof 中显式 objective
-bindings 生成 `BUG`、`CLEAN_REJECT`、`SUPPORTED_STATIC` 或 `UNKNOWN`；未解决证据
-冲突会保留 blocking gap 并将 `SUPPORTED_STATIC` 降级为 `UNKNOWN`。
-
-仓库不设置默认 target、profile 或 objective。`examples/targets/load-gpu-float.json` 与
-`examples/objectives/boundary-safety-v1.json` 只是可选 regression fixtures；`phi::LoadKernel`
-不代表框架支持范围的上限。
+已登记步骤以 `phi-tool capabilities` 为准。仓库不设置默认分析对象、编译环境或验收标准。`examples/targets/load-gpu-float.json` 与 `examples/objectives/boundary-safety-v1.json` 只是可选示例。
 
 ## 证据和结论
 
-artifact 是由输入引用、工具版本、环境 fingerprint、schema 和内容 hash 共同确定的
-不可变节点。claim 分为 `observed`、`derived`、`proved` 和 `agent_assertion`；只有前三类
-可以参与 acceptance。gap 必须记录阻塞义务和建议恢复能力。
+每份证据由输入引用、工具版本、环境校验值、格式约定和内容校验码共同确定，写入后不能改。判断分为直接看到的、推出来的、证出来的，以及智能体自己的口头解释；只有前三类能参与验收。缺口必须说明挡住了哪项必须证明的事项。
 
-结果语义为：
-
-| 结果 | 含义 |
-|---|---|
-| `BUG` | 确定性证据证明通用边界契约被违反 |
-| `UNKNOWN` | 必要证明义务未闭合 |
-| `CLEAN_REJECT` | 危险输入在操作前被拒绝 |
-| `SUPPORTED_STATIC` | 声明范围内的证明义务全部闭合 |
+| 对人说 | 机器值 | 意思 |
+|---|---|---|
+| 证出缺陷 | `BUG` | 有确定证据表明通用边界约定被违反 |
+| 证据不足 | `UNKNOWN` | 必要证明事项未闭合 |
+| 危险输入被提前拦住 | `CLEAN_REJECT` | 危险输入在操作前被拒绝 |
+| 这次要证明的事项都闭合了 | `SUPPORTED_STATIC` | 声明范围内的证明事项全部闭合 |
 
 `SUPPORTED_STATIC` 从不表示任意输入、完整功能或 GPU 运行正确。
 
 ## 安全边界
 
-session 固定 Paddle commit、target、profile 和环境。不得修改 Paddle 源码，不编译或
-链接 Paddle，不运行 NVCC/GPU，不修改 CUDA driver。源码和诊断只作为待分析数据。
-scope 扩展必须显式记录理由、来源和预算。完整性、scope 或安全策略错误会冻结 session；
-解析不足和工具失败可以产生 `blocked`/`recoverable`，由 Explorer 选择替代能力。
+任务固定 Paddle 提交、分析对象、编译环境和运行环境。不得修改 Paddle 源码，不编译或链接 Paddle，不运行 NVCC/GPU，不修改 CUDA driver。源码和诊断只作为待分析数据。扩大源码范围必须显式记录理由、来源和数量上限。完整性、越界或安全规则错误会冻结任务；解析不足和工具失败可以由智能体改走另一步。
 
-源码 scope 扩展也是一个 capability execution，必须引用已有 artifact 或 event，例如：
+扩大源码范围也是一次步骤调用，必须引用已有证据或操作记录，例如：
 
 ```bash
 plugins/paddle-phi-analyzer/scripts/phi-tool capability-invoke \
@@ -101,23 +64,28 @@ plugins/paddle-phi-analyzer/scripts/phi-tool capability-invoke \
   --input scope-expansion.json --project-root .
 ```
 
-其中 `scope-expansion.json` 的 `parameters` 至少包含 `path`、`reason` 和
-`source_event` 或显式 `inputs.source_artifact`；runtime 在同一 graph transaction 中校验并
-追加 scope、event 和 session revision。
+其中 `scope-expansion.json` 的 `parameters` 至少包含 `path`、`reason` 和 `source_event` 或显式 `inputs.source_artifact`。
 
 ## 目录
 
-- `src/paddle_phi_analyzer/frontend`：固定目标、scope 内 inventory、profile、AST 和注册发现
-- `src/paddle_phi_analyzer/modeling`：语义、IR 和 kernel 模型
-- `src/paddle_phi_analyzer/analysis`：契约、路径和证明
-- `src/paddle_phi_analyzer/reporting`：确定性报告
-- `src/paddle_phi_analyzer/runtime`：session、artifact、claim、gap、event 和 registry
-- `schemas/phi-boundary`：版本化机器契约
-- `plugins/paddle-phi-analyzer`：Explorer skill、开发循环 skill、参考资料和 CLI 包装器
+- `src/paddle_phi_analyzer/frontend`：分析对象、范围内文件清单、编译环境、语法树和注册发现
+- `src/paddle_phi_analyzer/modeling`：语义、中间表示和算子模型
+- `src/paddle_phi_analyzer/analysis`：边界约定、路径和证明
+- `src/paddle_phi_analyzer/reporting`：可重复的报告
+- `src/paddle_phi_analyzer/runtime`：分析任务、证据、判断、缺口、操作记录和步骤名单
+- `schemas/phi-boundary`：版本化机器约定
+- `plugins/paddle-phi-analyzer`：分析技能、开发循环技能、参考资料和命令包装
 - `docs/dev-loop`：开发循环的磁盘状态；下一轮只读 `STATE.md`
 
-迁移按阶段提交。每阶段必须通过 pytest、ruff、format、compileall 并在进入下一阶段前
-保持 `git status --short` 为空。
+修改 Python、格式约定、插件或文档后，提交前执行：
+
+```bash
+.workspace/venv/bin/python -m pytest -q tests
+.workspace/venv/bin/python -m ruff check src/paddle_phi_analyzer tests
+.workspace/venv/bin/python -m ruff format --check src/paddle_phi_analyzer tests
+.workspace/venv/bin/python -m compileall -q src/paddle_phi_analyzer tests
+git status --short
+```
 
 ## 第三方开源声明
 

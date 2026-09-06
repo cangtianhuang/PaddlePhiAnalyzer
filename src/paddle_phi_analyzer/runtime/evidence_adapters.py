@@ -46,8 +46,7 @@ def _external_contract_review(context: CapabilityContext) -> AdapterResult:
     complete = (
         payload.get('status') == 'observed'
         and payload.get('extraction_mode') == 'deterministic'
-        and
-        isinstance(subject, str)
+        and isinstance(subject, str)
         and bool(subject)
         and isinstance(version, str)
         and bool(version)
@@ -205,7 +204,9 @@ def _external_contract(context: CapabilityContext) -> AdapterResult:
         'kind': 'external-contract',
         'provenance': 'external',
         'status': 'observed'
-        if extraction_mode == 'deterministic' and not extraction_gaps and not missing_effects
+        if extraction_mode == 'deterministic'
+        and not extraction_gaps
+        and not missing_effects
         else 'unknown',
         'contract_kind': contract_kind,
         'subject': subject,
@@ -554,7 +555,7 @@ def register_evidence_capabilities(registry: Any) -> None:
         CapabilityDescriptor(
             capability_id='evidence.external-contract',
             version='1',
-            description='Record an explicitly supplied external API contract',
+            description='记录一份明确提交的外部接口约定',
             inputs=(
                 CapabilityInputSpec(
                     'source_artifact',
@@ -604,7 +605,7 @@ def register_evidence_capabilities(registry: Any) -> None:
         CapabilityDescriptor(
             capability_id='evidence.external-contract-review',
             version='1',
-            description='Promote a complete external contract to derived authority',
+            description='把完整的外部约定升级为推导出的证据',
             consumes=('external-contract',),
             produces=('external-contract-review',),
             inputs=(
@@ -628,7 +629,7 @@ def register_evidence_capabilities(registry: Any) -> None:
         CapabilityDescriptor(
             capability_id='evidence.conflict',
             version='1',
-            description='Record immutable conflicting evidence without overwriting sources',
+            description='记录互相矛盾的证据，不覆盖任一来源',
             produces=('evidence-conflict',),
             inputs=(
                 CapabilityInputSpec('source_artifacts', cardinality='many'),
@@ -646,7 +647,7 @@ def register_evidence_capabilities(registry: Any) -> None:
         CapabilityDescriptor(
             capability_id='evidence.reconcile',
             version='1',
-            description='Append a resolution record for one evidence conflict',
+            description='为一次证据冲突追加处理记录',
             produces=('evidence-reconciliation',),
             inputs=(
                 CapabilityInputSpec(
@@ -670,7 +671,7 @@ def register_evidence_capabilities(registry: Any) -> None:
         CapabilityDescriptor(
             capability_id='evidence.review',
             version='1',
-            description='Append optional review evidence for selected artifacts',
+            description='为选定证据追加可选复核意见',
             produces=('evidence-review',),
             inputs=(
                 CapabilityInputSpec('reviewed_artifacts', cardinality='many'),

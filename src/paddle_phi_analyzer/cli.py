@@ -1,4 +1,4 @@
-"""CLI for the Explorer session and runtime execution seam."""
+"""Command line for analysis tasks and registered analysis steps."""
 
 from __future__ import annotations
 
@@ -17,7 +17,6 @@ from .runtime.execution import (
     ExplorerRuntime,
 )
 from .runtime.session_store import (
-    LegacySessionError,
     SessionError,
     SessionStore,
 )
@@ -46,56 +45,63 @@ def _print(payload: dict) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description='PHI 边界静态分析器')
+    parser = argparse.ArgumentParser(description='Paddle PHI 只读静态分析器')
     sub = parser.add_subparsers(dest='command')
 
     session_create = sub.add_parser(
-        'session-create', help='创建显式目标和 objective 的 Explorer session'
+        'session-create',
+        help='新建一次分析任务。必须指定源码版本、要分析的算子、编译环境，以及至少一份验收标准',
     )
-    session_create.add_argument('--source-lock', required=True, type=Path)
-    session_create.add_argument('--target', required=True, type=Path)
-    session_create.add_argument('--profile-lock', required=True, type=Path)
+    session_create.add_argument(
+        '--source-lock',
+        required=True,
+        type=Path,
+        help='锁定 Paddle 源码版本的文件',
+    )
+    session_create.add_argument(
+        '--target', required=True, type=Path, help='要分析的那一个算子'
+    )
+    session_create.add_argument(
+        '--profile-lock',
+        required=True,
+        type=Path,
+        help='锁定编译环境的文件',
+    )
     session_create.add_argument(
         '--objective-lock',
         required=True,
         action='append',
         type=Path,
-        help='版本化 objective contract；可重复传入多个',
+        help='锁定验收标准的文件；可重复传入多个',
     )
     _project(session_create)
 
-    session_status = sub.add_parser(
-        'session-status', help='读取 Explorer session 状态'
-    )
+    session_status = sub.add_parser('session-status', help='读取分析任务状态')
     session_status.add_argument('--session-id', required=True)
     _project(session_status)
 
     session_snapshot = sub.add_parser(
-        'session-snapshot', help='读取 Explorer session 图快照'
+        'session-snapshot', help='读取分析任务的证据关系快照'
     )
     session_snapshot.add_argument('--session-id', required=True)
     _project(session_snapshot)
 
-    audit = sub.add_parser(
-        'session-audit', help='校验 Explorer session 图完整性'
-    )
+    audit = sub.add_parser('session-audit', help='检查分析任务的证据完整性')
     audit.add_argument('--session-id', required=True)
     _project(audit)
 
-    capabilities = sub.add_parser(
-        'capabilities', help='列出已注册的 Explorer capabilities'
-    )
+    capabilities = sub.add_parser('capabilities', help='列出已登记的分析步骤')
     _project(capabilities)
     invoke = sub.add_parser(
-        'capability-invoke', help='调用一个已注册 capability'
+        'capability-invoke', help='执行一个已登记的分析步骤'
     )
     invoke.add_argument('--session-id', required=True)
     invoke.add_argument('--capability-id', required=True)
-    invoke.add_argument('--input', type=Path, help='JSON 输入对象')
+    invoke.add_argument('--input', type=Path, help='调用说明 JSON')
     _project(invoke)
 
     finalize = sub.add_parser(
-        'session-finalize', help='按 acceptance gate 尝试终结 session'
+        'session-finalize', help='按正式验收结果结束这次分析任务'
     )
     finalize.add_argument('--session-id', required=True)
     finalize.add_argument('--acceptance-artifact')
@@ -345,29 +351,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     }
     try:
         return handlers[args.command](args)
-    except LegacySessionError as error:
-        print(
-            json.dumps(
-                _envelope(
-                    args.command,
-                    'blocked',
-                    {
-                        'session_id': getattr(args, 'session_id', None),
-                        'legacy': True,
-                        'read_only': True,
-                    },
-                    [
-                        {
-                            'code': 'legacy-session-read-only',
-                            'message': str(error),
-                        }
-                    ],
-                ),
-                ensure_ascii=False,
-                indent=2,
-            )
-        )
-        return 0
     except (
         ValueError,
         SessionError,

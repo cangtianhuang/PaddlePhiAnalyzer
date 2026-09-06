@@ -1,11 +1,8 @@
-import json
-
 import pytest
 
 from paddle_phi_analyzer.frontend.target import (
     TargetDescriptorError,
     descriptor_from_path,
-    load_target_descriptor,
 )
 
 
@@ -44,21 +41,11 @@ def test_descriptor_from_path_generates_safe_id_for_arbitrary_name(tmp_path):
     assert first.target_id.startswith('target-')
 
 
-def test_load_directory_descriptor_rejects_kernel_only_fields(tmp_path):
-    target_path = tmp_path / 'target.json'
-    target_path.write_text(
-        json.dumps(
-            {
-                'schema_version': 1,
-                'target_id': 'source-tree',
-                'kind': 'directory',
-                'path': '.',
-                'language': 'cpp',
-                'backend': 'GPU',
-            }
-        ),
-        encoding='utf-8',
-    )
+def test_descriptor_from_path_uses_inventory_rule_set(tmp_path):
+    source = tmp_path / 'src' / 'kernel.cu'
+    source.parent.mkdir()
+    source.write_text('__global__ void kernel() {}\n', encoding='utf-8')
 
-    with pytest.raises(TargetDescriptorError, match='非 kernel'):
-        load_target_descriptor(target_path, project_root=tmp_path)
+    descriptor = descriptor_from_path(source, project_root=tmp_path)
+
+    assert descriptor.rule_set == 'inventory-path-v1'

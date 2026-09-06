@@ -35,33 +35,33 @@ def test_proof_evidence_projection_is_round_trippable_and_authoritative():
         'blockers': blockers,
         'evidence': {
             'semantic': {
-                'path': 'semantic.json',
+                'artifact_id': 'semantic-1',
                 'sha256': 'a' * 64,
             },
             'contracts': {
-                'contract_id': 'contracts-1',
-                'record_sha256': 'b' * 64,
+                'artifact_id': 'contracts-1',
+                'sha256': 'b' * 64,
             },
             'paths': {
-                'path_id': 'paths-1',
-                'record_sha256': 'c' * 64,
+                'artifact_id': 'paths-1',
+                'sha256': 'c' * 64,
             },
         },
         'evidence_provenance': project_evidence_provenance(
             (
                 (
                     'semantic',
-                    {'path': 'semantic.json', 'sha256': 'a' * 64},
-                    'semantic.json',
+                    {'artifact_id': 'semantic-1', 'sha256': 'a' * 64},
+                    'semantic-1',
                 ),
                 (
                     'contracts',
-                    {'contract_id': 'contracts-1', 'record_sha256': 'b' * 64},
+                    {'artifact_id': 'contracts-1', 'sha256': 'b' * 64},
                     'contracts-1',
                 ),
                 (
                     'paths',
-                    {'path_id': 'paths-1', 'record_sha256': 'c' * 64},
+                    {'artifact_id': 'paths-1', 'sha256': 'c' * 64},
                     'paths-1',
                 ),
             )

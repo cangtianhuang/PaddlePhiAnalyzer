@@ -189,18 +189,8 @@ def project_evidence_provenance(
     for role, reference, fallback_id in references:
         if not isinstance(reference, dict):
             continue
-        identifier = (
-            reference.get('artifact_id')
-            or reference.get('contract_id')
-            or reference.get('path_id')
-            or reference.get('proof_id')
-            or fallback_id
-        )
-        sha256 = (
-            reference.get('sha256')
-            or reference.get('record_sha256')
-            or reference.get('manifest_sha256')
-        )
+        identifier = reference.get('artifact_id') or fallback_id
+        sha256 = reference.get('sha256')
         if isinstance(identifier, str) and isinstance(sha256, str):
             result.append(
                 provenance_reference(
@@ -286,21 +276,21 @@ def validate_proof_evidence(
                 (
                     'semantic',
                     evidence.get('semantic'),
-                    evidence.get('semantic', {}).get('path')
+                    evidence.get('semantic', {}).get('artifact_id')
                     if isinstance(evidence.get('semantic'), dict)
                     else None,
                 ),
                 (
                     'contracts',
                     evidence.get('contracts'),
-                    evidence.get('contracts', {}).get('contract_id')
+                    evidence.get('contracts', {}).get('artifact_id')
                     if isinstance(evidence.get('contracts'), dict)
                     else None,
                 ),
                 (
                     'paths',
                     evidence.get('paths'),
-                    evidence.get('paths', {}).get('path_id')
+                    evidence.get('paths', {}).get('artifact_id')
                     if isinstance(evidence.get('paths'), dict)
                     else None,
                 ),

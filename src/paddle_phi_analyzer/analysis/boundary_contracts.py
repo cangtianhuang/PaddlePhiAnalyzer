@@ -129,15 +129,7 @@ def extract_contracts(
 ) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
     model = semantic.get('kernel_model')
     if not isinstance(model, dict):
-        if (
-            semantic.get('analysis_format')
-            == 'generic-kernel-semantic-model-v1'
-        ):
-            model = semantic
-        else:
-            raise BoundaryContractError(
-                '语义 artifact 缺少 generic Kernel model'
-            )
+        raise BoundaryContractError('语义证据缺少算子模型')
     contracts: list[dict[str, object]] = []
     gaps: list[dict[str, object]] = []
 

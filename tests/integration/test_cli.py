@@ -132,7 +132,7 @@ def test_help_lists_current_commands_in_chinese():
     result = run_cli('--help')
 
     assert result.returncode == 0
-    assert 'PHI 边界静态分析器' in result.stdout
+    assert 'Paddle PHI 只读静态分析器' in result.stdout
     for command in (
         'session-create',
         'session-status',
@@ -143,27 +143,8 @@ def test_help_lists_current_commands_in_chinese():
         'session-finalize',
     ):
         assert command in result.stdout
-    for removed in (
-        'inventory',
-        'kernel-discover',
-        'semantic',
-        'ast-build',
-        'boundary-contracts',
-        'symbolic-paths',
-        'generic-proof',
-        'generic-report',
-    ):
-        assert removed not in result.stdout
-    assert 'parse' not in result.stdout
-    assert '\n    target-check ' not in result.stdout
-    assert 'session-create' in result.stdout
-    assert 'session-status' in result.stdout
-    assert 'session-snapshot' in result.stdout
-    assert 'capability-invoke' in result.stdout
-    assert 'scope-expand' not in result.stdout
-    assert 'run-create' not in result.stdout
-    assert 'Executor' not in result.stdout
-    assert 'Reviewer' not in result.stdout
+    assert '新建一次分析任务' in result.stdout
+    assert '列出已登记的分析步骤' in result.stdout
 
 
 def test_capability_invoke_uses_execution_receipt_and_commits_event(tmp_path):

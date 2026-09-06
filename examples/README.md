@@ -1,14 +1,10 @@
-# Explicit Analysis Examples
+# 分析示例
 
-These files are regression fixtures and command examples. They are not defaults and are never
-discovered automatically by the runtime. A caller must select a source lock, target, profile lock,
-and one or more objective locks for every new session.
+这些文件是命令示例和回归样例，不是默认值，也不会被工具自动发现。每次新建分析任务，调用方都必须选定源码版本锁定、分析对象、编译环境锁定，以及一份或多份验收标准锁定。
 
-The `load-gpu-float` target keeps the historical `phi::LoadKernel` scenario available for regression
-coverage. It does not constrain the target model or the objective evaluator; another target may be
-used with an objective whose applicability matches it.
+`load-gpu-float` 是 `phi::LoadKernel` 的回归样例。它不限制分析对象模型，也不限制验收器；另一个对象只要匹配对应验收标准，也可以使用。
 
-Example session creation:
+新建任务示例：
 
 ```bash
 plugins/paddle-phi-analyzer/scripts/phi-tool session-create \
@@ -19,4 +15,4 @@ plugins/paddle-phi-analyzer/scripts/phi-tool session-create \
   --project-root .
 ```
 
-Multiple `--objective-lock` arguments bind multiple objectives to the same immutable session.
+多个 `--objective-lock` 会把多份验收标准绑定到同一次不可改的任务上。

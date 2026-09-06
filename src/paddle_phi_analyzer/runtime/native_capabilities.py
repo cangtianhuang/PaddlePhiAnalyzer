@@ -78,7 +78,7 @@ def register_native_capabilities(registry: Any) -> None:
         CapabilityDescriptor(
             capability_id='scope.expand',
             version='1',
-            description='Expand the current source scope with explicit provenance',
+            description='在写明来源和理由后扩大允许阅读的源码范围',
             requires=('scope-expansion-enabled',),
             inputs=(
                 CapabilityInputSpec(
@@ -110,7 +110,7 @@ def register_native_capabilities(registry: Any) -> None:
         CapabilityDescriptor(
             capability_id='evidence.inspect',
             version='1',
-            description='Inspect committed session evidence with deterministic filters',
+            description='按可重复的过滤条件只读查询已提交证据',
             inputs=(
                 CapabilityInputSpec(
                     'artifact',

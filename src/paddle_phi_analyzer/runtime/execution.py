@@ -1,7 +1,6 @@
-"""Deep execution seam for Explorer capability invocations.
+"""Validate, stage, and record one analysis-step invocation.
 
-The execution module owns invocation validation, draft staging, and graph append. It
-does not choose capabilities or impose an analysis recipe.
+This module does not choose the next step or impose an analysis order.
 """
 
 from __future__ import annotations
