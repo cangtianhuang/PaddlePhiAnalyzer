@@ -307,6 +307,11 @@ class AstUnit:
 
     def qualified_member_name(self, node: AstNode) -> str | None:
         """Return a stable owner-qualified name for an exact member reference."""
+        if node.kind not in {
+            'MemberExpr',
+            'CXXDependentScopeMemberExpr',
+        }:
+            return None
         declaration = self.referenced_member(node)
         if (
             declaration is not None

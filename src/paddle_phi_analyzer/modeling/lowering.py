@@ -497,8 +497,28 @@ class _Lowerer:
 
     def called_target(self, node: AstNode) -> tuple[str, bool]:
         name, resolved, _signature = self.unit.call_target(node)
-        if name != '<unknown>':
-            self.mark(node)
+        if name == '<unknown>':
+            return name, resolved
+        callee_kinds = {
+            'DeclRefExpr',
+            'UnresolvedLookupExpr',
+            'DependentScopeDeclRefExpr',
+            'MemberExpr',
+            'CXXDependentScopeMemberExpr',
+        }
+        current = node
+        while True:
+            self.mark(current)
+            if current.kind in callee_kinds:
+                break
+            children = self.runtime_children(current)
+            callee = next(
+                (child for child in children if child.kind in callee_kinds),
+                children[0] if len(children) == 1 else None,
+            )
+            if callee is None:
+                break
+            current = callee
         return name, resolved
 
     def dim3_components(
