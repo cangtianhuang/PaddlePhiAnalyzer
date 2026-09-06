@@ -286,7 +286,7 @@ def test_build_selection_documents_does_not_write(tmp_path):
     assert persist_corpus['cases'] == []
 
 
-def test_select_resumes_open_case_before_scanning(tmp_path):
+def _prepare_open_case(tmp_path: Path, *, next_step: str | None):
     cases_dir = tmp_path / 'cases'
     cases_dir.mkdir()
     card = {
@@ -307,7 +307,7 @@ def test_select_resumes_open_case_before_scanning(tmp_path):
         'gap_classes': ['function-model-missing'],
         'repair_attempts': 1,
         'max_repair_attempts': 3,
-        'next': 'repair',
+        'next': next_step,
         'notes': 'resume',
     }
     (cases_dir / 'alpha-open.json').write_text(
@@ -331,6 +331,22 @@ def test_select_resumes_open_case_before_scanning(tmp_path):
     corpus_path.write_text(
         json.dumps({'schema_version': 1, 'cases': []}), encoding='utf-8'
     )
+    return state_path, corpus_path, cases_dir
+
+
+@pytest.mark.parametrize(
+    ('card_next', 'expected_phase'),
+    [
+        ('repair', 'REPAIR'),
+        ('analyze', 'ANALYZE'),
+    ],
+)
+def test_select_resumes_open_case_before_scanning(
+    tmp_path, card_next, expected_phase
+):
+    state_path, corpus_path, cases_dir = _prepare_open_case(
+        tmp_path, next_step=card_next
+    )
 
     result = select.select(
         project_root=tmp_path,
@@ -345,4 +361,4 @@ def test_select_resumes_open_case_before_scanning(tmp_path):
     assert result['resumed'] is True
     assert result['case_id'] == 'alpha-open'
     assert state['case_id'] == 'alpha-open'
-    assert state['phase'] == 'ANALYZE'
+    assert state['phase'] == expected_phase

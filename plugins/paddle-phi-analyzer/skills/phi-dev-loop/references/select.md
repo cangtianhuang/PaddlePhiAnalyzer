@@ -1,6 +1,6 @@
 # SELECT
 
-完成条件：磁盘上有一张新的或恢复的开放案例卡片，target 文件可被 `session-create` 读取，`state.json` 指向该 `case_id`，`phase=ANALYZE`。
+完成条件：磁盘上有一张新的或恢复的开放案例卡片，target 文件可被 `session-create` 读取，`state.json` 指向该 `case_id`；新卡片 `phase=ANALYZE`，恢复的卡片按 `card.next` 设置 `phase`。
 
 不要让模型手写抽样。跑：
 

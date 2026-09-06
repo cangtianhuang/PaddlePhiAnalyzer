@@ -35,6 +35,13 @@ _DEFAULT_STATE = PROJECT_ROOT / 'docs/dev-loop/state.json'
 _DEFAULT_CORPUS = PROJECT_ROOT / 'docs/dev-loop/corpus.json'
 _DEFAULT_CASES = PROJECT_ROOT / 'docs/dev-loop/cases'
 _DEFAULT_WORK = PROJECT_ROOT / 'docs/dev-loop/work'
+_RESUME_PHASE_BY_NEXT = {
+    None: 'ANALYZE',
+    'analyze': 'ANALYZE',
+    'repair': 'REPAIR',
+    'record': 'RECORD',
+    'halt': 'GUARD',
+}
 
 
 class SelectError(ValueError):
@@ -367,6 +374,20 @@ def build_selection_documents(
     )
 
 
+def _apply_resume_phase(
+    card: dict[str, object],
+    patched_state: dict[str, object],
+) -> None:
+    nxt = card.get('next')
+    if nxt == 'select':
+        raise SelectError('开放未完成案例不能以 next=select 恢复同一案例')
+    if nxt not in _RESUME_PHASE_BY_NEXT:
+        raise SelectError(f'无法恢复未知的 card.next：{nxt}')
+    patched_state['phase'] = _RESUME_PHASE_BY_NEXT[nxt]
+    if nxt == 'halt' and not patched_state.get('halt'):
+        patched_state['halt'] = '恢复的案例已 halt'
+
+
 def build_resume_documents(
     card: dict[str, object],
     *,
@@ -388,7 +409,7 @@ def build_resume_documents(
         project_root
     ).as_posix()
     patched_state = dict(state)
-    patched_state['phase'] = 'ANALYZE'
+    _apply_resume_phase(card, patched_state)
     patched_state['case_id'] = card['case_id']
     return SelectionDocuments(
         target_path=target_path,
