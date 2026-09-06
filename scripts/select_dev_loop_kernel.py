@@ -8,6 +8,7 @@ import hashlib
 import json
 import re
 import sys
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -40,6 +41,27 @@ class SelectError(ValueError):
     pass
 
 
+@dataclass(frozen=True)
+class KernelIdentity:
+    kernel_name: str
+    backend: str
+    layout: str
+    dtype: str
+    source: str
+    entry: str
+
+    @classmethod
+    def from_mapping(cls, item: dict[str, object]) -> KernelIdentity:
+        return cls(
+            kernel_name=str(item.get('kernel_name', '')),
+            backend=str(item.get('backend', '')),
+            layout=str(item.get('layout', '')),
+            dtype=str(item.get('dtype', '')),
+            source=str(item.get('source', '')),
+            entry=str(item.get('entry', '')),
+        )
+
+
 def _load_json(path: Path) -> dict[str, object]:
     try:
         payload = json.loads(path.read_text(encoding='utf-8'))
@@ -67,19 +89,21 @@ def _source_shape(source: Path, workspace: Path) -> str:
     return 'root'
 
 
-def _identity(target: KernelTarget) -> dict[str, str]:
-    return {
-        'kernel_name': target.kernel_name,
-        'backend': target.backend,
-        'layout': target.layout,
-        'dtype': target.dtype,
-        'source': target.source.as_posix(),
-        'entry': target.entry,
-    }
+def _identity(target: KernelTarget) -> KernelIdentity:
+    return KernelIdentity(
+        kernel_name=target.kernel_name,
+        backend=target.backend,
+        layout=target.layout,
+        dtype=target.dtype,
+        source=target.source.as_posix(),
+        entry=target.entry,
+    )
 
 
 def _case_id(target: KernelTarget) -> str:
-    digest = hashlib.sha256(canonical_json(_identity(target))).hexdigest()[:12]
+    digest = hashlib.sha256(
+        canonical_json(asdict(_identity(target)))
+    ).hexdigest()[:12]
     slug = re.sub(r'[^A-Za-z0-9]+', '-', target.kernel_name).strip('-').lower()
     candidate = f'{slug}-{digest}'
     if _SAFE_ID.fullmatch(candidate) is None:
@@ -87,16 +111,26 @@ def _case_id(target: KernelTarget) -> str:
     return candidate
 
 
+def _target_from_card(card: dict[str, object]) -> KernelTarget:
+    identity = KernelIdentity.from_mapping(card)
+    entry_type = card.get('entry_type')
+    return KernelTarget(
+        target_id=str(card.get('case_id', '')),
+        kernel_name=identity.kernel_name,
+        backend=identity.backend,
+        layout=identity.layout,
+        dtype=identity.dtype,
+        source=Path(identity.source),
+        entry=identity.entry,
+        entry_type=str(entry_type) if entry_type else None,
+    )
+
+
 def _target_payload(target: KernelTarget, case_id: str) -> dict[str, object]:
     payload: dict[str, object] = {
         'schema_version': 2,
         'target_id': case_id,
-        'kernel_name': target.kernel_name,
-        'backend': target.backend,
-        'layout': target.layout,
-        'dtype': target.dtype,
-        'source': target.source.as_posix(),
-        'entry': target.entry,
+        **asdict(_identity(target)),
     }
     if target.entry_type:
         payload['entry_type'] = target.entry_type
@@ -115,12 +149,7 @@ def _card(
         'schema_version': 1,
         'case_id': case_id,
         'status': 'open',
-        'kernel_name': target.kernel_name,
-        'backend': target.backend,
-        'layout': target.layout,
-        'dtype': target.dtype,
-        'source': target.source.as_posix(),
-        'entry': target.entry,
+        **asdict(_identity(target)),
         'entry_type': target.entry_type,
         'target_path': target_path,
         'shape': shape,
@@ -158,7 +187,7 @@ def collect_candidates(
     if not workspace.is_dir():
         raise SelectError(f'Paddle clone 不存在：{workspace}')
     objective = load_objective_contract(objective_lock_path)
-    seen: set[tuple[str, ...]] = set()
+    seen: set[KernelIdentity] = set()
     candidates: list[tuple[KernelTarget, str]] = []
     for path in _iter_kernel_files(workspace):
         try:
@@ -178,14 +207,7 @@ def collect_candidates(
             )
             if not objective.matches_target(target):
                 continue
-            key = (
-                target.kernel_name,
-                target.backend,
-                target.layout,
-                target.dtype,
-                target.source.as_posix(),
-                target.entry,
-            )
+            key = _identity(target)
             if key in seen:
                 continue
             seen.add(key)
@@ -196,24 +218,15 @@ def collect_candidates(
     return lock.commit, candidates
 
 
-def _corpus_identities(corpus: dict[str, object]) -> set[tuple[str, ...]]:
-    identities: set[tuple[str, ...]] = set()
+def _corpus_identities(corpus: dict[str, object]) -> set[KernelIdentity]:
+    identities: set[KernelIdentity] = set()
     cases = corpus.get('cases', [])
     if not isinstance(cases, list):
         raise SelectError('corpus.cases 必须是数组')
     for item in cases:
         if not isinstance(item, dict):
             continue
-        identities.add(
-            (
-                str(item.get('kernel_name', '')),
-                str(item.get('backend', '')),
-                str(item.get('layout', '')),
-                str(item.get('dtype', '')),
-                str(item.get('source', '')),
-                str(item.get('entry', '')),
-            )
-        )
+        identities.add(KernelIdentity.from_mapping(item))
     return identities
 
 
@@ -247,19 +260,7 @@ def choose_candidate(
     corpus: dict[str, object],
 ) -> tuple[KernelTarget, str]:
     covered = _corpus_identities(corpus)
-    fresh = [
-        item
-        for item in candidates
-        if (
-            item[0].kernel_name,
-            item[0].backend,
-            item[0].layout,
-            item[0].dtype,
-            item[0].source.as_posix(),
-            item[0].entry,
-        )
-        not in covered
-    ]
+    fresh = [item for item in candidates if _identity(item[0]) not in covered]
     if not fresh:
         raise SelectError('没有尚未覆盖且符合 objective 的具体 Kernel 注册')
     seen_shapes = _covered_shapes(corpus)
@@ -335,7 +336,7 @@ def write_selection(
         corpus['cases'] = cases
     record = {
         'case_id': case_id,
-        **_identity(named),
+        **asdict(_identity(named)),
         'shape': shape,
         'status': 'open',
         'acceptance': None,
@@ -387,18 +388,9 @@ def select(
                 if target_rel
                 else work_dir / f'{card["case_id"]}.json'
             )
-            payload = {
-                'schema_version': 2,
-                'target_id': card['case_id'],
-                'kernel_name': card['kernel_name'],
-                'backend': card['backend'],
-                'layout': card['layout'],
-                'dtype': card['dtype'],
-                'source': card['source'],
-                'entry': card['entry'],
-            }
-            if card.get('entry_type'):
-                payload['entry_type'] = card['entry_type']
+            payload = _target_payload(
+                _target_from_card(card), str(card['case_id'])
+            )
             target_path.parent.mkdir(parents=True, exist_ok=True)
             target_path.write_text(
                 json.dumps(payload, indent=2, ensure_ascii=False) + '\n',
