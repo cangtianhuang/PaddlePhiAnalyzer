@@ -102,17 +102,6 @@ def _prepare_project(tmp_path: Path) -> tuple[Path, Path, str]:
     return paddle, lock_path, commit
 
 
-def _identity(target) -> tuple[str, ...]:
-    return (
-        target.kernel_name,
-        target.backend,
-        target.layout,
-        target.dtype,
-        target.source.as_posix(),
-        target.entry,
-    )
-
-
 def test_collect_candidates_keeps_objective_matches(tmp_path):
     _, lock_path, commit = _prepare_project(tmp_path)
 
@@ -241,7 +230,7 @@ def test_write_selection_emits_session_target_and_card(tmp_path):
     assert card['status'] == 'open'
     assert state['phase'] == 'ANALYZE'
     assert state['case_id'] == result['case_id']
-    assert _identity(loaded) == _identity(target)
+    assert select._identity(loaded) == select._identity(target)
 
 
 def test_build_selection_documents_does_not_write(tmp_path):
