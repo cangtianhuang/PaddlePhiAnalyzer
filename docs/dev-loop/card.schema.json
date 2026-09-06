@@ -67,5 +67,16 @@
       ]
     },
     "notes": {"type": "string"}
+  },
+  "if": {
+    "properties": {"status": {"const": "closed"}},
+    "required": ["status"]
+  },
+  "then": {
+    "properties": {
+      "acceptance": {
+        "enum": ["BUG", "CLEAN_REJECT", "SUPPORTED_STATIC"]
+      }
+    }
   }
 }

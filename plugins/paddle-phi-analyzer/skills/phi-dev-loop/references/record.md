@@ -4,7 +4,7 @@
 
 ## 更新
 
-- `docs/dev-loop/corpus.json`：写入或更新该核的身份、acceptance、gap_classes、status（`open` 或 `closed`）。
+- `docs/dev-loop/corpus.json`：写入或更新该核的身份、acceptance、gap_classes、status（仅 `BUG` / `CLEAN_REJECT` / `SUPPORTED_STATIC` 可 `closed`）。
 - 案例卡片保持为该核的最新摘要。
 - `docs/dev-loop/iterations/` 新增一篇短文，文件名 `<日期>-<case_id>.md`。
 - `STATE.md` 用几行人话描述当前相、当前核、halt、下一件该做的事。
