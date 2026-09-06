@@ -14,4 +14,4 @@
 - 提交后跑 AGENTS.md 里的开发门禁。
 - 一次提交只闭合一类 gap。
 
-提交后 `consecutive_repair_commits` +1。然后 **新开** ANALYZE，同一 `case_id`。
+然后 **新开** ANALYZE，同一 `case_id`。
