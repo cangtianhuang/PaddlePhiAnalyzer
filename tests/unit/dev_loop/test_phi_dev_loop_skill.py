@@ -51,6 +51,22 @@ def test_phi_dev_loop_references_are_complete():
     assert not (SKILL_ROOT / 'references' / 'report.md').exists()
 
 
+def test_guards_split_toolchain_halt_from_hygiene():
+    guards = (SKILL_ROOT / 'references' / 'guards.md').read_text(
+        encoding='utf-8'
+    )
+    hygiene = (SKILL_ROOT / 'references' / 'hygiene.md').read_text(
+        encoding='utf-8'
+    )
+
+    assert 'halt' in guards
+    assert 'clang++' in guards
+    assert 'toolchain' in guards
+    assert '任一为红 → `phase=HYGIENE`' not in guards
+    assert 'phase=HYGIENE' in guards
+    assert 'toolchain / 环境失败是 halt' in hygiene
+
+
 def test_dev_loop_state_files_exist():
     for relative in (
         'STATE.md',
