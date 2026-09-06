@@ -29,7 +29,7 @@
       "type": "string",
       "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
     },
-    "status": {"enum": ["open", "closed"]},
+    "status": {"enum": ["open", "closed", "skipped"]},
     "kernel_name": {"type": "string", "minLength": 1},
     "backend": {"type": "string", "minLength": 1},
     "layout": {"type": "string", "minLength": 1},

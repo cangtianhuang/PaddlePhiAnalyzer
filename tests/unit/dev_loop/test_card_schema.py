@@ -61,3 +61,7 @@ def test_closed_unknown_card_is_rejected():
 
 def test_open_unknown_card_validates():
     _validator().validate(_card(status='open', acceptance='UNKNOWN'))
+
+
+def test_skipped_unknown_card_validates():
+    _validator().validate(_card(status='skipped', acceptance='UNKNOWN'))

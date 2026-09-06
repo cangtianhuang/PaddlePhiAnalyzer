@@ -496,3 +496,108 @@ def test_select_exhausted_corpus_writes_halt_only_when_persisting(tmp_path):
     assert persist_state['case_id'] is None
     assert list(cases_dir.glob('*.json')) == []
     assert not work_dir.exists()
+
+
+def test_select_skips_special_case_card_and_picks_next_kernel(tmp_path):
+    _, lock_path, _ = _prepare_project(tmp_path)
+    objective_path = tmp_path / OBJECTIVE
+    objective_path.parent.mkdir(parents=True)
+    objective_path.write_text(OBJECTIVE.read_text(encoding='utf-8'))
+    docs = tmp_path / 'docs/dev-loop'
+    cases_dir = docs / 'cases'
+    work_dir = docs / 'work'
+    cases_dir.mkdir(parents=True)
+    state_path = docs / 'state.json'
+    corpus_path = docs / 'corpus.json'
+    card = {
+        'schema_version': 1,
+        'case_id': 'alpha-special',
+        'status': 'open',
+        'kernel_name': 'alpha',
+        'backend': 'GPU',
+        'layout': 'ALL_LAYOUT',
+        'dtype': 'float',
+        'source': 'paddle/phi/kernels/gpu/alpha_kernel.cu',
+        'entry': 'phi::AlphaKernel',
+        'entry_type': None,
+        'target_path': 'docs/dev-loop/work/alpha-special.json',
+        'implementation_kind': 'gpu',
+        'session_id': 'session-1',
+        'acceptance': 'UNKNOWN',
+        'gap_classes': ['function-model-missing'],
+        'repair_attempts': 1,
+        'max_repair_attempts': 3,
+        'next': 'select',
+        'notes': 'kernel-name special case',
+    }
+    (cases_dir / 'alpha-special.json').write_text(
+        json.dumps(card), encoding='utf-8'
+    )
+    state_path.write_text(
+        json.dumps(
+            {
+                'schema_version': 1,
+                'phase': 'SELECT',
+                'case_id': None,
+                'max_repair_attempts': 3,
+                'source_lock': 'configs/paddle-source.lock.json',
+                'objective_lock': OBJECTIVE.as_posix(),
+            }
+        ),
+        encoding='utf-8',
+    )
+    corpus_path.write_text(
+        json.dumps(
+            {
+                'schema_version': 1,
+                'source_commit': None,
+                'cases': [
+                    {
+                        'case_id': 'alpha-special',
+                        'kernel_name': 'alpha',
+                        'status': 'open',
+                    }
+                ],
+            }
+        ),
+        encoding='utf-8',
+    )
+
+    dry = select.select(
+        project_root=tmp_path,
+        state_path=state_path,
+        corpus_path=corpus_path,
+        cases_dir=cases_dir,
+        work_dir=work_dir,
+        write=False,
+    )
+    dry_card = json.loads(
+        (cases_dir / 'alpha-special.json').read_text(encoding='utf-8')
+    )
+    assert dry['resumed'] is False
+    assert dry['kernel_name'] != 'alpha'
+    assert dry_card['status'] == 'open'
+
+    result = select.select(
+        project_root=tmp_path,
+        state_path=state_path,
+        corpus_path=corpus_path,
+        cases_dir=cases_dir,
+        work_dir=work_dir,
+        write=True,
+    )
+    skipped = json.loads(
+        (cases_dir / 'alpha-special.json').read_text(encoding='utf-8')
+    )
+    corpus = json.loads(corpus_path.read_text(encoding='utf-8'))
+    schema = json.loads(CARD_SCHEMA.read_text(encoding='utf-8'))
+    Draft202012Validator(schema).validate(skipped)
+    assert skipped['status'] == 'skipped'
+    assert skipped['next'] == 'select'
+    assert result.get('resumed') is not True
+    assert result['kernel_name'] != 'alpha'
+    assert any(
+        item.get('case_id') == 'alpha-special'
+        and item.get('status') == 'skipped'
+        for item in corpus['cases']
+    )

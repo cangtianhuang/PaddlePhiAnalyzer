@@ -270,17 +270,57 @@ def _covered_kinds(corpus: dict[str, object]) -> set[str]:
     }
 
 
+def _is_resumable(payload: dict[str, object], max_repair_attempts: int) -> bool:
+    if payload.get('status') != 'open':
+        return False
+    if payload.get('next') == 'select':
+        return False
+    attempts = payload.get('repair_attempts', 0)
+    if not isinstance(attempts, int):
+        return False
+    return attempts < max_repair_attempts
+
+
 def _open_unfinished(cases_dir: Path, max_repair_attempts: int) -> Path | None:
     for path in sorted(cases_dir.glob('*.json')):
         payload = _load_json(path)
-        if payload.get('status') != 'open':
-            continue
-        attempts = payload.get('repair_attempts', 0)
-        if not isinstance(attempts, int):
-            continue
-        if attempts < max_repair_attempts:
+        if _is_resumable(payload, max_repair_attempts):
             return path
     return None
+
+
+def _skip_special_case_cards(
+    cases_dir: Path, corpus_path: Path, *, write: bool
+) -> None:
+    if not write:
+        return
+    skipped_ids: set[str] = set()
+    for path in sorted(cases_dir.glob('*.json')):
+        card = _load_json(path)
+        if card.get('status') != 'open' or card.get('next') != 'select':
+            continue
+        card['status'] = 'skipped'
+        path.write_text(
+            json.dumps(card, indent=2, ensure_ascii=False) + '\n',
+            encoding='utf-8',
+        )
+        skipped_ids.add(str(card.get('case_id', '')))
+    if not skipped_ids:
+        return
+    try:
+        corpus = _load_json(corpus_path)
+    except SelectError:
+        return
+    cases = corpus.get('cases')
+    if not isinstance(cases, list):
+        return
+    for item in cases:
+        if isinstance(item, dict) and item.get('case_id') in skipped_ids:
+            item['status'] = 'skipped'
+    corpus_path.write_text(
+        json.dumps(corpus, indent=2, ensure_ascii=False) + '\n',
+        encoding='utf-8',
+    )
 
 
 def choose_candidate(
@@ -388,8 +428,6 @@ def _apply_resume_phase(
     patched_state: dict[str, object],
 ) -> None:
     nxt = card.get('next')
-    if nxt == 'select':
-        raise SelectError('开放未完成案例不能以 next=select 恢复同一案例')
     if nxt not in _RESUME_PHASE_BY_NEXT:
         raise SelectError(f'无法恢复未知的 card.next：{nxt}')
     patched_state['phase'] = _RESUME_PHASE_BY_NEXT[nxt]
@@ -514,6 +552,7 @@ def select(
     max_attempts = state.get('max_repair_attempts', 3)
     if not isinstance(max_attempts, int):
         max_attempts = 3
+    _skip_special_case_cards(cases_dir, corpus_path, write=write)
     unfinished = _open_unfinished(cases_dir, max_attempts)
     if unfinished is not None:
         card = _load_json(unfinished)

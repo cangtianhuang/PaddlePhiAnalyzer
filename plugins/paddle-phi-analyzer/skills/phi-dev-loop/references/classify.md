@@ -14,7 +14,7 @@
 | `UNKNOWN`，capability 图已走完，缺口是一类通用能力，且 `repair_attempts` < `max_repair_attempts` | `repair`（只修这一类） |
 | `UNKNOWN`，同一 `gap_class` 已修满次数仍在 | `halt`（可能要动 ADR / catalog，等人） |
 | 恢复义务越出安全边界（编译、跑 GPU、改 Paddle、猜宏展开） | `halt` |
-| 建议按算子名写特例 | 丢弃该修复；追加 tip；`select` 下一个核 |
+| 建议按算子名写特例 | 丢弃该修复；追加 tip；卡片 `status=skipped`、`next=select`；然后 SELECT 另选一核 |
 | 偶发架构/cache/设计想法，不阻塞 | 旁路写入 tip，再走上面的 `next` |
 
 `UNKNOWN` 不得进入关闭。关闭只发生在三种可交付结果。

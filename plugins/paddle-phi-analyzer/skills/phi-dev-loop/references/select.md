@@ -8,7 +8,7 @@
 .workspace/venv/bin/python scripts/select_dev_loop_kernel.py --write
 ```
 
-脚本先恢复仍开放、修复次数未满的案例。没有这类卡片时，才从锁定的 Paddle 源扫描具体 `PD_REGISTER_*`，遵守当前 objective 的 applicability，避开 corpus 里已覆盖的身份，优先未出现过的实现形态：`kernels/` 下第一层子目录；直接位于 `kernels/` 的文件共用形态 `kernels`。
+脚本先把 `next=select` 的开放卡片记为 `skipped`，再恢复其余仍开放、修复次数未满的案例。没有这类卡片时，才从锁定的 Paddle 源扫描具体 `PD_REGISTER_*`，遵守当前 objective 的 applicability，避开 corpus 里已覆盖的身份，优先未出现过的实现形态：`kernels/` 下第一层子目录；直接位于 `kernels/` 的文件共用形态 `kernels`。
 
 `--write` 会写入：
 
