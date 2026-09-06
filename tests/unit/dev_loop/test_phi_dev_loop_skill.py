@@ -56,6 +56,16 @@ def test_phi_dev_loop_references_are_complete():
     assert not (SKILL_ROOT / 'references' / 'report.md').exists()
 
 
+def test_select_skill_matches_resume_then_scan():
+    select_md = (SKILL_ROOT / 'references' / 'select.md').read_text(
+        encoding='utf-8'
+    )
+
+    assert '脚本先恢复仍开放、修复次数未满的案例' in select_md
+    assert '更新 `docs/dev-loop/corpus.json`' in select_md
+    assert '目录穷尽后恢复' not in select_md
+
+
 def test_guards_split_toolchain_halt_from_hygiene():
     guards = (SKILL_ROOT / 'references' / 'guards.md').read_text(
         encoding='utf-8'

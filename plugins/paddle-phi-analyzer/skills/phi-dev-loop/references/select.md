@@ -8,13 +8,14 @@
 .workspace/venv/bin/python scripts/select_dev_loop_kernel.py --write
 ```
 
-脚本从锁定的 Paddle 源扫描具体 `PD_REGISTER_*`，遵守当前 objective 的 applicability，避开 corpus 里已覆盖的身份，优先未出现过的实现形态（`kernels/` 下第一层目录）。目录穷尽后恢复仍开放、修复次数未满的案例。
+脚本先恢复仍开放、修复次数未满的案例。没有这类卡片时，才从锁定的 Paddle 源扫描具体 `PD_REGISTER_*`，遵守当前 objective 的 applicability，避开 corpus 里已覆盖的身份，优先未出现过的实现形态（`kernels/` 下第一层目录）。
 
 `--write` 会写入：
 
 - `docs/dev-loop/work/<case_id>.json`（gitignore）
 - `docs/dev-loop/cases/<case_id>.json`
 - 更新 `docs/dev-loop/state.json`
+- 更新 `docs/dev-loop/corpus.json`（新选核时）
 
 `examples/targets/*` 只是回归夹具，不要当作默认分析对象。只有这个核真正教会一项通用能力时，才由人决定是否晋升为 example。
 
