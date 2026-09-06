@@ -34,7 +34,7 @@ def _card(*, status: str, acceptance):
         'entry': 'phi::AlphaKernel',
         'entry_type': None,
         'target_path': 'docs/dev-loop/work/alpha-open.json',
-        'shape': 'gpu',
+        'implementation_kind': 'gpu',
         'session_id': 'session-1',
         'acceptance': acceptance,
         'gap_classes': ['function-model-missing'],

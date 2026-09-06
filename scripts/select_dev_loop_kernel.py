@@ -102,7 +102,7 @@ def _load_json(path: Path) -> dict[str, object]:
     return payload
 
 
-def _source_shape(source: Path, workspace: Path) -> str:
+def _implementation_kind(source: Path, workspace: Path) -> str:
     try:
         relative = source.resolve().relative_to(workspace.resolve())
     except ValueError as error:
@@ -110,8 +110,9 @@ def _source_shape(source: Path, workspace: Path) -> str:
     parts = relative.parts
     if 'kernels' in parts:
         index = parts.index('kernels')
-        if index + 1 < len(parts):
+        if index + 2 < len(parts):
             return parts[index + 1]
+        return 'kernels'
     if len(parts) >= 2:
         return parts[-2]
     return 'root'
@@ -169,7 +170,7 @@ def _card(
     target: KernelTarget,
     *,
     case_id: str,
-    shape: str,
+    implementation_kind: str,
     target_path: str,
     max_repair_attempts: int,
 ) -> dict[str, object]:
@@ -180,14 +181,14 @@ def _card(
         **asdict(_identity(target)),
         'entry_type': target.entry_type,
         'target_path': target_path,
-        'shape': shape,
+        'implementation_kind': implementation_kind,
         'session_id': None,
         'acceptance': None,
         'gap_classes': [],
         'repair_attempts': 0,
         'max_repair_attempts': max_repair_attempts,
         'next': 'analyze',
-        'notes': f'按实现形态 {shape} 抽样',
+        'notes': f'按实现形态 {implementation_kind} 抽样',
     }
 
 
@@ -240,7 +241,7 @@ def collect_candidates(
                 continue
             seen.add(key)
             candidates.append(
-                (target, _source_shape(variant.source, workspace))
+                (target, _implementation_kind(variant.source, workspace))
             )
     candidates.sort(key=lambda item: item[0].source.as_posix())
     return lock.commit, candidates
@@ -258,14 +259,14 @@ def _corpus_identities(corpus: dict[str, object]) -> set[KernelIdentity]:
     return identities
 
 
-def _covered_shapes(corpus: dict[str, object]) -> set[str]:
+def _covered_kinds(corpus: dict[str, object]) -> set[str]:
     cases = corpus.get('cases', [])
     if not isinstance(cases, list):
         return set()
     return {
-        str(item.get('shape', ''))
+        str(item.get('implementation_kind', ''))
         for item in cases
-        if isinstance(item, dict) and item.get('shape')
+        if isinstance(item, dict) and item.get('implementation_kind')
     }
 
 
@@ -291,15 +292,15 @@ def choose_candidate(
     fresh = [item for item in candidates if _identity(item[0]) not in covered]
     if not fresh:
         raise ExhaustedCorpusError(_EXHAUSTED_CORPUS)
-    seen_shapes = _covered_shapes(corpus)
-    unseen_shape = [item for item in fresh if item[1] not in seen_shapes]
-    pool = unseen_shape or fresh
+    seen_kinds = _covered_kinds(corpus)
+    unseen_kind = [item for item in fresh if item[1] not in seen_kinds]
+    pool = unseen_kind or fresh
     return pool[0]
 
 
 def build_selection_documents(
     target: KernelTarget,
-    shape: str,
+    implementation_kind: str,
     *,
     project_root: Path,
     source_lock_path: Path,
@@ -330,7 +331,7 @@ def build_selection_documents(
     card = _card(
         named,
         case_id=case_id,
-        shape=shape,
+        implementation_kind=implementation_kind,
         target_path=relative_target,
         max_repair_attempts=max_attempts,
     )
@@ -351,7 +352,7 @@ def build_selection_documents(
     record = {
         'case_id': case_id,
         **asdict(_identity(named)),
-        'shape': shape,
+        'implementation_kind': implementation_kind,
         'status': 'open',
         'acceptance': None,
         'gap_classes': [],
@@ -375,7 +376,7 @@ def build_selection_documents(
             'case_id': case_id,
             'target_path': relative_target,
             'card_path': card_path.relative_to(project_root).as_posix(),
-            'shape': shape,
+            'implementation_kind': implementation_kind,
             'kernel_name': named.kernel_name,
             'entry': named.entry,
         },
@@ -475,7 +476,7 @@ def persist_selection_documents(documents: SelectionDocuments) -> None:
 
 def write_selection(
     target: KernelTarget,
-    shape: str,
+    implementation_kind: str,
     *,
     project_root: Path,
     source_lock_path: Path,
@@ -486,7 +487,7 @@ def write_selection(
 ) -> dict[str, object]:
     documents = build_selection_documents(
         target,
-        shape,
+        implementation_kind,
         project_root=project_root,
         source_lock_path=source_lock_path,
         state_path=state_path,
@@ -543,7 +544,9 @@ def select(
     if corpus.get('source_commit') not in {None, commit}:
         raise SelectError('corpus 记录的 Paddle commit 与 source lock 不一致')
     try:
-        target, shape = choose_candidate(candidates, corpus=corpus)
+        target, implementation_kind = choose_candidate(
+            candidates, corpus=corpus
+        )
     except ExhaustedCorpusError:
         if write:
             _persist_exhausted_corpus_halt(state_path, state)
@@ -556,11 +559,11 @@ def select(
             'kernel_name': target.kernel_name,
             'entry': target.entry,
             'source': target.source.as_posix(),
-            'shape': shape,
+            'implementation_kind': implementation_kind,
         }
     return write_selection(
         target,
-        shape,
+        implementation_kind,
         project_root=project_root,
         source_lock_path=source_lock,
         state_path=state_path,

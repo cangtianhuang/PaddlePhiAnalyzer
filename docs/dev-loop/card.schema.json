@@ -14,7 +14,7 @@
     "source",
     "entry",
     "target_path",
-    "shape",
+    "implementation_kind",
     "session_id",
     "acceptance",
     "gap_classes",
@@ -38,7 +38,7 @@
     "entry": {"type": "string", "minLength": 1},
     "entry_type": {"type": ["string", "null"]},
     "target_path": {"type": "string", "minLength": 1},
-    "shape": {"type": "string", "minLength": 1},
+    "implementation_kind": {"type": "string", "minLength": 1},
     "session_id": {"type": ["string", "null"]},
     "acceptance": {
       "enum": [

@@ -63,6 +63,7 @@ def test_select_skill_matches_resume_then_scan():
 
     assert '脚本先恢复仍开放、修复次数未满的案例' in select_md
     assert '更新 `docs/dev-loop/corpus.json`' in select_md
+    assert '共用形态 `kernels`' in select_md
     assert '目录穷尽后恢复' not in select_md
 
 

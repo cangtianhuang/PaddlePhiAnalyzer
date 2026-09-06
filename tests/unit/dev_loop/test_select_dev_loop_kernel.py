@@ -73,6 +73,16 @@ def _prepare_project(tmp_path: Path) -> tuple[Path, Path, str]:
         'PD_REGISTER_KERNEL('
         'gamma, CPU, ALL_LAYOUT, phi::GammaKernel, float) {}',
     )
+    _write_kernel(
+        paddle / 'paddle/phi/kernels/delta_kernel.cc',
+        'PD_REGISTER_KERNEL('
+        'delta, GPU, ALL_LAYOUT, phi::DeltaKernel, float) {}',
+    )
+    _write_kernel(
+        paddle / 'paddle/phi/kernels/epsilon_kernel.cc',
+        'PD_REGISTER_KERNEL('
+        'epsilon, GPU, ALL_LAYOUT, phi::EpsilonKernel, float) {}',
+    )
     _git(paddle, 'init', '-b', 'develop')
     _git(paddle, 'add', '.')
     _git(
@@ -112,14 +122,20 @@ def test_collect_candidates_keeps_objective_matches(tmp_path):
     )
 
     names = {item[0].kernel_name for item in candidates}
-    shapes = {item[1] for item in candidates}
+    kinds = {item[1] for item in candidates}
     assert found_commit == commit
-    assert names == {'alpha', 'beta'}
+    assert names == {'alpha', 'beta', 'delta', 'epsilon'}
     assert 'gamma' not in names
-    assert shapes == {'gpu', 'impl'}
+    assert kinds == {'gpu', 'impl', 'kernels'}
+    root_kinds = {
+        item[1]
+        for item in candidates
+        if item[0].kernel_name in {'delta', 'epsilon'}
+    }
+    assert root_kinds == {'kernels'}
 
 
-def test_choose_candidate_prefers_unseen_implementation_shape(tmp_path):
+def test_choose_candidate_prefers_unseen_implementation_kind(tmp_path):
     _, lock_path, _ = _prepare_project(tmp_path)
     _, candidates = select.collect_candidates(
         project_root=tmp_path,
@@ -139,15 +155,44 @@ def test_choose_candidate_prefers_unseen_implementation_shape(tmp_path):
                     'source': alpha[0].source.as_posix(),
                     'entry': alpha[0].entry,
                 },
-                'shape': 'gpu',
+                'implementation_kind': 'gpu',
             }
         ],
     }
 
-    chosen, shape = select.choose_candidate(candidates, corpus=corpus)
+    chosen, kind = select.choose_candidate(candidates, corpus=corpus)
 
-    assert chosen.kernel_name == 'beta'
-    assert shape == 'impl'
+    assert chosen.kernel_name == 'delta'
+    assert kind == 'kernels'
+
+
+def test_choose_candidate_groups_kernels_root_files_as_one_kind(tmp_path):
+    _, lock_path, _ = _prepare_project(tmp_path)
+    _, candidates = select.collect_candidates(
+        project_root=tmp_path,
+        source_lock_path=lock_path,
+        objective_lock_path=OBJECTIVE,
+    )
+    delta = next(item for item in candidates if item[0].kernel_name == 'delta')
+    corpus = {
+        'schema_version': 1,
+        'cases': [
+            {
+                'kernel_name': delta[0].kernel_name,
+                'backend': delta[0].backend,
+                'layout': delta[0].layout,
+                'dtype': delta[0].dtype,
+                'source': delta[0].source.as_posix(),
+                'entry': delta[0].entry,
+                'implementation_kind': 'kernels',
+            }
+        ],
+    }
+
+    chosen, kind = select.choose_candidate(candidates, corpus=corpus)
+
+    assert chosen.kernel_name != 'epsilon'
+    assert kind in {'gpu', 'impl'}
 
 
 def test_choose_candidate_rejects_exhausted_corpus(tmp_path):
@@ -167,7 +212,7 @@ def test_choose_candidate_rejects_exhausted_corpus(tmp_path):
                 'dtype': item[0].dtype,
                 'source': item[0].source.as_posix(),
                 'entry': item[0].entry,
-                'shape': item[1],
+                'implementation_kind': item[1],
             }
             for item in candidates
         ],
@@ -184,7 +229,7 @@ def test_write_selection_emits_session_target_and_card(tmp_path):
         source_lock_path=lock_path,
         objective_lock_path=OBJECTIVE,
     )
-    target, shape = candidates[0]
+    target, kind = candidates[0]
     state_path = tmp_path / 'docs/dev-loop/state.json'
     corpus_path = tmp_path / 'docs/dev-loop/corpus.json'
     cases_dir = tmp_path / 'docs/dev-loop/cases'
@@ -208,7 +253,7 @@ def test_write_selection_emits_session_target_and_card(tmp_path):
 
     result = select.write_selection(
         target,
-        shape,
+        kind,
         project_root=tmp_path,
         source_lock_path=lock_path,
         state_path=state_path,
@@ -240,7 +285,7 @@ def test_build_selection_documents_does_not_write(tmp_path):
         source_lock_path=lock_path,
         objective_lock_path=OBJECTIVE,
     )
-    target, shape = candidates[0]
+    target, kind = candidates[0]
     state_path = tmp_path / 'docs/dev-loop/state.json'
     corpus_path = tmp_path / 'docs/dev-loop/corpus.json'
     cases_dir = tmp_path / 'docs/dev-loop/cases'
@@ -264,7 +309,7 @@ def test_build_selection_documents_does_not_write(tmp_path):
 
     documents = select.build_selection_documents(
         target,
-        shape,
+        kind,
         project_root=tmp_path,
         source_lock_path=lock_path,
         state_path=state_path,
@@ -301,7 +346,7 @@ def _prepare_open_case(tmp_path: Path, *, next_step: str | None):
         'entry': 'phi::AlphaKernel',
         'entry_type': None,
         'target_path': 'docs/dev-loop/work/alpha-open.json',
-        'shape': 'gpu',
+        'implementation_kind': 'gpu',
         'session_id': 'session-1',
         'acceptance': 'UNKNOWN',
         'gap_classes': ['function-model-missing'],
@@ -403,7 +448,7 @@ def _prepare_exhausted_select(tmp_path: Path):
                         'dtype': item[0].dtype,
                         'source': item[0].source.as_posix(),
                         'entry': item[0].entry,
-                        'shape': item[1],
+                        'implementation_kind': item[1],
                     }
                     for item in candidates
                 ],
