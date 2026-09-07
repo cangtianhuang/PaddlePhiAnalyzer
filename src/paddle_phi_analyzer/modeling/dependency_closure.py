@@ -67,6 +67,17 @@ def _trusted_external(
     )
 
 
+def _unqualified_name(value: str) -> str | None:
+    if (
+        not value
+        or '::' in value
+        or value.startswith('construct:')
+        or value.startswith('member:')
+    ):
+        return None
+    return value
+
+
 def _calls(record: dict[str, object]) -> list[dict[str, object]] | None:
     calls = record.get('direct_calls')
     if isinstance(calls, list):
@@ -164,6 +175,39 @@ def build_dependency_closure(
             ]
             if matching:
                 values = matching
+        short = _unqualified_name(target)
+        if short is not None:
+            qualified_names = {
+                name
+                for _, model in values
+                if (name := _evidence_target(model))
+                and '::' in name
+                and name.rsplit('::', 1)[-1] == short
+            }
+            if len(qualified_names) > 1:
+                add_gap(
+                    'dependency-model-conflict',
+                    target,
+                    '同一依赖目标存在冲突的函数模型。',
+                )
+                return None
+            if len(qualified_names) == 1:
+                selected_name = next(iter(qualified_names))
+                named = [
+                    item
+                    for item in values
+                    if _evidence_target(item[1]) == selected_name
+                ]
+                signatures = {_signature(model) for _, model in named}
+                signatures.discard(None)
+                if len(signatures) > 1:
+                    add_gap(
+                        'dependency-model-conflict',
+                        target,
+                        '同一依赖目标存在冲突的函数模型。',
+                    )
+                    return None
+                return named[0]
         if len({canonical_json(model) for _, model in values}) > 1:
             add_gap(
                 'dependency-model-conflict',
@@ -257,6 +301,9 @@ def build_dependency_closure(
                         'dependency-model-missing', callee, '依赖缺少函数模型。'
                     )
                 continue
+            selected_target = _evidence_target(selected[1])
+            if selected_target:
+                edge['callee'] = selected_target
             queued.append(selected)
 
     graph: dict[str, list[str]] = {}

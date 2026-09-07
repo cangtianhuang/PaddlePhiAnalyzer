@@ -218,6 +218,70 @@ def test_dependency_closure_matches_unique_unqualified_call_to_qualified_model()
     )
 
 
+def test_dependency_closure_selects_unique_qualified_suffix_among_distinct_json():
+    root = _model('root', calls=(('helper', True),))
+    root['direct_calls'][0]['signature'] = 'void (int)'
+    qualified = _model('library::helper')
+    qualified['target']['signature'] = 'void (int)'
+    qualified['signature'] = {'name': 'library::helper', 'type': 'void (int)'}
+    qualified['provenance'] = {'source': 'qualified'}
+    short = _model('helper')
+    short['target']['signature'] = 'void (int)'
+    short['signature'] = {'name': 'helper', 'type': 'void (int)'}
+    short['provenance'] = {'source': 'short'}
+
+    closure = build_dependency_closure(
+        ('artifact-root', root),
+        (
+            ('artifact-root', root),
+            ('artifact-qualified', qualified),
+            ('artifact-short', short),
+        ),
+    )
+
+    codes = {item['code'] for item in closure['gaps']}
+    assert 'dependency-model-missing' not in codes
+    assert 'dependency-model-conflict' not in codes
+    assert {item['target'] for item in closure['nodes']} == {
+        'root',
+        'library::helper',
+    }
+    assert [
+        item['callee'] for item in closure['edges'] if item['caller'] == 'root'
+    ] == ['library::helper']
+
+
+def test_dependency_closure_selects_unique_qualified_fact_with_distinct_json():
+    root = _model('root', calls=(('helper', True),))
+    root['direct_calls'][0]['signature'] = 'void (int)'
+    header = _model('library::helper')
+    header['target']['signature'] = 'void (int)'
+    header['signature'] = {'name': 'library::helper', 'type': 'void (int)'}
+    header['effects'] = {'direct_call_count': 0, 'has_body': False}
+    body = _model('library::helper')
+    body['target']['signature'] = 'void (int)'
+    body['signature'] = {'name': 'library::helper', 'type': 'void (int)'}
+    body['effects'] = {'direct_call_count': 0, 'has_body': True}
+
+    closure = build_dependency_closure(
+        ('artifact-root', root),
+        (
+            ('artifact-root', root),
+            ('artifact-header', header),
+            ('artifact-body', body),
+        ),
+    )
+
+    codes = {item['code'] for item in closure['gaps']}
+    assert 'dependency-model-missing' not in codes
+    assert 'dependency-model-conflict' not in codes
+    assert any(item['target'] == 'library::helper' for item in closure['nodes'])
+    assert not any(item['target'] == 'helper' for item in closure['nodes'])
+    assert [
+        item['callee'] for item in closure['edges'] if item['caller'] == 'root'
+    ] == ['library::helper']
+
+
 def test_dependency_closure_keeps_ambiguous_unqualified_call_as_gap():
     root = _model('root', calls=(('shared_helper', True),))
     first = _model('first::shared_helper')
