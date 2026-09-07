@@ -18,12 +18,13 @@ def dependency_name_keys(value: object) -> tuple[str, ...]:
         names.add('construct:' + base)
     base = value.removeprefix('construct:').removeprefix('member:')
     names.add(base)
-    parts = base.split('::')
+    parts = [part for part in base.split('::') if part]
     if len(parts) >= 2 and parts[-1] == parts[-2]:
         # Constructor models use T::T while call sites use construct:T.
         names.add('::'.join(parts[:-1]))
-    short = base.rsplit('::', 1)[-1]
-    if short and short != base and not short.startswith('<'):
-        names.add(short)
-    names.add(value.rsplit('::', 1)[-1])
+    for index in range(len(parts)):
+        suffix = '::'.join(parts[index:])
+        if suffix.startswith('<'):
+            continue
+        names.add(suffix)
     return tuple(sorted(name for name in names if name))

@@ -78,6 +78,43 @@ def _unqualified_name(value: str) -> str | None:
     return value
 
 
+def _lookup_keys(target: str) -> tuple[str, ...]:
+    keys = _name_keys(target)
+    if _unqualified_name(target) is not None:
+        return keys
+    return tuple(key for key in keys if _unqualified_name(key) is None)
+
+
+def _canonical_name(value: str) -> str:
+    name = value
+    if name.startswith('construct:'):
+        name = name.removeprefix('construct:')
+    elif name.startswith('member:'):
+        name = name.removeprefix('member:')
+    if name.endswith('::<constructor>'):
+        name = name.removesuffix('::<constructor>')
+    parts = [part for part in name.split('::') if part]
+    if len(parts) >= 2 and parts[-1] == parts[-2]:
+        name = '::'.join(parts[:-1])
+    return name
+
+
+def _suffix_matches(name: str, target: str) -> bool:
+    if not name or not target:
+        return False
+    if name == target:
+        return True
+    canonical_name = _canonical_name(name)
+    canonical_target = _canonical_name(target)
+    if canonical_name == canonical_target:
+        return True
+    if canonical_name.endswith('::' + canonical_target):
+        return True
+    return canonical_name.endswith('::' + target) or name.endswith(
+        '::' + target
+    )
+
+
 def _calls(record: dict[str, object]) -> list[dict[str, object]] | None:
     calls = record.get('direct_calls')
     if isinstance(calls, list):
@@ -146,10 +183,17 @@ def build_dependency_closure(
         # Filtered AST references may omit one or more namespace owners. Keep
         # suffix candidates, then require signature agreement or a unique
         # semantic model before selecting one.
-        keys = _name_keys(target)
+        keys = _lookup_keys(target)
         for key in keys:
             candidates.extend(by_name.get(key, ()))
         unique = {artifact_id: model for artifact_id, model in candidates}
+        if _unqualified_name(target) is None:
+            unique = {
+                artifact_id: model
+                for artifact_id, model in unique.items()
+                if (name := _evidence_target(model))
+                and _suffix_matches(name, target)
+            }
         reviewed_ids = {
             str(item.get('contract_artifact'))
             for item in unique.values()
@@ -184,30 +228,37 @@ def build_dependency_closure(
                 and '::' in name
                 and name.rsplit('::', 1)[-1] == short
             }
-            if len(qualified_names) > 1:
+        else:
+            qualified_names = {
+                name
+                for _, model in values
+                if (name := _evidence_target(model))
+                and _suffix_matches(name, target)
+            }
+        if len(qualified_names) > 1:
+            add_gap(
+                'dependency-model-conflict',
+                target,
+                '同一依赖目标存在冲突的函数模型。',
+            )
+            return None
+        if len(qualified_names) == 1:
+            selected_name = next(iter(qualified_names))
+            named = [
+                item
+                for item in values
+                if _evidence_target(item[1]) == selected_name
+            ]
+            signatures = {_signature(model) for _, model in named}
+            signatures.discard(None)
+            if len(signatures) > 1:
                 add_gap(
                     'dependency-model-conflict',
                     target,
                     '同一依赖目标存在冲突的函数模型。',
                 )
                 return None
-            if len(qualified_names) == 1:
-                selected_name = next(iter(qualified_names))
-                named = [
-                    item
-                    for item in values
-                    if _evidence_target(item[1]) == selected_name
-                ]
-                signatures = {_signature(model) for _, model in named}
-                signatures.discard(None)
-                if len(signatures) > 1:
-                    add_gap(
-                        'dependency-model-conflict',
-                        target,
-                        '同一依赖目标存在冲突的函数模型。',
-                    )
-                    return None
-                return named[0]
+            return named[0]
         if len({canonical_json(model) for _, model in values}) > 1:
             add_gap(
                 'dependency-model-conflict',

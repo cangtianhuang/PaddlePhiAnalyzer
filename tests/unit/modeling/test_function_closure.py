@@ -24,6 +24,9 @@ def test_dependency_name_keys_alias_constructors_members_and_suffixes():
     assert member & qualified
     assert suffix & qualified
     assert 'Resize' in suffix
+    assert 'DenseTensor::Resize' in qualified
+    assert 'size' in set(dependency_name_keys('First::size'))
+    assert 'First::size' not in set(dependency_name_keys('Second::size'))
 
 
 def _model(name, *, calls=(), status='observed'):
@@ -304,6 +307,97 @@ def test_dependency_closure_keeps_ambiguous_unqualified_call_as_gap():
     )
     assert not any(
         item['target'] == 'first::shared_helper' for item in closure['nodes']
+    )
+
+
+def test_dependency_closure_keeps_distinct_qualified_names_on_separate_edges():
+    root = _model(
+        'root',
+        calls=(
+            ('First::size', True),
+            ('Second::size', True),
+            ('First::Owner::size', True),
+            ('Second::Owner::size', True),
+        ),
+    )
+    first = _model('First::size')
+    second = _model('Second::size')
+    first_owner = _model('First::Owner::size')
+    second_owner = _model('Second::Owner::size')
+
+    closure = build_dependency_closure(
+        ('artifact-root', root),
+        (
+            ('artifact-root', root),
+            ('artifact-first', first),
+            ('artifact-second', second),
+            ('artifact-first-owner', first_owner),
+            ('artifact-second-owner', second_owner),
+        ),
+    )
+
+    assert {item['target'] for item in closure['nodes']} == {
+        'First::Owner::size',
+        'First::size',
+        'Second::Owner::size',
+        'Second::size',
+        'root',
+    }
+    assert [
+        (item['caller'], item['callee'])
+        for item in closure['edges']
+        if item['caller'] == 'root'
+    ] == [
+        ('root', 'First::Owner::size'),
+        ('root', 'First::size'),
+        ('root', 'Second::Owner::size'),
+        ('root', 'Second::size'),
+    ]
+    assert not any(
+        item['code'] == 'dependency-model-conflict' for item in closure['gaps']
+    )
+    assert closure['status'] == 'observed'
+
+
+def test_dependency_closure_keeps_short_name_conflict_without_collapsing_qualified_names():
+    root = _model(
+        'root',
+        calls=(('size', True), ('First::size', True), ('Second::size', True)),
+    )
+    first = _model('First::size')
+    second = _model('Second::size')
+
+    closure = build_dependency_closure(
+        ('artifact-root', root),
+        (
+            ('artifact-root', root),
+            ('artifact-first', first),
+            ('artifact-second', second),
+        ),
+    )
+
+    assert {item['target'] for item in closure['nodes']} == {
+        'First::size',
+        'Second::size',
+        'root',
+    }
+    assert [
+        (item['caller'], item['callee'])
+        for item in closure['edges']
+        if item['caller'] == 'root'
+    ] == [
+        ('root', 'First::size'),
+        ('root', 'Second::size'),
+        ('root', 'size'),
+    ]
+    assert any(
+        item['code'] == 'dependency-model-conflict' and item['target'] == 'size'
+        for item in closure['gaps']
+    )
+    assert not any(
+        item['code'] == 'dependency-model-conflict'
+        and item['target'] in {'First::size', 'Second::size'}
+        for item in closure['gaps']
     )
 
 
