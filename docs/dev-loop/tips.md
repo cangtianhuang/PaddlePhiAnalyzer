@@ -3,4 +3,3 @@
 循环内偶发思路记在这里，等人决策。默认不开发。
 
 - 分析 cache：按 artifact identity 复用 frontend/modeling 结果，降低重复选核的 Clang 开销。
-- CUDA 函数体：在不编译、不猜宏展开的前提下，用纯语法解析抽出函数体，失败就诚实记缺口。

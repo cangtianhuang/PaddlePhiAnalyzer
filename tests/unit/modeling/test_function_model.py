@@ -204,6 +204,77 @@ def test_ast_resolution_uses_exact_signature_before_body_preference(tmp_path):
     assert constructor.type_name == 'void () noexcept'
 
 
+def test_function_model_keeps_cuda_kernel_body_from_syntax_only_parse(tmp_path):
+    source = tmp_path / 'kernel.cu'
+    source.write_text(
+        '__global__ void DeviceKernel(int count) {\n'
+        '  if (count > 0) {\n'
+        '    count = count + 1;\n'
+        '  }\n'
+        '}\n',
+        encoding='utf-8',
+    )
+    frontend = ClangAstFrontend(clang=CLANG, cache_dir=tmp_path / 'cache')
+    unit = frontend.parse(_command(source), filter_name='DeviceKernel')
+
+    model = build_function_model(
+        unit,
+        target='DeviceKernel',
+        project_root=tmp_path,
+        backend='gpu',
+    )
+
+    assert model['effects']['has_body'] is True
+    assert model['status'] == 'observed'
+    assert all(
+        item['code'] != 'function-body-missing' for item in model['gaps']
+    )
+    assert any(child.kind == 'CompoundStmt' for child in unit.root.walk())
+
+
+def test_function_model_records_missing_cuda_body_instead_of_inventing_one(
+    tmp_path,
+):
+    source = tmp_path / 'kernel.cu'
+    unit = AstUnit.from_dict(
+        {
+            'source': str(source),
+            'command': [
+                'clang++',
+                '-x',
+                'cuda',
+                '--cuda-host-only',
+                '-fsyntax-only',
+            ],
+            'root': {
+                'kind': 'TranslationUnitDecl',
+                'inner': [
+                    {
+                        'kind': 'FunctionDecl',
+                        'name': 'DeviceKernel',
+                        'type': {'qualType': 'void (int)'},
+                        'inner': [{'kind': 'ParmVarDecl', 'name': 'count'}],
+                    }
+                ],
+            },
+        },
+        project_root=tmp_path,
+    )
+
+    model = build_function_model(
+        unit,
+        target='DeviceKernel',
+        project_root=tmp_path,
+        backend='gpu',
+    )
+
+    assert model['effects']['has_body'] is False
+    assert model['status'] == 'incomplete'
+    assert any(
+        item['code'] == 'function-body-missing' for item in model['gaps']
+    )
+
+
 def test_function_model_accepts_trivial_defaulted_constructor(tmp_path):
     source = tmp_path / 'fixture.cc'
     unit = AstUnit.from_dict(

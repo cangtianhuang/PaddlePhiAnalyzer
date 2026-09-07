@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from ..canonical_io import canonical_json, sha256_file
-from .compile_db import NormalizedCommand
+from .compile_db import NormalizedCommand, cuda_device_syntax_command
 from .recipe import ParseRecipe, command_fingerprint
 
 _CACHE_SCHEMA_VERSION = '2'
@@ -573,10 +573,13 @@ class AstParseError(RuntimeError):
         command: tuple[str, ...],
         stderr: str,
         returncode: int | None,
+        *,
+        has_function_definition: bool = False,
     ) -> None:
         self.command = command
         self.stderr = stderr
         self.returncode = returncode
+        self.has_function_definition = has_function_definition
         super().__init__(
             f'Clang AST 解析失败，退出码 {returncode}：'
             f'{" ".join(command)}\n{stderr}'
@@ -897,6 +900,20 @@ class ClangAstFrontend:
             for node in root.walk()
         )
 
+    def _keep_diagnostic_dump(
+        self,
+        root: AstNode,
+        *,
+        filter_name: str | None,
+        allow_diagnostics: bool,
+        keep_definition: bool,
+    ) -> bool:
+        if not (allow_diagnostics or keep_definition):
+            return False
+        return filter_name is not None and self._has_function_definition(
+            root, filter_name
+        )
+
     def parse(
         self,
         command: NormalizedCommand,
@@ -904,6 +921,66 @@ class ClangAstFrontend:
         filter_name: str | None = None,
         recipe: ParseRecipe | None = None,
         allow_diagnostics: bool = False,
+    ) -> AstUnit:
+        keep_cuda_body = filter_name is not None and (
+            cuda_device_syntax_command(command) is not None
+            or '--cuda-device-only' in command.arguments
+        )
+        host_error: AstParseError | None = None
+        try:
+            unit: AstUnit | None = self._parse_once(
+                command,
+                filter_name=filter_name,
+                recipe=recipe,
+                allow_diagnostics=allow_diagnostics,
+                keep_definition=keep_cuda_body,
+            )
+        except AstParseError as error:
+            unit = None
+            host_error = error
+        else:
+            if filter_name is None or self._has_function_definition(
+                unit.root, filter_name
+            ):
+                return unit
+
+        missing_body = (
+            host_error is None or not host_error.has_function_definition
+        )
+        device_command = (
+            cuda_device_syntax_command(command) if missing_body else None
+        )
+        if device_command is not None:
+            try:
+                device_unit = self._parse_once(
+                    device_command,
+                    filter_name=filter_name,
+                    recipe=None,
+                    allow_diagnostics=allow_diagnostics,
+                    keep_definition=True,
+                )
+            except AstParseError as device_error:
+                if host_error is not None:
+                    raise host_error from device_error
+            else:
+                if filter_name is None or self._has_function_definition(
+                    device_unit.root, filter_name
+                ):
+                    return device_unit
+        if host_error is not None:
+            raise host_error
+        if unit is None:
+            raise AstParseError(command.arguments, 'CUDA 函数体解析失败', None)
+        return unit
+
+    def _parse_once(
+        self,
+        command: NormalizedCommand,
+        *,
+        filter_name: str | None = None,
+        recipe: ParseRecipe | None = None,
+        allow_diagnostics: bool = False,
+        keep_definition: bool = False,
     ) -> AstUnit:
         if command.diagnostics:
             raise ValueError('存在未处理的编译参数诊断，拒绝执行 Clang')
@@ -954,17 +1031,28 @@ class ClangAstFrontend:
                     value = metadata.get('returncode')
                     if isinstance(value, int):
                         returncode = value
-            if returncode != 0 and not allow_diagnostics:
-                raise AstParseError(arguments, diagnostics, returncode)
             root = _ast_node(payload)
-            if returncode != 0 and (
-                filter_name is None
-                or not self._has_function_definition(root, filter_name)
+            has_definition = filter_name is not None and (
+                self._has_function_definition(root, filter_name)
+            )
+            if returncode != 0 and not (allow_diagnostics or keep_definition):
+                raise AstParseError(
+                    arguments,
+                    diagnostics,
+                    returncode,
+                    has_function_definition=has_definition,
+                )
+            if returncode != 0 and not self._keep_diagnostic_dump(
+                root,
+                filter_name=filter_name,
+                allow_diagnostics=allow_diagnostics,
+                keep_definition=keep_definition,
             ):
                 raise AstParseError(
                     arguments,
                     diagnostics + '\n带诊断 AST 中不存在目标函数定义。',
                     returncode,
+                    has_function_definition=has_definition,
                 )
             return AstUnit(
                 root=root,
@@ -1000,22 +1088,26 @@ class ClangAstFrontend:
             ) from error
 
         root = _ast_node(payload)
-        if result.returncode != 0 and (
-            not allow_diagnostics
-            or filter_name is None
-            or not self._has_function_definition(root, filter_name)
+        if result.returncode != 0 and not self._keep_diagnostic_dump(
+            root,
+            filter_name=filter_name,
+            allow_diagnostics=allow_diagnostics,
+            keep_definition=keep_definition,
         ):
+            has_definition = filter_name is not None and (
+                self._has_function_definition(root, filter_name)
+            )
             raise AstParseError(
                 arguments,
                 result.stderr
                 + (
                     '\n带诊断 AST 中不存在目标函数定义。'
-                    if allow_diagnostics
-                    and filter_name is not None
-                    and not self._has_function_definition(root, filter_name)
+                    if (allow_diagnostics or keep_definition)
+                    and not has_definition
                     else ''
                 ),
                 result.returncode,
+                has_function_definition=has_definition,
             )
 
         self.cache_dir.mkdir(parents=True, exist_ok=True)
@@ -1032,7 +1124,7 @@ class ClangAstFrontend:
                 ),
                 encoding='utf-8',
             )
-        unit = AstUnit(
+        return AstUnit(
             root=root,
             source=command.source,
             command=arguments,
@@ -1041,4 +1133,3 @@ class ClangAstFrontend:
             source_sha256=sha256_file(command.source),
             returncode=result.returncode,
         )
-        return unit

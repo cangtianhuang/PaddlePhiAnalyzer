@@ -524,3 +524,25 @@ def normalize_compile_command(
     if any(Path(argument).name == 'nvcc' for argument in command.arguments):
         return normalize_nvcc_command(command, profile=profile)
     return normalize_clang_command(command, profile=profile)
+
+
+def cuda_device_syntax_command(
+    command: NormalizedCommand,
+) -> NormalizedCommand | None:
+    """Map a CUDA host-only syntax dump to a device-only syntax dump."""
+    if '--cuda-host-only' not in command.arguments:
+        return None
+    arguments = tuple(
+        '--cuda-device-only' if argument == '--cuda-host-only' else argument
+        for argument in command.arguments
+    )
+    if arguments == command.arguments:
+        return None
+    return NormalizedCommand(
+        directory=command.directory,
+        source=command.source,
+        arguments=arguments,
+        diagnostics=command.diagnostics,
+        profile_id=command.profile_id,
+        profile_fingerprint=command.profile_fingerprint,
+    )

@@ -39,6 +39,7 @@ CLANG = Path(
 )
 CUDA_PATH = Path('/usr/local/cuda')
 FIXTURE = Path('tests/fixtures/safe_zero_size.cu').resolve()
+CUDA_KERNEL_FIXTURE = Path('tests/fixtures/cuda_device_kernel.cu').resolve()
 
 
 def source_line(path: Path, text: str) -> int:
@@ -49,6 +50,26 @@ def source_line(path: Path, text: str) -> int:
             start=1,
         )
         if text in line
+    )
+
+
+def cxx_syntax_command(source: Path) -> NormalizedCommand:
+    return NormalizedCommand(
+        directory=source.parent,
+        source=source,
+        arguments=(
+            str(CLANG),
+            '-x',
+            'c++',
+            '-std=c++17',
+            '-fsyntax-only',
+            '-Xclang',
+            '-ast-dump=json',
+            str(source),
+        ),
+        diagnostics=(),
+        profile_id='profile-v1',
+        profile_fingerprint='profile-sha256',
     )
 
 
@@ -857,6 +878,108 @@ def test_ast_unit_rejects_deleted_defaulted_constructor(tmp_path):
     assert unit.is_trivial_defaulted_constructor(constructor) is False
 
 
+def test_ast_frontend_extracts_cuda_kernel_body_from_host_only_command(
+    tmp_path,
+):
+    frontend = ClangAstFrontend(clang=CLANG, cache_dir=tmp_path / 'cache')
+
+    unit = frontend.parse(
+        syntax_command(CUDA_KERNEL_FIXTURE),
+        filter_name='DeviceKernel',
+    )
+    function = unit.require_function('DeviceKernel')
+
+    assert any(child.kind == 'CompoundStmt' for child in function.children)
+    assert function.find_all('IfStmt')
+
+
+def test_ast_frontend_retries_device_dump_when_host_only_omits_body(
+    tmp_path, monkeypatch
+):
+    source = tmp_path / 'kernel.cu'
+    source.write_text(
+        '__global__ void DeviceKernel(int count) { if (count > 0) {} }\n',
+        encoding='utf-8',
+    )
+    host_payload = {
+        'kind': 'TranslationUnitDecl',
+        'inner': [
+            {
+                'kind': 'FunctionDecl',
+                'name': 'DeviceKernel',
+                'type': {'qualType': 'void (int)'},
+                'inner': [{'kind': 'ParmVarDecl', 'name': 'count'}],
+            }
+        ],
+    }
+    device_payload = {
+        'kind': 'TranslationUnitDecl',
+        'inner': [
+            {
+                'kind': 'FunctionDecl',
+                'name': 'DeviceKernel',
+                'type': {'qualType': 'void (int)'},
+                'inner': [
+                    {'kind': 'ParmVarDecl', 'name': 'count'},
+                    {
+                        'kind': 'CompoundStmt',
+                        'inner': [{'kind': 'IfStmt', 'inner': []}],
+                    },
+                ],
+            }
+        ],
+    }
+    calls = []
+
+    def fake_run(arguments, **keywords):
+        calls.append(list(arguments))
+        if arguments[-1] == '--version':
+            return subprocess.CompletedProcess(
+                arguments,
+                0,
+                stdout='Ubuntu clang version 20.1.2\n',
+                stderr='',
+            )
+        payload = (
+            device_payload
+            if '--cuda-device-only' in arguments
+            else host_payload
+        )
+        return subprocess.CompletedProcess(
+            arguments,
+            0,
+            stdout=json.dumps(payload),
+            stderr='',
+        )
+
+    monkeypatch.setattr(
+        'paddle_phi_analyzer.frontend.clang_ast.subprocess.run', fake_run
+    )
+    frontend = ClangAstFrontend(clang=CLANG, cache_dir=tmp_path / 'cache')
+    unit = frontend.parse(syntax_command(source), filter_name='DeviceKernel')
+    function = unit.require_function('DeviceKernel')
+
+    assert any('--cuda-host-only' in call for call in calls)
+    assert any('--cuda-device-only' in call for call in calls)
+    assert any(child.kind == 'CompoundStmt' for child in function.children)
+    assert function.find_all('IfStmt')
+    assert '--cuda-device-only' in unit.command
+
+
+def test_ast_frontend_keeps_parse_error_when_cuda_body_cannot_be_extracted(
+    tmp_path,
+):
+    source = tmp_path / 'invalid.cu'
+    source.write_text('__global__ void Broken( {', encoding='utf-8')
+    frontend = ClangAstFrontend(clang=CLANG, cache_dir=tmp_path / 'cache')
+
+    with pytest.raises(AstParseError) as error:
+        frontend.parse(syntax_command(source), filter_name='Broken')
+
+    assert error.value.command[-1] == str(source)
+    assert 'error:' in error.value.stderr
+
+
 def test_ast_parse_error_keeps_command_and_diagnostics(tmp_path):
     source = tmp_path / 'invalid.cu'
     source.write_text('void Broken( {', encoding='utf-8')
@@ -930,7 +1053,7 @@ def test_ast_frontend_can_keep_target_definition_with_diagnostics(
         'paddle_phi_analyzer.frontend.clang_ast.subprocess.run', fake_run
     )
     frontend = ClangAstFrontend(clang=CLANG, cache_dir=tmp_path / 'cache')
-    command = syntax_command(source)
+    command = cxx_syntax_command(source)
 
     with pytest.raises(AstParseError, match='missing Eigen'):
         frontend.parse(command, filter_name='Target')
@@ -995,7 +1118,7 @@ def test_ast_frontend_rejects_diagnostic_ast_without_target_definition(
 
     with pytest.raises(AstParseError, match='不存在目标函数定义'):
         frontend.parse(
-            syntax_command(source),
+            cxx_syntax_command(source),
             filter_name='Target',
             allow_diagnostics=True,
         )

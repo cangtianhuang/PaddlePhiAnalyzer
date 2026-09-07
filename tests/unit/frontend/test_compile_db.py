@@ -20,6 +20,7 @@ from pathlib import Path
 from paddle_phi_analyzer.frontend import compile_db
 from paddle_phi_analyzer.frontend.compile_db import (
     CompileCommand,
+    cuda_device_syntax_command,
     load_compilation_database,
     normalize_compile_command,
     normalize_nvcc_command,
@@ -161,6 +162,43 @@ def test_normalize_nvcc_command_is_clang_syntax_only(tmp_path):
     assert normalized.diagnostics == ()
     assert normalized.profile_id == 'clang20-cuda12.8-base-v1'
     assert normalized.profile_fingerprint == 'profile-sha256'
+
+
+def test_cuda_device_syntax_command_keeps_syntax_only_dump(tmp_path):
+    source = tmp_path / 'kernel.cu'
+    command = CompileCommand(
+        directory=tmp_path,
+        source=source,
+        arguments=('nvcc', '-std=c++17', '-c', str(source), '-o', 'kernel.o'),
+    )
+    profile = header_profile(tmp_path)
+
+    host = normalize_nvcc_command(command, profile=profile)
+    device = cuda_device_syntax_command(host)
+    clang = normalize_compile_command(
+        CompileCommand(
+            directory=tmp_path,
+            source=source,
+            arguments=('clang++', '-std=c++17', '-c', str(source)),
+        ),
+        profile=profile,
+    )
+    clang_device = cuda_device_syntax_command(clang)
+
+    assert device is not None
+    assert clang_device is not None
+    assert '--cuda-host-only' in host.arguments
+    assert '--cuda-host-only' in clang.arguments
+    assert '--cuda-device-only' in device.arguments
+    assert '--cuda-device-only' in clang_device.arguments
+    assert '--cuda-host-only' not in device.arguments
+    assert '-fsyntax-only' in device.arguments
+    assert '-ast-dump=json' in device.arguments
+    assert '-c' not in device.arguments
+    assert '-o' not in device.arguments
+    assert device.arguments[0] == '/opt/llvm/bin/clang++'
+    assert device.arguments[-1] == str(source)
+    assert cuda_device_syntax_command(device) is None
 
 
 def test_unknown_nvcc_flag_produces_diagnostic(tmp_path):
