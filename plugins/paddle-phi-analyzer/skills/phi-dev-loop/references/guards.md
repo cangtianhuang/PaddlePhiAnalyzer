@@ -22,7 +22,7 @@ source scripts/workspace-env.sh
 
 ## 测试门
 
-全绿 → 按案例编号 / 开放卡片进入 ANALYZE / REPAIR，否则 SELECT。红项按下面分类，不要一律进入清理。
+全绿 → 按案例编号 / 开放卡片进入 ANALYZE / REPAIR / IMPLEMENT，否则 SELECT。红项按下面分类，不要一律进入清理。
 
 ### 停止（清理修不了，写 `state.json.halt` 用白话，`phase=GUARD`，停止循环）
 

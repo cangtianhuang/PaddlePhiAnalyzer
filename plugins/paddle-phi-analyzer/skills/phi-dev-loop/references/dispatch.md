@@ -25,6 +25,7 @@ Grok Build 若只能在 `grok-4.5` / `grok-4.6` 中选：`low` 用 `grok-4.5`，
 | ANALYZE | `high` | analyze-phi-kernel + 卡片 | 填好的卡片 |
 | CLASSIFY | `mid` | classify.md + 卡片 | `next` |
 | REPAIR | `high` | repair.md、tdd、相关 schema | 提交哈希、缺口类 |
+| IMPLEMENT | `high` | implement.md、tdd、相关 schema | 提交哈希、已实现的 tip |
 | HYGIENE 删除/文档 | `mid` | hygiene.md | 提交哈希 |
 | HYGIENE 加深模块 | `high` | hygiene.md、codebase-design | 提交哈希 |
 | EXPERIMENT | `low` | experiment.md | 0..n 条 tip，或 halt |

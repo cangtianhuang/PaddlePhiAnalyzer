@@ -47,6 +47,7 @@ def test_phi_dev_loop_references_are_complete():
         'experiment.md',
         'guards.md',
         'hygiene.md',
+        'implement.md',
         'record.md',
         'repair.md',
         'select.md',
@@ -120,5 +121,12 @@ def test_consecutive_repair_commits_stays_deleted():
 
     assert 'consecutive_repair_commits' not in state
     assert 'consecutive_repair_commits' not in repair
-    assert 'max_repair_attempts' in state
+    assert state['max_repair_attempts'] == 10
     assert 'analyze_rounds_since_hygiene' in state
+    implement = (SKILL_ROOT / 'references' / 'implement.md').read_text(
+        encoding='utf-8'
+    )
+    skill = (SKILL_ROOT / 'SKILL.md').read_text(encoding='utf-8')
+    assert 'IMPLEMENT' in skill
+    assert '一次只实现一条' in implement
+    assert '分析 cache 默认不开发' in implement

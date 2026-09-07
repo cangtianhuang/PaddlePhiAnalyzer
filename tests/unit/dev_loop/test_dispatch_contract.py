@@ -68,6 +68,7 @@ def test_dispatch_task_tier_table():
     assert table['CLASSIFY'] == 'mid'
     assert table['ANALYZE'] == 'high'
     assert table['REPAIR'] == 'high'
+    assert table['IMPLEMENT'] == 'high'
     assert table['HYGIENE 删除/文档'] == 'mid'
     assert table['HYGIENE 加深模块'] == 'high'
     assert 'REVIEW' not in table
@@ -102,3 +103,10 @@ def test_tips_body_bullets_are_nonempty_oneliners():
         assert body
         assert '\n' not in body
     assert any('分析 cache' in bullet for bullet in bullets)
+    implement = (SKILL_ROOT / 'references' / 'implement.md').read_text(
+        encoding='utf-8'
+    )
+    criterion = _completion_criterion(implement)
+    assert 'tips.md' in criterion
+    assert '一次只实现一条' in implement
+    assert '分析 cache' in implement

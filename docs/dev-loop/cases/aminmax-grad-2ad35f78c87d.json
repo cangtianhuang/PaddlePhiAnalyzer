@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "case_id": "aminmax-grad-2ad35f78c87d",
+  "status": "open",
+  "kernel_name": "aminmax_grad",
+  "backend": "GPU",
+  "layout": "ALL_LAYOUT",
+  "dtype": "float",
+  "source": "paddle/phi/kernels/aminmax_grad_kernel.cc",
+  "entry": "phi::AMinMaxGradKernel",
+  "entry_type": "void (const phi::GPUContext &, const DenseTensor &, const DenseTensor &, const DenseTensor &, const DenseTensor &, const DenseTensor &, const std::vector<int64_t> &, bool, bool, DenseTensor *)",
+  "target_path": "docs/dev-loop/work/aminmax-grad-2ad35f78c87d.json",
+  "implementation_kind": "kernels",
+  "session_id": "aminmax-grad-2ad35f78c87d-20260907T030655Z-ea2f13ab",
+  "acceptance": "UNKNOWN",
+  "gap_classes": [
+    "function-model-missing",
+    "function-body-missing",
+    "trusted-contract-missing",
+    "memory-range"
+  ],
+  "repair_attempts": 3,
+  "max_repair_attempts": 10,
+  "next": "analyze",
+  "notes": "人把默认修理额度开到 10，本案例额度 3/10。先前因 3/3 写下的 halt 已清。证据不足仍不能关闭。人已同意实现 tips.md 里除分析 cache 外的备忘，走 IMPLEMENT，一次一条。"
+}

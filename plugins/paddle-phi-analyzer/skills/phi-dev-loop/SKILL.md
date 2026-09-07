@@ -23,7 +23,8 @@ description: 无人值守改进 PaddlePhiAnalyzer。用户说继续开发循环�
 4. **ANALYZE** — 读 [analyze.md](references/analyze.md)。**新开**分析子智能体，走 `analyze-phi-kernel`。交回卡片。
 5. **CLASSIFY** — 读 [classify.md](references/classify.md)。只根据卡片分流。证据不足（`UNKNOWN`）不是收口。偶发思路按 [experiment.md](references/experiment.md) 写成建议或停止条件，不把探索写成停留阶段。
 6. **REPAIR** — 读 [repair.md](references/repair.md)。**新开**实现子智能体，补一类通用能力或修工具故障。提交后工作区干净，回到分析（再新开分析员）。
-7. **RECORD** — 读 [record.md](references/record.md)。更新已选算子库、案例、迭代说明、状态文件。会话内用白话汇报。
+7. **IMPLEMENT** — 人已同意 `tips.md` 里某条备忘时进入。读 [implement.md](references/implement.md)。**新开**实现子智能体，一次只实现一条已同意的 tip。提交后工作区干净。分析 cache 默认不开发。
+8. **RECORD** — 读 [record.md](references/record.md)。更新已选算子库、案例、迭代说明、状态文件。会话内用白话汇报。
 
 ## 一轮完成
 

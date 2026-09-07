@@ -1,5 +1,24 @@
 {
   "schema_version": 1,
-  "source_commit": null,
-  "cases": []
+  "source_commit": "7b50774466bd4325e3e3bb77484c28fa898902ed",
+  "cases": [
+    {
+      "case_id": "aminmax-grad-2ad35f78c87d",
+      "kernel_name": "aminmax_grad",
+      "backend": "GPU",
+      "layout": "ALL_LAYOUT",
+      "dtype": "float",
+      "source": "paddle/phi/kernels/aminmax_grad_kernel.cc",
+      "entry": "phi::AMinMaxGradKernel",
+      "implementation_kind": "kernels",
+      "status": "open",
+      "acceptance": "UNKNOWN",
+      "gap_classes": [
+        "function-model-missing",
+        "function-body-missing",
+        "trusted-contract-missing",
+        "memory-range"
+      ]
+    }
+  ]
 }

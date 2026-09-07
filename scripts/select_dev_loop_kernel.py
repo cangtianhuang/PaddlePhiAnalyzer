@@ -363,7 +363,7 @@ def build_selection_documents(
     )
     resolve_kernel_target(lock, named, project_root=project_root)
     state = dict(_load_json(state_path))
-    max_attempts = state.get('max_repair_attempts', 3)
+    max_attempts = state.get('max_repair_attempts', 10)
     if not isinstance(max_attempts, int) or max_attempts < 1:
         raise SelectError('state.max_repair_attempts 无效')
     target_path = work_dir / f'{case_id}.json'
@@ -549,9 +549,9 @@ def select(
     state = _load_json(state_path)
     source_lock = project_root / str(state.get('source_lock', ''))
     objective_lock = project_root / str(state.get('objective_lock', ''))
-    max_attempts = state.get('max_repair_attempts', 3)
+    max_attempts = state.get('max_repair_attempts', 10)
     if not isinstance(max_attempts, int):
-        max_attempts = 3
+        max_attempts = 10
     _skip_special_case_cards(cases_dir, corpus_path, write=write)
     unfinished = _open_unfinished(cases_dir, max_attempts)
     if unfinished is not None:

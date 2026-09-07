@@ -241,7 +241,7 @@ def test_write_selection_emits_session_target_and_card(tmp_path):
                 'schema_version': 1,
                 'phase': 'SELECT',
                 'case_id': None,
-                'max_repair_attempts': 3,
+                'max_repair_attempts': 10,
             }
         ),
         encoding='utf-8',
@@ -273,9 +273,55 @@ def test_write_selection_emits_session_target_and_card(tmp_path):
     assert loaded.entry == target.entry
     assert card['next'] == 'analyze'
     assert card['status'] == 'open'
+    assert card['max_repair_attempts'] == 10
     assert state['phase'] == 'ANALYZE'
     assert state['case_id'] == result['case_id']
     assert select._identity(loaded) == select._identity(target)
+
+
+def test_select_defaults_max_repair_attempts_to_ten(tmp_path):
+    _, lock_path, _ = _prepare_project(tmp_path)
+    _, candidates = select.collect_candidates(
+        project_root=tmp_path,
+        source_lock_path=lock_path,
+        objective_lock_path=OBJECTIVE,
+    )
+    target, kind = candidates[0]
+    state_path = tmp_path / 'docs/dev-loop/state.json'
+    corpus_path = tmp_path / 'docs/dev-loop/corpus.json'
+    cases_dir = tmp_path / 'docs/dev-loop/cases'
+    work_dir = tmp_path / 'docs/dev-loop/work'
+    state_path.parent.mkdir(parents=True)
+    state_path.write_text(
+        json.dumps(
+            {
+                'schema_version': 1,
+                'phase': 'SELECT',
+                'case_id': None,
+            }
+        ),
+        encoding='utf-8',
+    )
+    corpus_path.write_text(
+        json.dumps({'schema_version': 1, 'source_commit': None, 'cases': []}),
+        encoding='utf-8',
+    )
+
+    result = select.write_selection(
+        target,
+        kind,
+        project_root=tmp_path,
+        source_lock_path=lock_path,
+        state_path=state_path,
+        corpus_path=corpus_path,
+        cases_dir=cases_dir,
+        work_dir=work_dir,
+    )
+
+    card = json.loads(
+        (tmp_path / result['card_path']).read_text(encoding='utf-8')
+    )
+    assert card['max_repair_attempts'] == 10
 
 
 def test_build_selection_documents_does_not_write(tmp_path):

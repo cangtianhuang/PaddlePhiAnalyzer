@@ -9,7 +9,7 @@
 | `corpus.json` | 已选算子与缺口类 |
 | `cases/` | 每个算子一张卡片 |
 | `iterations/` | 每轮给人看的说明 |
-| `tips.md` | 探索阶段留下的极短建议，等人决策 |
+| `tips.md` | 探索阶段留下的极短建议，等人决策；人同意后走 IMPLEMENT，分析 cache 默认不开发 |
 | `work/` | 进行中的分析对象 JSON，不进版本库 |
 | `card.schema.json` | 案例卡片字段 |
 
