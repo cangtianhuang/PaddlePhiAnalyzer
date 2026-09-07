@@ -90,3 +90,26 @@ def test_contract_index_accepts_derived_external_review():
     binding = index.bind('library::lookup')
     assert binding.status == 'observed'
     assert binding.evidence_ids == ('artifact-review',)
+
+
+def test_contract_index_keeps_review_with_missing_effects_untrusted():
+    review = {
+        'kind': 'external-contract-review',
+        'authority': 'derived',
+        'status': 'derived',
+        'subject': 'library::lookup',
+        'applicability': {'target': 'Kernel'},
+        'facts': {'return_type': 'void'},
+        'effects': {'memory': 'read-only'},
+        'missing_effects': [
+            'memory-effects',
+            'synchronization-effects',
+            'exception-effects',
+        ],
+    }
+    index = build_contract_index(
+        [(None, {**review, '__artifact_id': 'artifact-review'})]
+    )
+
+    binding = index.bind('library::lookup')
+    assert binding.status == 'unknown'

@@ -530,6 +530,71 @@ def test_external_contract_review_promotes_complete_evidence(tmp_path):
     )
 
 
+def test_external_contract_review_does_not_promote_missing_effects(tmp_path):
+    source_lock, target, profile = _session_root(tmp_path)
+    store = SessionStore(tmp_path)
+    session = store.create(
+        source_lock,
+        target,
+        profile,
+        objective_lock_paths=(tmp_path / 'configs' / 'objective.json',),
+    )
+    missing_effects = [
+        'memory-effects',
+        'synchronization-effects',
+        'exception-effects',
+    ]
+    contract_ref = store.artifacts.put_json(
+        'external-contract',
+        'external-contract-v1',
+        {
+            'schema_version': 1,
+            'kind': 'external-contract',
+            'provenance': 'external',
+            'status': 'observed',
+            'extraction_mode': 'deterministic',
+            'contract_kind': 'header-summary',
+            'subject': 'library::lookup',
+            'version': 'v1',
+            'source': {'type': 'header', 'reference': 'include/api.h'},
+            'applicability': {'target': 'load-gpu-float', 'dtype': 'float'},
+            'facts': {'signature': 'void (int)', 'return_type': 'void'},
+            'effects': {'body_present': True, 'direct_calls': []},
+            'missing_effects': missing_effects,
+        },
+        tool_id='fixture.contract',
+        tool_version='1',
+        environment_fingerprint=session.identity.environment_id,
+    )
+    receipt = ExplorerRuntime(tmp_path, store=store).execute(
+        ExecutionRequest(
+            session_id=session.session_id,
+            capability_id='evidence.external-contract-review',
+            inputs=(
+                ArtifactBinding(
+                    'contract_artifact', (contract_ref.artifact_id,)
+                ),
+            ),
+        )
+    )
+
+    assert receipt.status == 'incomplete'
+    review = store.artifacts.load(receipt.result.artifacts[0].artifact_id)[
+        'payload'
+    ]
+    assert review['status'] != 'derived'
+    assert review['missing_effects'] == missing_effects
+    assert not (
+        review['authority'] == 'derived'
+        and review['status'] == 'derived'
+        and not review['missing_effects']
+    )
+    assert any(
+        item.code == 'external-contract-review-incomplete'
+        for item in receipt.result.gaps
+    )
+
+
 def test_external_contract_deterministic_mode_extracts_ast_facts(tmp_path):
     source_lock, target, profile = _session_root(tmp_path)
     store = SessionStore(tmp_path)
@@ -593,7 +658,17 @@ def test_external_contract_deterministic_mode_extracts_ast_facts(tmp_path):
     ]
     assert payload['facts']['signature'] == 'void (int)'
     assert payload['source']['artifact_id'] == ast_ref.artifact_id
+    assert payload['status'] == 'unknown'
+    assert payload['missing_effects'] == [
+        'memory-effects',
+        'synchronization-effects',
+        'exception-effects',
+    ]
     assert receipt.result.claims[0].authority == 'observed'
+    assert any(
+        item.code == 'external-contract-effects-missing'
+        for item in receipt.result.gaps
+    )
     assert not any(
         item.code == 'external-contract-authority-untrusted'
         for item in receipt.result.gaps
